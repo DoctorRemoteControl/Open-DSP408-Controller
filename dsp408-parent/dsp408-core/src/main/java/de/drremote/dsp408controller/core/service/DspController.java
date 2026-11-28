@@ -1,0 +1,885 @@
+package de.drremote.dsp408controller.core.service;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Consumer;
+
+import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
+import de.drremote.dsp408controller.core.codec.DspCodecRegistry.FilterCodecs;
+import de.drremote.dsp408controller.core.decode.DspPayloadRouter;
+import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
+import de.drremote.dsp408controller.core.library.DspFieldLocation;
+import de.drremote.dsp408controller.core.library.DspLibrary;
+import de.drremote.dsp408controller.core.library.DspLibraryLoader;
+import de.drremote.dsp408controller.core.library.DspWriteCapabilities.Operation;
+import de.drremote.dsp408controller.core.library.LimiterChannelLocation;
+import de.drremote.dsp408controller.core.library.MuteReadSpec;
+import de.drremote.dsp408controller.core.library.PeqFieldLocation;
+import de.drremote.dsp408controller.core.net.DspClient;
+import de.drremote.dsp408controller.core.net.DspConnectionConfig;
+import de.drremote.dsp408controller.core.net.DspTrafficSnapshot;
+import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
+import de.drremote.dsp408controller.core.protocol.DspChannel;
+import de.drremote.dsp408controller.core.protocol.DspProtocol;
+import de.drremote.dsp408controller.core.protocol.FirFilterType;
+import de.drremote.dsp408controller.core.protocol.FirProcessingMode;
+import de.drremote.dsp408controller.core.protocol.FirWindowFunction;
+import de.drremote.dsp408controller.core.protocol.PeqFilterType;
+import de.drremote.dsp408controller.core.state.DspState;
+import de.drremote.dsp408controller.core.state.OutputDynamicsFlags;
+
+public final class DspController {
+	private static final String LIBRARY_AUTO = "auto";
+	private static final String LIBRARY_DSP408 = "dsp408";
+	private static final String LIBRARY_FIR408 = "fir408";
+	private static final String INFERRED_FIR408 = "FIR408 (inferred from 46-byte cmd40)";
+
+	private final DspState state = new DspState();
+	private final Object firWriteLock = new Object();
+	private volatile DspLibrary library;
+	private final DspChannelCommands channelCommands = new DspChannelCommands(
+			state,
+			this::requireClient,
+			this::requireVerifiedWrite
+	);
+	private final DspPresetCommands presetCommands = new DspPresetCommands(this::requireClient, firWriteLock);
+	private final DspMatrixCommands matrixCommands = new DspMatrixCommands(state, this::requireClient, this::deviceVersion);
+	private final DspPeqCommands peqCommands = new DspPeqCommands(
+			state,
+			this::requireClient,
+			() -> library,
+			this::filterCodecs,
+			this::requireVerifiedWrite
+	);
+	private final DspCrossoverCommands crossoverCommands = new DspCrossoverCommands(
+			state,
+			this::openParameterSession
+	);
+	private final DspDynamicsCommands dynamicsCommands = new DspDynamicsCommands(
+			state,
+			this::requireClient,
+			() -> library,
+			this::requireVerifiedWrite
+	);
+	private final DspFirCommands firCommands = new DspFirCommands(
+			this::requireClient,
+			() -> library,
+			this::requireVerifiedWrite,
+			firWriteLock
+	);
+	private volatile String preferredLibraryType = LIBRARY_AUTO;
+
+	private final Object lifecycleLock = new Object();
+	private volatile DspClient client;
+	private volatile boolean startupReady;
+	private volatile DspPayloadRouter router;
+	private volatile Consumer<String> activeLog;
+	private volatile String deviceVersion;
+	private volatile byte[] lastSystemInfoPayload;
+	private volatile Map<Integer, byte[]> meterOnlySettings = Map.of();
+
+	public DspController() {
+		this(DspLibraryLoader.loadDefault());
+	}
+
+	public DspController(Path libraryPath) {
+		this(DspLibraryLoader.load(libraryPath));
+	}
+
+	private DspController(DspLibrary library) {
+		this.library = library;
+	}
+
+	public boolean isConnected() {
+		DspClient current = client;
+		return startupReady && current != null && current.isConnected();
+	}
+
+	public DspState state() {
+		return state;
+	}
+
+    /** Reads cached identity and bundled mappings only; does not contact the DSP. */
+    public DspParameterCatalog parameterCatalog() {
+        synchronized (lifecycleLock) {
+            return new DspParameterCatalog(library, deviceVersion, isConnected(), client != null && client.usesUsb());
+        }
+    }
+
+    public DspParameterSession openParameterSession() {
+        synchronized (lifecycleLock) {
+            DspClient capturedClient = client;
+            DspLibrary capturedLibrary = library;
+            String capturedVersion = deviceVersion;
+            DspParameterCatalog catalog = new DspParameterCatalog(capturedLibrary, capturedVersion, isConnected(),
+                    capturedClient != null && capturedClient.usesUsb());
+            return new DspParameterSession(capturedClient, catalog, state, firWriteLock, action -> {
+                synchronized (lifecycleLock) {
+                    if (capturedClient == null || client != capturedClient || library != capturedLibrary
+                            || !Objects.equals(deviceVersion, capturedVersion) || !isConnected()) return false;
+                    action.run();
+                    return true;
+                }
+            });
+        }
+    }
+
+	public String deviceVersion() {
+		return deviceVersion;
+	}
+
+	public byte[] lastSystemInfoPayload() {
+		return lastSystemInfoPayload == null ? null
+				: Arrays.copyOf(lastSystemInfoPayload, lastSystemInfoPayload.length);
+	}
+
+	public FilterCodecs filterCodecs() {
+		return library.filterCodecs(deviceVersion);
+	}
+
+	public String libraryType() {
+		return library.libraryType();
+	}
+
+	public int maxParameterBlockIndex() {
+		return library.maxParameterBlockIndex();
+	}
+
+	/** Returns the active library's gain read location, or null if it is unmapped. */
+	public DspFieldLocation gainReadLocation(DspChannel channel) {
+		return library.gainReadLocationsByBlock().values().stream()
+				.flatMap(List::stream)
+				.filter(location -> location.channel() == channel)
+				.findFirst().orElse(null);
+	}
+
+	/** Returns the active library's limiter read locations, or null if the output is unmapped. */
+	public LimiterChannelLocation limiterReadLocation(DspChannel output) {
+		return library.limiterReadLocation(output);
+	}
+
+	public boolean meterChannelMappingConfirmed() {
+		return library.meterLayout().channelMappingConfirmed();
+	}
+
+	public boolean meterLevelCalibrationConfirmed() {
+		var layout = library.meterLayout();
+		return layout.levelCalibrationConfirmed() && !layout.usesFir408V0115pMeterProfile(reportedDeviceVersion());
+	}
+
+	public boolean usesFir408V0115pMeterProfile() {
+		return library.meterLayout().usesFir408V0115pMeterProfile(reportedDeviceVersion());
+	}
+
+	public boolean usesClassicMeterProfile() {
+		return library.meterLayout().usesClassicMeterProfile(reportedDeviceVersion());
+	}
+
+	public boolean isClassicMeterOnly() {
+		return ClassicMeterOnlyProfile.forVersion(reportedDeviceVersion()) != null;
+	}
+
+	public List<DspChannel> physicalChannels() {
+		return ClassicMeterOnlyProfile.channelsForVersion(reportedDeviceVersion());
+	}
+
+	public boolean meterLimiterMappingConfirmed() {
+		return library.meterLayout().limiterMappingConfirmed();
+	}
+
+	/** Reads the output status bits from one complete classic meter response. */
+	public OutputDynamicsFlags outputDynamicsFlags(DspChannel channel, byte[] payload) {
+		DspLibrary activeLibrary = library;
+		var meterOnly = ClassicMeterOnlyProfile.forVersion(reportedDeviceVersion());
+		if (!activeLibrary.meterLayout().usesClassicMeterProfile(reportedDeviceVersion())
+				|| (meterOnly != null && !meterOnly.channels().contains(channel))) {
+			return null;
+		}
+		return activeLibrary.meterLayout().outputDynamicsFlags(channel, payload);
+	}
+
+	public Integer outputCompressorRatioWord(DspChannel channel) {
+		var meterOnly = ClassicMeterOnlyProfile.forVersion(reportedDeviceVersion());
+		if (meterOnly != null) {
+			return meterOnlyWord(meterOnly, channel, 0);
+		}
+		var location = library.compressorReadLocation(channel);
+		return location == null ? null : receivedMeterSetting(location.ratio());
+	}
+
+	public Integer outputLimiterThresholdWord(DspChannel channel) {
+		var meterOnly = ClassicMeterOnlyProfile.forVersion(reportedDeviceVersion());
+		if (meterOnly != null) {
+			return meterOnlyWord(meterOnly, channel, ClassicMeterOnlyProfile.LIMITER_THRESHOLD_OFFSET);
+		}
+		var location = library.limiterReadLocation(channel);
+		return location == null ? null : receivedMeterSetting(location.threshold());
+	}
+
+	private Integer meterOnlyWord(ClassicMeterOnlyProfile profile, DspChannel channel, int wordOffset) {
+		if (channel == null || channel.index() < DspChannel.OUT_1.index() || !profile.channels().contains(channel)) {
+			return null;
+		}
+		int address = profile.ratioAddress(channel) + wordOffset;
+		byte[] block = meterOnlySettings.get(address / ClassicMeterOnlyProfile.BLOCK_DATA_SIZE);
+		int offset = address % ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+		return block == null ? null : (block[offset] & 0xff) | ((block[offset + 1] & 0xff) << 8);
+	}
+
+	private Integer receivedMeterSetting(PeqFieldLocation location) {
+		if (location == null) {
+			return null;
+		}
+		var block = state.receivedBlock(location.blockIndex());
+		if (block == null) {
+			return null;
+		}
+		byte[] bytes = block.data();
+		int offset = location.dataOffset();
+		return offset < 0 || offset + 1 >= bytes.length ? null
+				: (bytes[offset] & 0xff) | ((bytes[offset + 1] & 0xff) << 8);
+	}
+
+	public boolean meterClipThresholdConfirmed(DspChannel channel) {
+		DspLibrary activeLibrary = library;
+		var layout = activeLibrary.meterLayout();
+		if (isClassicMeterOnly()) {
+			return physicalChannels().contains(channel) && layout.clipBracket(channel, reportedDeviceVersion()) != null;
+		}
+		String firmware = activeLibrary.hasFirFeatures() ? reportedDeviceVersion() : null;
+		return layout.measuredClipBracket(channel, firmware) != null
+				|| layout.legacyClipThresholdRaw(channel, firmware) != null;
+	}
+
+	public boolean hasFirFeatures() {
+		return library.hasFirFeatures();
+	}
+
+	public void setPreferredLibraryType(String libraryType) {
+		String normalized = libraryType == null
+				? LIBRARY_AUTO
+				: libraryType.trim().toLowerCase(Locale.ROOT);
+		if (normalized.isBlank()) {
+			normalized = LIBRARY_AUTO;
+		}
+		if (!List.of(LIBRARY_AUTO, LIBRARY_DSP408, LIBRARY_FIR408).contains(normalized)) {
+			throw new IllegalArgumentException("DSP library must be auto|dsp408|fir408: " + libraryType);
+		}
+        synchronized (lifecycleLock) {
+            preferredLibraryType = normalized;
+            if (client == null) {
+                library = loadPreferredLibrary();
+            }
+        }
+	}
+
+	public void connect(DspConnectionConfig config, Consumer<String> log) throws IOException {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new IOException("DSP connection canceled");
+        }
+        DspClient candidate = new DspClient(config, log);
+        DspClient previous;
+        synchronized (lifecycleLock) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new IOException("DSP connection canceled");
+            }
+            previous = client;
+            startupReady = false;
+            client = candidate;
+            state.reset();
+            meterOnlySettings = Map.of();
+            deviceVersion = null;
+            lastSystemInfoPayload = null;
+            activeLog = log;
+            library = loadPreferredLibrary();
+            router = createRouter(log);
+            candidate.setPayloadListener(payload -> {
+                synchronized (lifecycleLock) {
+                    if (client == candidate) {
+                        routePayload(payload);
+                    }
+                }
+            });
+        }
+        if (previous != null) {
+            previous.close();
+        }
+        try {
+            ensureCurrentClient(candidate);
+            candidate.connect(library.hasFirFeatures(), () -> client == candidate);
+            ensureCurrentClient(candidate);
+            String version = deviceVersion;
+            var meterOnly = ClassicMeterOnlyProfile.forVersion(version);
+            if (meterOnly != null && library.hasFirFeatures()) {
+                throw new UnsupportedDspOperationException(
+                        "Firmware " + version + " requires the ordinary DSP library for meter reads.");
+            }
+            if (meterOnly == null && version != null && version.matches("(?i)DSP ?20[46](?: .*|$)")) {
+                throw new UnsupportedDspOperationException(
+                        "Firmware " + version + " requires a matching controller profile.");
+            }
+            Map<Integer, byte[]> meterSettings = new HashMap<>();
+            if (meterOnly == null) {
+                candidate.sendObservedStartupSequence(library.hasFirFeatures());
+            } else {
+                candidate.restrictToClassicMeterReads(meterOnly);
+                for (int block : meterOnly.dynamicsBlocks()) {
+                    ensureCurrentClient(candidate);
+                    meterSettings.put(block, candidate.readFullParameterBlockData(block));
+                }
+            }
+            synchronized (lifecycleLock) {
+                ensureCurrentClient(candidate);
+                if (!candidate.isConnected()) {
+                    throw new IOException("DSP connection closed during startup");
+                }
+                meterOnlySettings = Map.copyOf(meterSettings);
+                startupReady = true;
+            }
+        } catch (IOException | RuntimeException error) {
+            synchronized (lifecycleLock) {
+                if (client == candidate) {
+                    startupReady = false;
+                    client = null;
+                    router = null;
+                    activeLog = null;
+                }
+            }
+            candidate.close();
+            throw error;
+        }
+	}
+
+    private void ensureCurrentClient(DspClient candidate) throws IOException {
+        if (client != candidate || Thread.currentThread().isInterrupted()) {
+            throw new IOException("DSP connection canceled");
+        }
+    }
+
+	public void close() {
+        DspClient previous;
+        synchronized (lifecycleLock) {
+            startupReady = false;
+            previous = client;
+            client = null;
+            router = null;
+            activeLog = null;
+        }
+        if (previous != null) {
+            previous.close();
+        }
+	}
+
+	public void sendHandshakeSequence() throws IOException {
+		requireClient().sendHandshakeSequence();
+	}
+
+	public void sendKeepAlive() throws IOException {
+		requireClient().sendKeepAlive();
+	}
+
+	public void requestSystemInfo() throws IOException {
+		requireClient().requestSystemInfo();
+	}
+
+	public boolean requestRuntimeMeters() throws IOException {
+		return requireClient().requestRuntimeMeters();
+	}
+
+	public void startMeterPolling(long intervalMs) {
+		requireClient().startMeterPolling(intervalMs);
+	}
+
+	public void stopMeterPolling() {
+		requireClient().stopMeterPolling();
+	}
+
+	public DspTrafficSnapshot trafficSnapshot() {
+        DspClient current = client;
+		if (current == null) {
+			return new DspTrafficSnapshot(
+					0, 0, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L,
+					null, 0L, false, null
+			);
+		}
+		return current.trafficSnapshot();
+	}
+
+	public void login(String pin) throws IOException {
+		DspClient current;
+		boolean reportsResult;
+		synchronized (lifecycleLock) {
+			current = requireClient();
+			reportsResult = library.hasFirFeatures() || "DSP408 V0104".equals(deviceVersion);
+		}
+		if (reportsResult) {
+			current.loginWithResult(pin);
+		} else {
+			current.login(pin);
+		}
+	}
+
+	public void setGain(DspChannel channel, double db) throws IOException {
+		if ("DSP408 V0104".equals(deviceVersion)) {
+			openParameterSession().writeGainAndUpdateCache(channel, db, "tx");
+			return;
+		}
+		channelCommands.setGain(channel, db);
+	}
+
+	public void mute(DspChannel channel) throws IOException {
+		setMute(channel, true);
+	}
+
+	public void unmute(DspChannel channel) throws IOException {
+		setMute(channel, false);
+	}
+
+	public void setPhase(DspChannel channel, boolean inverted) throws IOException {
+		channelCommands.setPhase(channel, inverted);
+	}
+
+	public void setDelay(DspChannel channel, double ms) throws IOException {
+		if ("DSP408 V0104".equals(deviceVersion)) {
+			openParameterSession().write(channel, DspParameter.DELAY, DspCodecRegistry.clampDelayMs(ms));
+			return;
+		}
+		channelCommands.setDelay(channel, ms);
+	}
+
+	public void sendRaw(byte[] payload) throws IOException {
+		requireClient().sendPayload(payload);
+	}
+
+	public void readParameterBlock(int blockIndex) throws IOException {
+		requireClient().readParameterBlock(blockIndex);
+	}
+
+	public void readPresetName(int presetIndex) throws IOException {
+		presetCommands.readName(presetIndex);
+	}
+
+	public void loadPreset(int presetIndex) throws IOException {
+		presetCommands.load(openParameterSession(), presetIndex);
+	}
+
+	public void loadPreset(String slotLabel) throws IOException {
+		loadPreset(DspProtocol.parsePresetSlot(slotLabel));
+	}
+
+	public void setPresetName(String name) throws IOException {
+		presetCommands.setName(name);
+	}
+
+	public void storePreset(int presetIndex) throws IOException {
+		presetCommands.store(presetIndex);
+	}
+
+	public void storePreset(String slotLabel) throws IOException {
+		presetCommands.store(slotLabel);
+	}
+
+	/** Returns the freshly read V0104 slot name, or null if the device reports an empty slot. */
+	public String storeDsp408PresetAndReadName(int userSlot, String name) throws IOException {
+		return presetCommands.storeDsp408PresetAndReadName(openParameterSession(), userSlot, name);
+	}
+
+	public void setDelayUnit(int unitRaw) throws IOException {
+		channelCommands.setDelayUnit(unitRaw);
+	}
+
+	public void setDelayUnit(String unit) throws IOException {
+		channelCommands.setDelayUnit(unit);
+	}
+
+	public void setChannelName(DspChannel channel, String name) throws IOException {
+		channelCommands.setChannelName(channel, name);
+	}
+
+	public void setMute(DspChannel channel, boolean muted) throws IOException {
+		channelCommands.setMute(channel, muted);
+		mirrorMuteIntoCachedBlock(channel, muted);
+	}
+
+	private void mirrorMuteIntoCachedBlock(DspChannel channel, boolean muted) {
+		MuteReadSpec spec = library.muteReadSpec();
+		if (spec == null || channel == null) {
+			return;
+		}
+		boolean input = channel.index() < DspChannel.OUT_1.index();
+		int bitIndex = input ? channel.index() : channel.index() - DspChannel.OUT_1.index();
+		if (bitIndex < 0 || bitIndex > 7) {
+			return;
+		}
+		int dataOffset = input ? spec.inputDataOffset() : spec.outputDataOffset();
+		state.patchCachedBlockBit(spec.blockIndex(), dataOffset, 1 << bitIndex, muted);
+	}
+
+	public void setOutputPeqFrequency(DspChannel channel, int peqIndex, double hz) throws IOException {
+		peqCommands.setOutputPeqFrequency(channel, peqIndex, hz);
+	}
+
+	public void setOutputPeqQRaw(DspChannel channel, int peqIndex, int qRaw) throws IOException {
+		peqCommands.setOutputPeqQRaw(channel, peqIndex, qRaw);
+	}
+
+	public void setOutputPeqGainCode(DspChannel channel, int peqIndex, int gainCode) throws IOException {
+		peqCommands.setOutputPeqGainCode(channel, peqIndex, gainCode);
+	}
+
+	public void setOutputPeqQ(DspChannel channel, int peqIndex, double q) throws IOException {
+		peqCommands.setOutputPeqQ(channel, peqIndex, q);
+	}
+
+	public void setOutputPeqGain(DspChannel channel, int peqIndex, double gainDb) throws IOException {
+		peqCommands.setOutputPeqGain(channel, peqIndex, gainDb);
+	}
+
+	public void setOutputPeqType(DspChannel channel, int peqIndex, PeqFilterType filterType) throws IOException {
+		peqCommands.setOutputPeqType(channel, peqIndex, filterType);
+	}
+
+	public void setOutputPeq(DspChannel channel, int peqIndex, PeqFilterType filterType, double frequencyHz, double q,
+			double gainDb) throws IOException {
+		peqCommands.setOutputPeq(channel, peqIndex, filterType, frequencyHz, q, gainDb);
+	}
+
+	public void setOutputPeq(DspChannel channel, int peqIndex, PeqFilterType filterType, double frequencyHz, double q,
+			double gainDb, boolean bypass) throws IOException {
+		peqCommands.setOutputPeq(channel, peqIndex, filterType, frequencyHz, q, gainDb, bypass);
+	}
+
+	public void setOutputPeqBypass(DspChannel channel, int peqIndex, boolean bypass) throws IOException {
+		peqCommands.setOutputPeqBypass(channel, peqIndex, bypass);
+	}
+
+	public void setInputPeq(DspChannel channel, int peqIndex, PeqFilterType filterType, double frequencyHz, double q,
+			double gainDb, boolean bypass) throws IOException {
+		peqCommands.setInputPeq(channel, peqIndex, filterType, frequencyHz, q, gainDb, bypass);
+	}
+
+	public void setInputPeqGain(DspChannel channel, int peqIndex, double gainDb) throws IOException {
+		peqCommands.setInputPeqGain(channel, peqIndex, gainDb);
+	}
+
+	public void setInputPeqFrequency(DspChannel channel, int peqIndex, double frequencyHz) throws IOException {
+		peqCommands.setInputPeqFrequency(channel, peqIndex, frequencyHz);
+	}
+
+	public void setInputPeqQ(DspChannel channel, int peqIndex, double q) throws IOException {
+		peqCommands.setInputPeqQ(channel, peqIndex, q);
+	}
+
+	public void setInputPeqType(DspChannel channel, int peqIndex, PeqFilterType filterType) throws IOException {
+		peqCommands.setInputPeqType(channel, peqIndex, filterType);
+	}
+
+	public void setInputPeqBypass(DspChannel channel, int peqIndex, boolean bypass) throws IOException {
+		peqCommands.setInputPeqBypass(channel, peqIndex, bypass);
+	}
+
+	/**
+	 * Sets all 104 FIR408 PEQ bypass flags after validating the complete command state up front.
+	 * No write is sent when any band is missing gain, frequency, Q, type or bypass readback.
+	 */
+	public void setAllPeqBypass(boolean bypass) throws IOException {
+		peqCommands.setAllPeqBypass(bypass);
+	}
+
+	public void setInputGeq(DspChannel channel, int bandIndex, double gainDb) throws IOException {
+		peqCommands.setInputGeq(channel, bandIndex, gainDb);
+	}
+
+	public void setFirProcessingMode(DspChannel output, FirProcessingMode mode) throws IOException {
+		firCommands.setProcessingMode(output, mode);
+	}
+
+	public void setFirGenerator(DspChannel output, FirFilterType type, FirWindowFunction window,
+			double highPassFrequencyHz, double lowPassFrequencyHz, int taps) throws IOException {
+		firCommands.setGenerator(output, type, window, highPassFrequencyHz, lowPassFrequencyHz, taps);
+	}
+
+	public List<byte[]> uploadExternalFir(DspChannel channel, String name, double[] coefficients) throws IOException {
+		DspParameterSession session = openParameterSession();
+		synchronized (firWriteLock) {
+			return firCommands.uploadExternalFir(session, channel, name, coefficients);
+		}
+	}
+
+	public void setInputGate(DspChannel channel, double thresholdDb, double holdMs, double attackMs, double releaseMs)
+			throws IOException {
+		dynamicsCommands.setInputGate(channel, thresholdDb, holdMs, attackMs, releaseMs);
+	}
+
+	public void setInputGateThreshold(DspChannel channel, double thresholdDb) throws IOException {
+		dynamicsCommands.setInputGateThreshold(channel, thresholdDb);
+	}
+
+	public void setInputGateHold(DspChannel channel, double holdMs) throws IOException {
+		dynamicsCommands.setInputGateHold(channel, holdMs);
+	}
+
+	public void setInputGateAttack(DspChannel channel, double attackMs) throws IOException {
+		dynamicsCommands.setInputGateAttack(channel, attackMs);
+	}
+
+	public void setInputGateRelease(DspChannel channel, double releaseMs) throws IOException {
+		dynamicsCommands.setInputGateRelease(channel, releaseMs);
+	}
+
+	public void setMatrixRoute(DspChannel output, DspChannel input) throws IOException {
+		matrixCommands.setRoute(output, input);
+	}
+
+	public void setMatrixRoutes(DspChannel output, java.util.Collection<DspChannel> inputs) throws IOException {
+		matrixCommands.setRoutes(output, inputs);
+	}
+
+	public void setMatrixCrosspointGain(DspChannel output, DspChannel input, double db) throws IOException {
+		writeMatrixCrosspointGain(output, input, db);
+	}
+
+	public byte[] writeMatrixCrosspointGain(DspChannel output, DspChannel input, double db) throws IOException {
+		return matrixCommands.setCrosspointGain(output, input, db);
+	}
+
+	public void setCrossoverHighPass(DspChannel channel, double frequencyHz, CrossoverSlope slope, boolean bypass)
+			throws IOException {
+		writeCrossover(channel, true, frequencyHz, slope, bypass);
+	}
+
+	public void setCrossoverHighPassFrequency(DspChannel channel, double frequencyHz) throws IOException {
+		writeCrossover(channel, true, frequencyHz, null, null);
+	}
+
+	public void setCrossoverHighPassSlope(DspChannel channel, CrossoverSlope slope) throws IOException {
+		writeCrossover(channel, true, null, slope, null);
+	}
+
+	public void setCrossoverHighPassBypass(DspChannel channel, boolean bypass) throws IOException {
+		writeCrossover(channel, true, null, null, bypass);
+	}
+
+	public void setCrossoverLowPass(DspChannel channel, double frequencyHz, CrossoverSlope slope, boolean bypass)
+			throws IOException {
+		writeCrossover(channel, false, frequencyHz, slope, bypass);
+	}
+
+	public void setCrossoverLowPassFrequency(DspChannel channel, double frequencyHz) throws IOException {
+		writeCrossover(channel, false, frequencyHz, null, null);
+	}
+
+	public void setCrossoverLowPassSlope(DspChannel channel, CrossoverSlope slope) throws IOException {
+		writeCrossover(channel, false, null, slope, null);
+	}
+
+	public void setCrossoverLowPassBypass(DspChannel channel, boolean bypass) throws IOException {
+		writeCrossover(channel, false, null, null, bypass);
+	}
+
+	/**
+	 * Writes a complete or partial crossover change and returns the transmitted payload.
+	 * A null setting retains its current value. FIR408 returns after verified readback.
+	 */
+	public byte[] writeCrossover(DspChannel channel, boolean highPass, Double frequencyHz,
+			CrossoverSlope slope, Boolean bypass) throws IOException {
+		return crossoverCommands.write(channel, highPass, frequencyHz, slope, bypass);
+	}
+
+	public boolean supportsOutputCompressor(DspChannel output) {
+		return "DSP408 V0104".equals(deviceVersion)
+				&& output != null && output.index() >= DspChannel.OUT_1.index()
+				&& library.compressorReadLocation(output) != null;
+	}
+
+	public void setCompressor(DspChannel channel, double thresholdDb, String ratioLabel, double attackMs,
+			double releaseMs, double kneeDb) throws IOException {
+		if (channel != null && channel.index() >= DspChannel.OUT_1.index()) {
+			openParameterSession().writeOutputCompressor(channel, thresholdDb, ratioLabel, attackMs, releaseMs, kneeDb);
+		} else {
+			dynamicsCommands.setCompressor(channel, thresholdDb, ratioLabel, attackMs, releaseMs, kneeDb);
+		}
+	}
+
+	public void setLimiter(DspChannel output, double thresholdDb, double attackMs, double releaseMs)
+			throws IOException {
+		dynamicsCommands.setLimiter(openParameterSession(), output, thresholdDb, attackMs, releaseMs);
+	}
+
+	public void setLimiter(DspChannel output,
+			int attackRaw,
+			int releaseRaw,
+			int kneeRaw,
+			int thresholdRaw) throws IOException {
+		openParameterSession().writeLimiter(output, attackRaw, releaseRaw, kneeRaw, thresholdRaw, "tx");
+	}
+
+	public void enableTestTone(double frequencyHz) throws IOException {
+		setTestToneSineFrequencyRaw(DspProtocol.findNearestTestToneSineSelector(frequencyHz));
+	}
+
+	/**
+	 * Legacy overload for the global generator. The output is validated and the
+	 * generator command carries the frequency selector without a level field.
+	 */
+	public void enableTestTone(DspChannel output, double frequencyHz, double levelDb) throws IOException {
+		requireOutputChannel(output);
+		enableTestTone(frequencyHz);
+	}
+
+	public void disableTestTone() throws IOException {
+		setTestToneSource("off");
+	}
+
+	public byte[] setTestToneSource(String source) throws IOException {
+		int sourceIndex = DspProtocol.parseTestToneSource(source);
+		// Preset recall can replace the generator settings between the read and the source write.
+		synchronized (firWriteLock) {
+			DspParameterSession session = openParameterSession();
+			int currentSelector;
+			if ("DSP408 V0104".equals(session.catalog().deviceVersion())) {
+				currentSelector = session.readV0104TestToneSelector();
+			} else {
+				Integer selector = state.testToneState().sineFrequencyRaw();
+				currentSelector = selector != null && DspProtocol.isTestToneSineSelector(selector) ? selector : 0;
+			}
+			return sendTestTone(session, DspProtocol.buildTestToneSource(sourceIndex, currentSelector));
+		}
+	}
+
+	public byte[] setTestToneSineFrequencyRaw(int selector) throws IOException {
+		synchronized (firWriteLock) {
+			return sendTestTone(openParameterSession(), DspProtocol.buildTestToneSineFrequencyRaw(selector));
+		}
+	}
+
+	private byte[] sendTestTone(DspParameterSession session, byte[] payload) throws IOException {
+		session.sendAcknowledged(payload);
+		int source = Byte.toUnsignedInt(payload[4]);
+		int selector = Byte.toUnsignedInt(payload[5]);
+		session.publishIfCurrent(() -> {
+			synchronized (state) {
+				state.markTestToneSource(source, DspProtocol.testToneSourceLabel(source), "tx");
+				state.markTestToneSineFrequency(selector, DspProtocol.testToneSineFrequencyHz(selector), "tx");
+			}
+		});
+		return payload;
+	}
+
+	public void scanParameterBlocks() throws IOException {
+		for (int i = 0x00; i <= library.maxParameterBlockIndex(); i++) {
+			readParameterBlockPaced(i);
+		}
+	}
+
+	public void scanParameterBlocks(Iterable<Integer> blockIndices) throws IOException {
+		if (blockIndices == null) {
+			return;
+		}
+		for (Integer blockIndex : blockIndices) {
+			if (blockIndex == null
+					|| blockIndex < 0x00
+					|| blockIndex > library.maxParameterBlockIndex()) {
+				continue;
+			}
+			readParameterBlockPaced(blockIndex);
+		}
+	}
+
+	private void readParameterBlockPaced(int blockIndex) throws IOException {
+		readParameterBlock(blockIndex);
+	}
+
+	private DspClient requireClient() {
+        DspClient current = client;
+        if (!startupReady || current == null || !current.isConnected()) {
+            throw new DspNotConnectedException("Not connected. Run 'connect' first.");
+        }
+        return current;
+	}
+
+	private void requireVerifiedWrite(Operation operation, DspChannel channel, String label) {
+		if (!library.writeCapabilities().supports(operation, channel)) {
+			throw new UnsupportedDspOperationException(
+					label + " write is not verified for " + channel.displayName() + " in "
+							+ library.libraryType()
+							+ ". Use rawhex only for an explicit unsafe protocol test."
+			);
+		}
+	}
+
+	private void updateDeviceVersion(String version) {
+		if (isClassicMeterOnly()) {
+			return;
+		}
+		this.deviceVersion = version;
+		selectLibraryForDeviceVersion(version);
+	}
+
+	private void updateSystemInfo(byte[] payload) {
+		this.lastSystemInfoPayload = payload == null ? null : Arrays.copyOf(payload, payload.length);
+	}
+
+	private DspPayloadRouter createRouter(Consumer<String> log) {
+		return new DspPayloadRouter(state, log, this::updateDeviceVersion, this::updateSystemInfo, library,
+				this::reportedDeviceVersion);
+	}
+
+	private String reportedDeviceVersion() {
+		String version = deviceVersion;
+		return INFERRED_FIR408.equals(version) ? null : version;
+	}
+
+	private void routePayload(byte[] payload) {
+		if ((deviceVersion == null || deviceVersion.isBlank())
+				&& LIBRARY_AUTO.equals(preferredLibraryType)
+				&& payload != null
+				&& payload.length == 46
+				&& DspProtocol.isRuntimeMeterResponse(payload)) {
+			deviceVersion = INFERRED_FIR408;
+			selectLibraryForDeviceVersion("FIR408");
+		}
+
+		DspPayloadRouter currentRouter = router;
+		if (currentRouter != null) {
+			currentRouter.onPayload(payload);
+		}
+	}
+
+	private void selectLibraryForDeviceVersion(String version) {
+		if (!LIBRARY_AUTO.equals(preferredLibraryType)) {
+			return;
+		}
+		DspLibrary selected = DspLibraryLoader.loadForDeviceVersion(version);
+		if (selected.libraryType().equals(library.libraryType())) {
+			return;
+		}
+
+		library = selected;
+		Consumer<String> log = activeLog;
+		router = createRouter(log);
+		if (log != null) {
+			log.accept("DSP library selected: " + library.libraryType()
+					+ " blocks=00.." + String.format("%02X", library.maxParameterBlockIndex()));
+		}
+	}
+
+	private DspLibrary loadPreferredLibrary() {
+		return LIBRARY_FIR408.equals(preferredLibraryType)
+				? DspLibraryLoader.loadFir408()
+				: DspLibraryLoader.loadDefault();
+	}
+
+	private static void requireOutputChannel(DspChannel channel) {
+		if (channel == null || channel.index() < 4 || channel.index() > 11) {
+			throw new IllegalArgumentException("Output channel required: Out1..Out8");
+		}
+	}
+
+}

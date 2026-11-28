@@ -1,0 +1,39 @@
+# Maven
+target/
+.m2/
+dsp408-parent/.m2/
+
+# Eclipse
+.classpath
+.project
+.settings/
+bin/
+
+# IntelliJ
+.idea/
+*.iml
+apache-karaf-4.4.11
+systems
+
+# VS Code
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs / temp
+*.log
+*.tmp
+*.bak
+*.swp
+
+# Java
+*.class
+
+# Python integration tooling
+__pycache__/
+*.py[cod]
+
+# Browser development/test dependencies
+node_modules/

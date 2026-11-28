@@ -1,0 +1,186 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>de.drremote</groupId>
+    <artifactId>dsp408-parent</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <modules>
+        <module>dsp408-api</module>
+        <module>dsp408-core</module>
+        <module>dsp408-runtime</module>
+        <module>dsp408-shell</module>
+        <module>dsp408-matrix</module>
+        <module>dsp408-http</module>
+        <module>dsp408-features</module>
+        <module>dsp408-server</module>
+    </modules>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.compiler.release>21</maven.compiler.release>
+        <dsp408.protocol.version>0.1.0-SNAPSHOT</dsp408.protocol.version>
+        <!-- ci/verify.sh supplies checkout identities; direct Maven builds stay explicit. -->
+        <dsp408.source.revision>unknown</dsp408.source.revision>
+        <dsp408.source.dirty>unknown</dsp408.source.dirty>
+        <dsp408.protocol.revision>unknown</dsp408.protocol.revision>
+        <dsp408.protocol.dirty>unknown</dsp408.protocol.dirty>
+
+        <karaf.version>4.4.10</karaf.version>
+        <bnd.version>7.0.0</bnd.version>
+        <jackson.version>2.17.2</jackson.version>
+        <junit.version>5.10.3</junit.version>
+        <slf4j.version>2.0.13</slf4j.version>
+        <osgi.ds.annotations.version>1.5.1</osgi.ds.annotations.version>
+        <osgi.metatype.annotations.version>1.4.1</osgi.metatype.annotations.version>
+        <osgi.annotation.versioning>1.1.2</osgi.annotation.versioning>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.apache.karaf.shell</groupId>
+                <artifactId>org.apache.karaf.shell.core</artifactId>
+                <version>${karaf.version}</version>
+                <scope>provided</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>org.osgi</groupId>
+                <artifactId>org.osgi.service.component.annotations</artifactId>
+                <version>${osgi.ds.annotations.version}</version>
+                <scope>provided</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>org.osgi</groupId>
+                <artifactId>org.osgi.service.metatype.annotations</artifactId>
+                <version>${osgi.metatype.annotations.version}</version>
+                <scope>provided</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>org.osgi</groupId>
+                <artifactId>org.osgi.annotation.versioning</artifactId>
+                <version>${osgi.annotation.versioning}</version>
+                <scope>provided</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>org.slf4j</groupId>
+                <artifactId>slf4j-api</artifactId>
+                <version>${slf4j.version}</version>
+                <scope>provided</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>com.fasterxml.jackson.core</groupId>
+                <artifactId>jackson-annotations</artifactId>
+                <version>${jackson.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.fasterxml.jackson.core</groupId>
+                <artifactId>jackson-core</artifactId>
+                <version>${jackson.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.fasterxml.jackson.core</groupId>
+                <artifactId>jackson-databind</artifactId>
+                <version>${jackson.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>org.junit.jupiter</groupId>
+                <artifactId>junit-jupiter</artifactId>
+                <version>${junit.version}</version>
+                <scope>test</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>3.5.4</version>
+                </plugin>
+                <plugin>
+                    <artifactId>maven-resources-plugin</artifactId>
+                    <version>3.3.1</version>
+                </plugin>
+                <plugin>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>3.13.0</version>
+                    <configuration>
+                        <release>${maven.compiler.release}</release>
+                    </configuration>
+                </plugin>
+
+                <plugin>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <version>3.4.2</version>
+                    <configuration>
+                        <archive>
+                            <manifestEntries>
+                                <DSP408-Source-Revision>${dsp408.source.revision}</DSP408-Source-Revision>
+                                <DSP408-Source-Dirty>${dsp408.source.dirty}</DSP408-Source-Dirty>
+                                <DSP408-Protocol-Revision>${dsp408.protocol.revision}</DSP408-Protocol-Revision>
+                                <DSP408-Protocol-Dirty>${dsp408.protocol.dirty}</DSP408-Protocol-Dirty>
+                            </manifestEntries>
+                        </archive>
+                    </configuration>
+                </plugin>
+
+                <plugin>
+                    <groupId>biz.aQute.bnd</groupId>
+                    <artifactId>bnd-maven-plugin</artifactId>
+                    <version>${bnd.version}</version>
+                    <executions>
+                        <execution>
+                            <goals>
+                                <goal>bnd-process</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.karaf.tooling</groupId>
+                    <artifactId>karaf-maven-plugin</artifactId>
+                    <version>${karaf.version}</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+    </build>
+
+    <profiles>
+        <profile>
+            <id>cloud</id>
+            <modules>
+                <module>dsp408-cloud-api</module>
+                <module>dsp408-cloud-core</module>
+                <module>dsp408-cloud-http</module>
+                <module>dsp408-cloud-bridge</module>
+                <module>dsp408-cloud-iam</module>
+                <module>dsp408-cloud-features</module>
+            </modules>
+        </profile>
+    </profiles>
+
+    <distributionManagement>
+        <repository>
+            <id>drremote-releases</id>
+            <url>https://repo.drremote.de/repository/maven-releases/</url>
+        </repository>
+        <snapshotRepository>
+            <id>drremote-snapshots</id>
+            <url>https://repo.drremote.de/repository/maven-snapshots/</url>
+        </snapshotRepository>
+    </distributionManagement>
+</project>

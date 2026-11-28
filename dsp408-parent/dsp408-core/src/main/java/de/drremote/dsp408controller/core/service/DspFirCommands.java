@@ -1,0 +1,215 @@
+package de.drremote.dsp408controller.core.service;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.Supplier;
+
+import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
+import de.drremote.dsp408controller.core.library.DspLibrary;
+import de.drremote.dsp408controller.core.library.DspWriteCapabilities.Operation;
+import de.drremote.dsp408controller.core.net.DspClient;
+import de.drremote.dsp408controller.core.protocol.DspChannel;
+import de.drremote.dsp408controller.core.protocol.DspProtocol;
+import de.drremote.dsp408controller.core.protocol.FirFilterType;
+import de.drremote.dsp408controller.core.protocol.FirProcessingMode;
+import de.drremote.dsp408controller.core.protocol.FirWindowFunction;
+
+/** Owns FIR processing, generator and external coefficient upload writes. */
+final class DspFirCommands {
+	private static final int FILENAME_BYTES = 8;
+	private static final int FILENAME_TABLE_START = 1460;
+	private static final int INPUT_TAP_COUNT_START = 142;
+	private static final int OUTPUT_FIR_RECORD_START = 596;
+	private static final int INPUT_RECORD_STRIDE = 138;
+	private static final int OUTPUT_RECORD_STRIDE = 108;
+	private static final int VERIFIED_UPLOAD_TAPS = 512;
+	private static final int COEFFICIENTS_PER_WINDOW = 13;
+
+	private final Supplier<DspClient> clientSupplier;
+	private final Supplier<DspLibrary> librarySupplier;
+	private final DspWriteVerifier writeVerifier;
+	private final Object firWriteLock;
+
+	DspFirCommands(
+			Supplier<DspClient> clientSupplier,
+			Supplier<DspLibrary> librarySupplier,
+			DspWriteVerifier writeVerifier,
+			Object firWriteLock
+	) {
+		this.clientSupplier = clientSupplier;
+		this.librarySupplier = librarySupplier;
+		this.writeVerifier = writeVerifier;
+		this.firWriteLock = firWriteLock;
+	}
+
+	void setProcessingMode(DspChannel output, FirProcessingMode mode) throws IOException {
+		requireFirLibrary();
+		requireOutput(output);
+		verify(Operation.FIR_PROCESSING_MODE, output, "FIR processing mode");
+		DspClient target = client();
+		synchronized (firWriteLock) {
+			target.setFirProcessingMode(output, mode);
+		}
+	}
+
+	void setGenerator(
+			DspChannel output,
+			FirFilterType type,
+			FirWindowFunction window,
+			double highPassFrequencyHz,
+			double lowPassFrequencyHz,
+			int taps
+	) throws IOException {
+		requireFirLibrary();
+		requireOutput(output);
+		verify(Operation.FIR_GENERATOR, output, "FIR generator");
+
+		double normalizedHighPass = normalizeFrequency(highPassFrequencyHz);
+		double normalizedLowPass = normalizeFrequency(lowPassFrequencyHz);
+		int normalizedTaps = DspProtocol.firTapRawToCount(DspProtocol.firTapCountToRaw(taps));
+		DspClient target = client();
+		synchronized (firWriteLock) {
+			target.setFirGenerator(output, type, window, normalizedHighPass, normalizedLowPass, normalizedTaps);
+		}
+	}
+
+	List<byte[]> uploadExternalFir(DspParameterSession session, DspChannel channel,
+			String name, double[] coefficients) throws IOException {
+		var catalog = session.catalog();
+		requireFirLibrary(catalog.library());
+		requireAnyChannel(channel);
+		if (!catalog.library().writeCapabilities().supports(Operation.EXTERNAL_FIR_UPLOAD, channel)) {
+			throw new UnsupportedDspOperationException("External FIR upload is not verified for " + channel.displayName());
+		}
+		if (!catalog.connected()) {
+			throw new DspNotConnectedException("Not connected. Run 'connect' first.");
+		}
+		if (!catalog.firmwareRecognized()) {
+			throw new UnsupportedDspOperationException("External FIR upload requires the verified FIR408 firmware and library");
+		}
+
+		boolean input = channel.index() < 4;
+		// Only these selector-0 ranges have a complete 512-tap match in the device evidence.
+		int firstCoefficient = switch (channel) {
+			case IN_A -> 0;
+			case IN_B -> 2048;
+			case OUT_8 -> 15360;
+			default -> -1;
+		};
+		boolean verifyCoefficients = firstCoefficient >= 0 && coefficients != null
+				&& coefficients.length == VERIFIED_UPLOAD_TAPS;
+		double[] upload = verifyCoefficients ? coefficients.clone() : coefficients;
+		List<byte[]> payloads = DspProtocol.buildExternalFirUpload(
+				channel,
+				name,
+				upload,
+				input
+		);
+		for (byte[] payload : payloads) {
+			session.sendAcknowledged(payload);
+		}
+		verifyExternalFirMetadata(session, channel, upload.length, payloads.getFirst());
+		if (verifyCoefficients) {
+			verifyExternalFirCoefficients(session, channel, firstCoefficient, upload);
+		}
+		return payloads;
+	}
+
+	private static void verifyExternalFirMetadata(DspParameterSession session, DspChannel channel,
+			int expectedTaps, byte[] nameWrite) throws IOException {
+		int index = channel.index();
+		boolean input = index < 4;
+		int address = input ? INPUT_TAP_COUNT_START + INPUT_RECORD_STRIDE * index
+				: OUTPUT_FIR_RECORD_START + OUTPUT_RECORD_STRIDE * (index - 4);
+		var record = ByteBuffer.wrap(session.readFreshRecord(address, input ? 4 : 8)).order(ByteOrder.LITTLE_ENDIAN);
+		int tapCount = Short.toUnsignedInt(record.getShort(input ? 0 : 6));
+		boolean expectedMode = input ? record.getShort(2) == 0 : record.get(0) == FirFilterType.EXTERNAL_FIR.rawValue();
+		if (tapCount != expectedTaps || !expectedMode) {
+			throw new IOException("DSP acknowledged the FIR upload but tap count or mode differs for " + channel.displayName());
+		}
+
+		byte[] actual = session.readFreshRecord(FILENAME_TABLE_START + FILENAME_BYTES * index, FILENAME_BYTES);
+		byte[] expected = Arrays.copyOfRange(nameWrite, 5, 5 + FILENAME_BYTES);
+		if (!Arrays.equals(actual, 0, filenameLength(actual), expected, 0, filenameLength(expected))) {
+			throw new IOException("DSP acknowledged the FIR upload but its filename differs for " + channel.displayName());
+		}
+	}
+
+	private static void verifyExternalFirCoefficients(DspParameterSession session, DspChannel channel,
+			int firstCoefficient, double[] coefficients) throws IOException {
+		int tap = 0;
+		while (tap < coefficients.length) {
+			int position = firstCoefficient + tap;
+			int window = position / COEFFICIENTS_PER_WINDOW;
+			int slot = position % COEFFICIENTS_PER_WINDOW;
+			byte[] bytes;
+			try {
+				bytes = session.readFirWindow(window);
+			} catch (IOException error) {
+				throw new IOException("DSP acknowledged the FIR upload but could not read window "
+						+ window + " for " + channel.displayName(), error);
+			}
+
+			ByteBuffer data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+			data.position(slot * Float.BYTES);
+			while (data.hasRemaining() && tap < coefficients.length) {
+				int bits = data.getInt();
+				if (bits == 0xFFFFFFFF) {
+					throw new IOException("DSP acknowledged the FIR upload but coefficient " + tap
+							+ " is unavailable for " + channel.displayName());
+				}
+				if (bits != Float.floatToRawIntBits((float) coefficients[tap])) {
+					throw new IOException("DSP acknowledged the FIR upload but coefficient " + tap
+							+ " differs for " + channel.displayName());
+				}
+				tap++;
+			}
+		}
+	}
+
+	private static int filenameLength(byte[] name) {
+		int length = name.length;
+		while (length > 0 && (name[length - 1] == 0 || name[length - 1] == 0x20)) length--;
+		return length;
+	}
+
+	private DspClient client() {
+		return clientSupplier.get();
+	}
+
+	private void requireFirLibrary() {
+		requireFirLibrary(librarySupplier.get());
+	}
+
+	private static void requireFirLibrary(DspLibrary library) {
+		if (!library.hasFirFeatures()) {
+			throw new UnsupportedDspOperationException(
+					"FIR features are not available in " + library.libraryType()
+			);
+		}
+	}
+
+	private void verify(Operation operation, DspChannel channel, String label) {
+		writeVerifier.require(operation, channel, label);
+	}
+
+	private static double normalizeFrequency(double frequencyHz) {
+		return DspCodecRegistry.peqFrequency()
+				.rawToDouble(DspCodecRegistry.peqFrequency().doubleToRaw(frequencyHz));
+	}
+
+	private static void requireOutput(DspChannel channel) {
+		if (channel == null || channel.index() < 4 || channel.index() > 11) {
+			throw new IllegalArgumentException("Output channel required: Out1..Out8");
+		}
+	}
+
+	private static void requireAnyChannel(DspChannel channel) {
+		if (channel == null || channel.index() < 0 || channel.index() > 11) {
+			throw new IllegalArgumentException("Channel required: InA..InD or Out1..Out8");
+		}
+	}
+}

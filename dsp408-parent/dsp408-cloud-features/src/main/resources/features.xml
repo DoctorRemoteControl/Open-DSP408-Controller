@@ -1,0 +1,26 @@
+<features name="de.drremote.dsp408.cloud.features" xmlns="http://karaf.apache.org/xmlns/features/v1.6.0">
+    <repository>mvn:de.drremote/dsp408-features/${project.version}/xml/features</repository>
+    <repository>mvn:de.drremote.iam/de.drremote.iam.features/1.0.0/xml/features</repository>
+
+    <!-- Select a configured IAM persistence backend separately, before serving accounts. -->
+    <feature name="dsp408-cloud-server" version="${project.version}">
+        <feature>scr</feature>
+        <feature>http</feature>
+        <feature>http-whiteboard</feature>
+        <feature version="1.0.0">de.drremote-iam-common</feature>
+        <bundle>mvn:com.fasterxml.jackson.core/jackson-annotations/${jackson.version}</bundle>
+        <bundle>mvn:com.fasterxml.jackson.core/jackson-core/${jackson.version}</bundle>
+        <bundle>mvn:com.fasterxml.jackson.core/jackson-databind/${jackson.version}</bundle>
+        <bundle>mvn:de.drremote/dsp408-api/${project.version}</bundle>
+        <bundle>mvn:de.drremote/dsp408-cloud-api/${project.version}</bundle>
+        <bundle>mvn:de.drremote/dsp408-cloud-core/${project.version}</bundle>
+        <bundle>mvn:de.drremote/dsp408-cloud-http/${project.version}</bundle>
+        <bundle>mvn:de.drremote/dsp408-cloud-iam/${project.version}</bundle>
+    </feature>
+
+    <feature name="dsp408-cloud-bridge" version="${project.version}">
+        <feature>dsp408-server</feature>
+        <bundle>mvn:de.drremote/dsp408-cloud-api/${project.version}</bundle>
+        <bundle>mvn:de.drremote/dsp408-cloud-bridge/${project.version}</bundle>
+    </feature>
+</features>

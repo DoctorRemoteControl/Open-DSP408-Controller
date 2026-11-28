@@ -1,0 +1,170 @@
+package de.drremote.dsp408controller.core.service;
+
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.function.Supplier;
+
+import de.drremote.dsp408controller.core.library.DspLibrary;
+import de.drremote.dsp408controller.core.library.DspWriteCapabilities.Operation;
+import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
+import de.drremote.dsp408controller.core.protocol.DspChannel;
+import de.drremote.dsp408controller.core.protocol.DspProtocol;
+import de.drremote.dsp408controller.core.state.CrossoverFilterState;
+import de.drremote.dsp408controller.core.state.DspState;
+
+/** Owns state-preserving high-pass and low-pass crossover writes. */
+final class DspCrossoverCommands {
+    private static final int FIR_RECORD_BYTES = 8;
+    private static final int FIR_FREQUENCY_MAX = 300;
+    private static final int FIR_MODE_MAX = 20;
+    private static final int FIR_EDITOR_Q_MAX = 36;
+
+    private final DspState state;
+    private final Supplier<DspParameterSession> sessionSupplier;
+
+    DspCrossoverCommands(DspState state, Supplier<DspParameterSession> sessionSupplier) {
+        this.state = state;
+        this.sessionSupplier = sessionSupplier;
+    }
+
+    synchronized byte[] write(DspChannel channel, boolean highPass, Double frequencyHz,
+                              CrossoverSlope slope, Boolean bypass) throws IOException {
+        if (channel == null) {
+            throw new IllegalArgumentException("Channel required: InA..InD or Out1..Out8");
+        }
+        if (frequencyHz == null && slope == null && bypass == null) {
+            throw new IllegalArgumentException("A crossover change is required");
+        }
+        if (frequencyHz != null && !Double.isFinite(frequencyHz)) {
+            throw new IllegalArgumentException("Crossover frequency must be finite");
+        }
+        String label = highPass ? "High-pass crossover" : "Low-pass crossover";
+        Operation operation = highPass ? Operation.CROSSOVER_HIGH_PASS : Operation.CROSSOVER_LOW_PASS;
+        DspParameterSession session = sessionSupplier.get();
+        var catalog = session.catalog();
+        if (!catalog.library().writeCapabilities().supports(operation, channel)) {
+            throw new UnsupportedDspOperationException(label + " write is not verified for "
+                    + channel.displayName() + " in " + catalog.libraryType());
+        }
+        if (!catalog.connected()) {
+            throw new DspNotConnectedException("Not connected. Run 'connect' first.");
+        }
+        String firmware = catalog.deviceVersion();
+        if (catalog.library().hasFirFeatures() || (firmware != null && firmware.startsWith("FIR408"))) {
+            if (!catalog.firmwareRecognized()) {
+                throw new UnsupportedDspOperationException(label + " requires the verified FIR408 firmware and library");
+            }
+            return writeFir(session, channel, highPass, frequencyHz, slope, bypass);
+        }
+        return writeClassic(session, channel, highPass, frequencyHz, slope, bypass);
+    }
+
+    private byte[] writeClassic(DspParameterSession session, DspChannel channel, boolean highPass,
+                                Double frequencyHz, CrossoverSlope slope, Boolean bypass) throws IOException {
+        if (frequencyHz == null || bypass == null) {
+            CrossoverFilterState existing = filterState(channel, highPass);
+            if (frequencyHz == null) frequencyHz = existing.frequencyHz();
+            if (bypass == null) bypass = existing.bypass();
+            if (Boolean.FALSE.equals(bypass) && slope == null) {
+                slope = existing.slope();
+                if (slope == null && Boolean.TRUE.equals(existing.bypass())) slope = CrossoverSlope.LR_48;
+            }
+            if (frequencyHz == null || bypass == null || (!bypass && slope == null)) {
+                throw new IllegalStateException("Crossover state incomplete. Run scanblocks or set the complete filter first.");
+            }
+        }
+        var catalog = session.catalog();
+        var frequencyCodec = catalog.library().filterCodecs(catalog.deviceVersion()).frequency();
+        int frequencyRaw = frequencyCodec.doubleToRaw(frequencyHz);
+        double frequency = frequencyCodec.rawToDouble(frequencyRaw);
+        CrossoverSlope targetSlope = slope;
+        boolean targetBypass = bypass;
+        byte[] payload = DspProtocol.buildCrossoverRaw(channel, highPass, frequencyRaw, targetSlope, targetBypass);
+        session.sendAcknowledged(payload);
+        session.publishIfCurrent(() -> {
+            if (highPass) state.markCrossoverHighPass(channel, frequency, targetSlope, targetBypass, "tx");
+            else state.markCrossoverLowPass(channel, frequency, targetSlope, targetBypass, "tx");
+        });
+        return payload;
+    }
+
+    private byte[] writeFir(DspParameterSession session, DspChannel channel, boolean highPass,
+                            Double frequencyHz, CrossoverSlope slope, Boolean bypass) throws IOException {
+        if (frequencyHz != null && Boolean.FALSE.equals(bypass) && slope == null) {
+            throw new IllegalArgumentException("Crossover slope is required when bypass is off");
+        }
+        var catalog = session.catalog();
+        int start = firRecordOffset(catalog.library(), channel);
+        // Both frequencies and active modes precede the two Q bytes in the V0113P record.
+        byte[] expected = session.readFreshFirCrossoverRecord(start, FIR_RECORD_BYTES);
+        int pass = highPass ? 0 : 1;
+        validateFirRecord(expected, pass, channel);
+        int frequencyOffset = pass * 2;
+        int modeOffset = 4 + pass;
+        if (frequencyHz != null) {
+            int frequencyRaw = catalog.library().filterCodecs(catalog.deviceVersion()).frequency().doubleToRaw(frequencyHz);
+            expected[frequencyOffset] = (byte) frequencyRaw;
+            expected[frequencyOffset + 1] = (byte) (frequencyRaw >>> 8);
+        }
+        int previousMode = Byte.toUnsignedInt(expected[modeOffset]);
+        boolean targetBypass = bypass != null ? bypass : previousMode == 0;
+        if (targetBypass) {
+            expected[modeOffset] = 0;
+        } else if (slope != null) {
+            expected[modeOffset] = (byte) slope.rawValue();
+        } else if (previousMode == 0) {
+            CrossoverSlope preferred = filterState(channel, highPass).slope();
+            expected[modeOffset] = (byte) (preferred == null ? CrossoverSlope.LR_48 : preferred).rawValue();
+        }
+        byte[] payload = {0, 1, 6, (byte) (highPass ? 0x32 : 0x31), (byte) channel.index(),
+                expected[frequencyOffset], expected[frequencyOffset + 1], expected[modeOffset], expected[6 + pass]};
+        session.sendAcknowledged(payload);
+        if (!Arrays.equals(expected, session.readFreshFirCrossoverRecord(start, FIR_RECORD_BYTES))) {
+            throw new IOException("DSP acknowledged the crossover write but its FIR408 readback differs for "
+                    + channel.displayName());
+        }
+        if (targetBypass && slope != null) {
+            session.publishIfCurrent(() -> filterState(channel, highPass).updateSlope(slope, "tx preference", false));
+        }
+        return payload;
+    }
+
+    private static void validateFirRecord(byte[] record, int selectedPass, DspChannel channel) {
+        for (int pass = 0; pass < 2; pass++) {
+            String filter = pass == 0 ? "high-pass" : "low-pass";
+            int frequencyOffset = pass * 2;
+            int frequency = Byte.toUnsignedInt(record[frequencyOffset])
+                    | (Byte.toUnsignedInt(record[frequencyOffset + 1]) << 8);
+            requireFirSelector(channel, filter + " frequency", frequency, FIR_FREQUENCY_MAX);
+            requireFirSelector(channel, filter + " mode", Byte.toUnsignedInt(record[4 + pass]), FIR_MODE_MAX);
+        }
+        // The v1.12 editor's hidden crossover Q control spans positions 0–36.
+        requireFirSelector(channel, selectedPass == 0 ? "high-pass Q" : "low-pass Q",
+                Byte.toUnsignedInt(record[6 + selectedPass]), FIR_EDITOR_Q_MAX);
+    }
+
+    private static void requireFirSelector(DspChannel channel, String field, int raw, int maximum) {
+        if (raw > maximum) {
+            throw new UnsupportedDspOperationException("FIR408 " + channel.displayName() + " stored " + field
+                    + " selector " + raw + " is outside the verified range 0–" + maximum);
+        }
+    }
+
+    private CrossoverFilterState filterState(DspChannel channel, boolean highPass) {
+        var crossover = state.crossover(channel);
+        return highPass ? crossover.highPass() : crossover.lowPass();
+    }
+
+    private static int firRecordOffset(DspLibrary library, DspChannel channel) {
+        for (int block = 0; block <= library.maxParameterBlockIndex(); block++) {
+            for (var filters : library.crossoverLocationsForBlock(block)) {
+                if (filters.channel() == channel && filters.highPassFrequency() != null) {
+                    var start = filters.highPassFrequency();
+                    return start.blockIndex() * DspParameterSession.BLOCK_DATA_BYTES + start.dataOffset();
+                }
+            }
+        }
+        throw new UnsupportedDspOperationException("FIR408 crossover mapping is unavailable for " + channel.displayName());
+    }
+
+}

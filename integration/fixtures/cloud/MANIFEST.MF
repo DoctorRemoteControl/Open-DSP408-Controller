@@ -1,0 +1,10 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-SymbolicName: de.drremote.dsp408.cloud.integration.fixture
+Bundle-Name: DSP408 Cloud TEST FIXTURE credentials
+Bundle-Version: 1.0.0
+Bundle-Activator: de.drremote.dsp408.cloud.fixture.FixtureCredentials
+Import-Package: org.osgi.framework;version="[1.9,2)",
+ de.drremote.dsp408.cloud.api;version="[0.0,1)",
+ org.osgi.service.component.runtime;version="[1.5,2)",
+ org.osgi.service.component.runtime.dto;version="[1.5,2)"

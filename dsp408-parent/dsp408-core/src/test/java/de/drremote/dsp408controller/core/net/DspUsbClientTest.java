@@ -1,0 +1,161 @@
+package de.drremote.dsp408controller.core.net;
+
+import de.drremote.dsp408.protocol.DecodedFrame;
+import de.drremote.dsp408.usb.hid.DspUsbTransport;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class DspUsbClientTest {
+    @Test
+    void usesMatchedUsbHandshakeAndDoesNotWaitForTcpReadyMarker() throws Exception {
+        var session = new ReplyingSession();
+        try (var client = new DspClient(DspConnectionConfig.usb(Optional.empty()), null, session)) {
+            client.connect(true);
+            assertTrue(client.isConnected());
+            assertEquals(List.of(0x10, 0x13, 0x2C), session.sent);
+        }
+        assertFalse(session.running);
+    }
+
+    @Test
+    void usbFailurePreventsConnectedStateAndLaterRequests() {
+        var session = new ReplyingSession();
+        session.failHandshake = true;
+        try (var client = new DspClient(DspConnectionConfig.usb(Optional.empty()), null, session)) {
+            assertThrows(IOException.class, client::connect);
+            assertFalse(client.isConnected());
+            assertEquals(List.of(0x10), session.sent);
+        }
+        assertFalse(session.running);
+    }
+
+    @Test
+    void realUsbSessionClosesOnUnplugAndCancelsThePendingExchange() throws Exception {
+        var replies = new LinkedBlockingQueue<DecodedFrame>();
+        var unplugged = new AtomicBoolean();
+        var closed = new AtomicBoolean();
+        var transport = new DspUsbTransport() {
+            @Override
+            public byte[] writePayload(byte[] payload) {
+                if (payload[3] == 0x40) {
+                    unplugged.set(true);
+                } else {
+                    replies.add(de.drremote.dsp408.protocol.DspFrameCodec.decode(
+                            DspFrameCodec.encode(new byte[]{1, 0, 1, payload[3]})));
+                }
+                return DspFrameCodec.encode(payload);
+            }
+
+            @Override
+            public Optional<DecodedFrame> readFrame(Duration timeout) throws IOException {
+                if (unplugged.get()) throw new IOException("USB unplugged");
+                try {
+                    return Optional.ofNullable(replies.poll(10, TimeUnit.MILLISECONDS));
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(error);
+                }
+            }
+
+            @Override public void close() { closed.set(true); }
+        };
+        var session = new DspUsbClientSession(Optional.empty(), null, selector -> transport);
+        try (var client = new DspClient(DspConnectionConfig.usb(Optional.empty()), null, session)) {
+            client.connect();
+            assertThrows(IOException.class, client::requestRuntimeMeters);
+            assertFalse(client.isConnected());
+            assertTrue(closed.get());
+        }
+    }
+
+    @Test
+    void verifiedGainUsesDedicatedWriterAndDoesNotRetryAnUnansweredWrite() throws Exception {
+        var replies = new LinkedBlockingQueue<DecodedFrame>();
+        var gainWrites = new AtomicInteger();
+        var transport = new DspUsbTransport() {
+            @Override
+            public byte[] writePayload(byte[] payload) {
+                if (payload[3] == 0x34) throw new IllegalArgumentException("Ordinary USB writes are unavailable");
+                replies.add(reply(payload[3]));
+                return DspFrameCodec.encode(payload);
+            }
+
+            @Override
+            public byte[] writeOut8Gain(byte[] payload) {
+                assertArrayEquals(new byte[]{0, 1, 4, 0x34, 0x0b, 0x13, 1}, payload);
+                if (gainWrites.incrementAndGet() == 1) replies.add(reply((byte) 1));
+                return DspFrameCodec.encode(payload);
+            }
+
+            @Override
+            public Optional<DecodedFrame> readFrame(Duration timeout) throws IOException {
+                try {
+                    return Optional.ofNullable(replies.poll(10, TimeUnit.MILLISECONDS));
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(error);
+                }
+            }
+
+            @Override public void close() { }
+
+            private static DecodedFrame reply(byte command) {
+                return de.drremote.dsp408.protocol.DspFrameCodec.decode(
+                        DspFrameCodec.encode(new byte[]{1, 0, 1, command}));
+            }
+        };
+        var session = new DspUsbClientSession(Optional.empty(), null, selector -> transport);
+        try (var client = new DspClient(DspConnectionConfig.usb(Optional.empty()), null, session)) {
+            client.connect();
+            assertThrows(IllegalArgumentException.class, () -> client.setGain(11, -0.5));
+            assertEquals(0, gainWrites.get());
+            client.writeUsbOut8GainForReadback(-0.5, true);
+            assertEquals(1, gainWrites.get());
+            assertThrows(IOException.class, () -> client.writeUsbOut8GainForReadback(-0.5, false));
+            assertEquals(2, gainWrites.get());
+        }
+    }
+
+    private static final class ReplyingSession implements DspClientSession {
+        final List<Integer> sent = new ArrayList<>();
+        boolean running;
+        boolean failHandshake;
+        BiConsumer<Object, byte[]> responses;
+
+        @Override public boolean isRunning() { return running; }
+        @Override public boolean isConnected() { return running; }
+        @Override public boolean owns(Object token) { return running && token == this; }
+        @Override public void open(BooleanSupplier attemptActive) { }
+        @Override public void startReader() { running = true; }
+        @Override public DspCommandDispatcher.FrameWriter frameWriter() { return this::writeFrame; }
+        @Override public byte[] writeFrame(byte[] payload) throws IOException {
+            sent.add(payload[3] & 0xff);
+            if (failHandshake) throw new IOException("USB disconnected");
+            responses.accept(this, new byte[]{1, 0, 1, payload[3]});
+            return DspFrameCodec.encode(payload);
+        }
+        @Override public boolean awaitSessionReadyMarker() { throw new AssertionError("TCP-ready marker wait"); }
+        @Override public void setPayloadListener(Consumer<byte[]> listener) { }
+        @Override public void setResponseListener(BiConsumer<Object, byte[]> listener) { responses = listener; }
+        @Override public void setDisconnectHandler(Consumer<Object> handler) { }
+        @Override public CloseState beginClose() {
+            boolean wasRunning = running;
+            running = false;
+            return new CloseState(wasRunning, wasRunning, () -> { });
+        }
+    }
+}

@@ -1,0 +1,56 @@
+<features name="de.drremote.dsp408.features"
+          xmlns="http://karaf.apache.org/xmlns/features/v1.6.0">
+
+    <feature name="dsp408-runtime" version="${project.version}">
+        <feature>scr</feature>
+        <bundle>mvn:com.fasterxml.jackson.core/jackson-annotations/${jackson.version}</bundle>
+        <bundle>mvn:com.fasterxml.jackson.core/jackson-core/${jackson.version}</bundle>
+        <bundle>mvn:com.fasterxml.jackson.core/jackson-databind/${jackson.version}</bundle>
+        <bundle>mvn:de.drremote/dsp408-api/${project.version}</bundle>
+        <bundle>mvn:de.drremote/dsp408-protocol/${dsp408.protocol.version}</bundle>
+        <bundle>mvn:net.java.dev.jna/jna/5.17.0</bundle>
+        <bundle>mvn:de.drremote/dsp408-usb-hid/${dsp408.protocol.version}</bundle>
+        <bundle>mvn:de.drremote/dsp408-core/${project.version}</bundle>
+        <bundle>mvn:de.drremote/dsp408-runtime/${project.version}</bundle>
+    </feature>
+
+    <feature name="dsp408-shell" version="${project.version}">
+        <feature>dsp408-runtime</feature>
+        <bundle>mvn:de.drremote/dsp408-shell/${project.version}</bundle>
+    </feature>
+
+    <feature name="dsp408-matrix" version="${project.version}">
+        <feature>dsp408-runtime</feature>
+        <bundle>mvn:de.drremote/dsp408-matrix/${project.version}</bundle>
+    </feature>
+
+    <feature name="dsp408-http" version="${project.version}">
+        <feature>http</feature>
+        <feature>http-whiteboard</feature>
+        <feature>dsp408-runtime</feature>
+        <bundle>mvn:de.drremote/dsp408-http/${project.version}</bundle>
+    </feature>
+
+    <!-- Fresh API-only managed installation. Existing operator configuration wins. -->
+    <feature name="dsp408-server" version="${project.version}">
+        <config name="de.drremote.dsp408controller">
+            registry.mode=managed
+            auto.connect=false
+        </config>
+        <feature>dsp408-http</feature>
+    </feature>
+
+    <feature name="dsp408-web" version="${project.version}">
+        <config name="de.drremote.dsp408.web">
+            enabled=true
+        </config>
+        <feature>dsp408-http</feature>
+    </feature>
+
+    <feature name="dsp408-all" version="${project.version}">
+        <feature>dsp408-runtime</feature>
+        <feature>dsp408-shell</feature>
+        <feature>dsp408-matrix</feature>
+        <feature>dsp408-web</feature>
+    </feature>
+</features>

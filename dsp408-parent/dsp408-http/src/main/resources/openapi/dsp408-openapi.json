@@ -1,0 +1,2300 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "DSP408 Control API",
+    "version": "0.0.1-SNAPSHOT",
+    "summary": "HTTP/JSON API for controlling and querying a t.racks / Thomann DSP 408",
+    "description": "Covers the decoded DSP408 functions implemented in dsp408-core. Functions marked not_decoded in DspLib-408.json are intentionally not exposed as high-level endpoints. The /api/v1/command endpoint can execute the existing shell command surface as a compatibility fallback. The API runs on Java 21 without a browser or display. Managed registry mode starts with no devices and persists immutable device definitions. Registering a device defaults to no network traffic; use autoConnect=true or a selected /api/v1/dsps/{dspId}/connection/connect request to connect. Root device-control routes return 409 in managed mode: choose a device ID. /health, /help, /openapi.json, /dsps and /devices remain available."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8181"
+    }
+  ],
+  "tags": [
+    {"name": "meta"},
+    {"name": "parameters"},
+    {"name": "dsps"},
+    {"name": "connection"},
+    {"name": "device"},
+    {"name": "preset"},
+    {"name": "channels"},
+    {"name": "meters"},
+    {"name": "peq"},
+    {"name": "geq"},
+    {"name": "gate"},
+    {"name": "crossover"},
+    {"name": "fir"},
+    {"name": "matrix"},
+    {"name": "dynamics"},
+    {"name": "test-tone"},
+    {"name": "blocks"},
+    {"name": "volume"},
+    {"name": "debug"}
+  ],
+  "paths": {
+    "/api/v1/control-state": {
+      "get": {
+        "tags": [
+          "parameters"
+        ],
+        "summary": "Get a versioned cached control snapshot",
+        "description": "RAM-only: no connection, DSP query or readback. Each runtime lifetime has a unique instanceId. Cached control, capability, connection and settings-cache changes advance revision; meter samples do not. The ETag is the exact quoted instanceId.revision used by conditional parameter writes.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ControlStateResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ManagedTargetRequiredResponse"
+          }
+        }
+      }
+    },
+    "/api/v1/dsps/{dspId}/control-state": {
+      "get": {
+        "tags": [
+          "parameters"
+        ],
+        "summary": "Get a versioned cached control snapshot",
+        "description": "RAM-only: no connection, DSP query or readback. Each runtime lifetime has a unique instanceId. Cached control, capability, connection and settings-cache changes advance revision; meter samples do not. The ETag is the exact quoted instanceId.revision used by conditional parameter writes.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ControlStateResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/DeviceNotFoundResponse"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/dspId"
+          }
+        ]
+      }
+    },
+    "/api/v1/events": {
+      "get": {
+        "tags": [
+          "dsps",
+          "meters"
+        ],
+        "summary": "Stream shared cached device/control/meter updates",
+        "description": "Server-Sent Events using one connection. Optional dspId selects a concrete runtime; absent dspId subscribes to device-list updates only. Every connection gets fresh cached snapshots; Last-Event-ID does not replay history or commands. Events: devices has the existing /dsps envelope; state has ControlStateDto; meters has {dspId,connected,meters:MeterStateDto}; heartbeat has {serverTimeEpochMs}; removed has {dspId,instanceId,message} and closes the stream on removal/replacement. State instanceId/revision, not event IDs, establish freshness. Shared target sampling is about 200ms, devices about 1s, heartbeat about 10s. Subscriber count and coalesced output are bounded. No DSP reads, connects or refreshes are initiated by subscribing.",
+        "parameters": [
+          {
+            "name": "dspId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Named events with JSON data fields. A reconnect gets current RAM state.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "event: heartbeat\ndata: {\"serverTimeEpochMs\":1793570000000}\n\n"
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/DeviceNotFoundResponse"
+          },
+          "422": {
+            "description": "Invalid dspId."
+          },
+          "503": {
+            "description": "Subscriber admission limit is full."
+          }
+        },
+        "x-sse-events": {
+          "devices": {
+            "$ref": "#/components/schemas/Object"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ControlStateDto"
+          },
+          "meters": {
+            "$ref": "#/components/schemas/MeterStateDto"
+          },
+          "heartbeat": {
+            "type": "object",
+            "properties": {
+              "serverTimeEpochMs": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          "removed": {
+            "type": "object",
+            "properties": {
+              "dspId": {
+                "type": "string"
+              },
+              "instanceId": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/capabilities": {
+      "get": {
+        "tags": [
+          "parameters"
+        ],
+        "summary": "Get firmware-aware parameter capabilities from RAM",
+        "description": "Gain, mute, phase and delay for all twelve channels. Recognized identities are exactly DSP408 V0104 and FIR408 V0113P. Offline or unknown identities never advertise writable=true. This request does not connect, bootstrap, query hardware or synchronize settings.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ParameterCapabilitiesResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ManagedTargetRequiredResponse"
+          }
+        }
+      }
+    },
+    "/api/v1/parameters/write": {
+      "post": {
+        "tags": [
+          "parameters"
+        ],
+        "summary": "Write one parameter with an explicit acknowledgement/readback outcome",
+        "description": "verify defaults to true. Readback support is checked before sending. VERIFIED requires a fresh receive revision and a match to normalizedValue. The bundled FIR408 V0113P catalog confirms mute readback for all twelve channels. DSP408 V0104 InB and InC delay locations are inferred. USB writes require verification and are available for FIR408 V0113P Out8 gain on Linux. Request IDs correlate results and are not idempotency keys. Existing typed control endpoints retain their response shapes. The browser defaults to verify=false for TCP control and requires verification for USB. Prefer: wait=0 requests interactive admission. Idempotency-Key protects transport duplicates within this process and retention window. Optional If-Match accepts one exact strong quoted control-state ETag and compares it atomically inside the admitted runtime transaction immediately before transmission. A mismatch returns 412 with transmitted=false and the current cached snapshot. Missing If-Match preserves legacy behavior. Same-key retries replay the original outcome before evaluating the condition again; changing body, condition, target id, concrete service identity or runtime instance conflicts. Explicit foreign-Origin browser writes return 403.",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/ParameterWriteBody"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ParameterWriteAcceptedResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/ParameterWriteInvalidJsonResponse"
+          },
+          "412": {
+            "$ref": "#/components/responses/ControlRevisionConflictResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ParameterWriteConflictResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ParameterWriteInvalidInputResponse"
+          },
+          "502": {
+            "$ref": "#/components/responses/ParameterWriteUncertainResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ParameterWriteOverloadedResponse"
+          },
+          "403": {
+            "description": "The browser Origin does not match the directly served DSP server origin."
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/interactivePreference"
+          },
+          {
+            "$ref": "#/components/parameters/parameterRequestKey"
+          },
+          {
+            "$ref": "#/components/parameters/controlStateCondition"
+          }
+        ]
+      }
+    },
+    "/api/v1/dsps/{dspId}/capabilities": {
+      "get": {
+        "tags": [
+          "parameters"
+        ],
+        "summary": "Get firmware-aware parameter capabilities from RAM",
+        "description": "Gain, mute, phase and delay for all twelve channels. Recognized identities are exactly DSP408 V0104 and FIR408 V0113P. Offline or unknown identities never advertise writable=true. This request does not connect, bootstrap, query hardware or synchronize settings.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ParameterCapabilitiesResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/DeviceNotFoundResponse"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/dspId"
+          }
+        ]
+      }
+    },
+    "/api/v1/dsps/{dspId}/parameters/write": {
+      "post": {
+        "tags": [
+          "parameters"
+        ],
+        "summary": "Write one parameter with an explicit acknowledgement/readback outcome",
+        "description": "verify defaults to true. Readback support is checked before sending. VERIFIED requires a fresh receive revision and a match to normalizedValue. The bundled FIR408 V0113P catalog confirms mute readback for all twelve channels. DSP408 V0104 InB and InC delay locations are inferred. USB writes require verification and are available for FIR408 V0113P Out8 gain on Linux. Request IDs correlate results and are not idempotency keys. Existing typed control endpoints retain their response shapes. The browser defaults to verify=false for TCP control and requires verification for USB. Prefer: wait=0 requests interactive admission. Idempotency-Key protects transport duplicates within this process and retention window. Optional If-Match accepts one exact strong quoted control-state ETag and compares it atomically inside the admitted runtime transaction immediately before transmission. A mismatch returns 412 with transmitted=false and the current cached snapshot. Missing If-Match preserves legacy behavior. Same-key retries replay the original outcome before evaluating the condition again; changing body, condition, target id, concrete service identity or runtime instance conflicts. Explicit foreign-Origin browser writes return 403.",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/ParameterWriteBody"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ParameterWriteAcceptedResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/ParameterWriteInvalidJsonResponse"
+          },
+          "412": {
+            "$ref": "#/components/responses/ControlRevisionConflictResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ParameterWriteConflictResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ParameterWriteInvalidInputResponse"
+          },
+          "502": {
+            "$ref": "#/components/responses/ParameterWriteUncertainResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ParameterWriteOverloadedResponse"
+          },
+          "403": {
+            "description": "The browser Origin does not match the directly served DSP server origin."
+          },
+          "404": {
+            "$ref": "#/components/responses/DeviceNotFoundResponse"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/dspId"
+          },
+          {
+            "$ref": "#/components/parameters/interactivePreference"
+          },
+          {
+            "$ref": "#/components/parameters/parameterRequestKey"
+          },
+          {
+            "$ref": "#/components/parameters/controlStateCondition"
+          }
+        ]
+      }
+    },
+    "/api/v1/health": {"get": {"tags": ["meta"], "summary": "Health check", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Object"}}}}}}},
+    "/api/v1/help": {"get": {"tags": ["meta"], "summary": "Get shell help text", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}}}},
+    "/api/v1/openapi.json": {"get": {"tags": ["meta"], "summary": "Get this OpenAPI document", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}}}},
+    "/api/v1/dsps": {"get": {"tags": ["dsps"], "summary": "List configured DSP instances", "description": "Each instance includes its transport. TCP instances use ip and port. USB instances use usbDevice, with an empty selector for automatic selection.", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}}}},
+    "/api/v1/dsps/{dspId}/state": {"get": {"tags": ["dsps"], "summary": "Get state for a specific DSP instance", "description": "Most single-DSP endpoints can be prefixed with /api/v1/dsps/{dspId}, for example /api/v1/dsps/main/channels/out1/gain.", "parameters": [{"$ref": "#/components/parameters/dspId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}}}},
+    "/api/v1/dsps/{dspId}/meters": {"get": {"tags": ["dsps", "meters"], "summary": "Get cached runtime meters for a specific DSP instance", "parameters": [{"$ref": "#/components/parameters/dspId"}], "responses": {"200": {"$ref": "#/components/responses/MeterStateResponse"}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}}}},
+    "/api/v1/dsps/{dspId}/meters/read": {"post": {"tags": ["dsps", "meters"], "summary": "Legacy cache-only meter endpoint", "description": "The server-owned central poller is the only component that requests fresh DSP meter frames.", "parameters": [{"$ref": "#/components/parameters/dspId"}], "responses": {"200": {"$ref": "#/components/responses/StateDtoResponse"}, "409": {"description": "DSP is disconnected; cached meters remain available through GET /meters.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Object"}, "example": {"error": "dsp_not_connected", "message": "DSP main is not connected.", "status": 409}}}}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}}}},
+    "/api/v1/dsps/{dspId}/connection/connect": {"post": {"tags": ["dsps"], "summary": "Connect a specific DSP instance", "parameters": [{"$ref": "#/components/parameters/dspId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}}}},
+    "/api/v1/dsps/{dspId}/channels/{channelId}/gain": {"post": {"tags": ["dsps"], "summary": "Set gain on a specific DSP instance", "parameters": [{"$ref": "#/components/parameters/dspId"}, {"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}}}},
+    "/api/v1/dsps/{dspId}/preset/validate": {"post": {"tags": ["dsps", "preset"], "summary": "Validate a JSON preset for a specific DSP without changing hardware", "parameters": [{"$ref": "#/components/parameters/dspId"}], "requestBody": {"$ref": "#/components/requestBodies/JsonPresetBody"}, "responses": {"200": {"$ref": "#/components/responses/JsonPresetValidationResponse"}, "422": {"$ref": "#/components/responses/ObjectResponse"}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}}}},
+    "/api/v1/dsps/{dspId}/preset/apply": {"post": {"tags": ["dsps", "preset"], "summary": "Safely apply a JSON preset to a specific DSP", "description": "The document is fully validated before writes. All channels are muted first, and an emergency mute is attempted if an operation fails.", "parameters": [{"$ref": "#/components/parameters/dspId"}, {"$ref": "#/components/parameters/unmuteSelected"}, {"$ref": "#/components/parameters/refreshPreset"}], "requestBody": {"$ref": "#/components/requestBodies/JsonPresetBody"}, "responses": {"200": {"$ref": "#/components/responses/JsonPresetApplyResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "422": {"$ref": "#/components/responses/ObjectResponse"}, "500": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}}}},
+    "/api/v1/state": {"get": {"tags": ["device"], "summary": "Get known DSP state", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/status": {"get": {"tags": ["device"], "summary": "Alias for state", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/traffic": {"get": {"tags": ["debug"], "summary": "Get command queue, central meter poller and ACK retry diagnostics", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/settings-cache": {"get": {"tags": ["device", "blocks"], "summary": "Get server-side DSP settings cache status", "description": "READY means normal settings reads are served completely from RAM without DSP parameter requests.", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/preset/export": {"get": {"tags": ["preset", "blocks"], "summary": "Read all FIR408 parameter blocks and export the complete DSP state as JSON", "description": "The response contains all 32 authoritative raw blocks, their SHA-256 digest, and the decoded controller view. Exact restore is performed with a native U01..U19 DSP slot because FIR408 has no raw block-write command.", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/auto-limit/lock": {
+      "get": {"tags": ["dynamics"], "summary": "Get the current Auto-Limit lease", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}},
+      "post": {"tags": ["dynamics"], "summary": "Acquire the exclusive Auto-Limit lease", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}}}
+    },
+    "/api/v1/auto-limit/lock/renew": {"post": {"tags": ["dynamics"], "summary": "Renew an Auto-Limit lease", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}}}},
+    "/api/v1/auto-limit/lock/release": {"post": {"tags": ["dynamics"], "summary": "Release an Auto-Limit lease", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}}}},
+    "/api/v1/auto-limit/status": {"get": {"tags": ["dynamics"], "summary": "Get the server-owned Auto-Limit job status", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/auto-limit/start": {"post": {"tags": ["dynamics"], "summary": "Start an asynchronous server-owned Auto-Limit job", "description": "Body fields: headroomDb, targetMode=ACTIVE_OUTPUTS|ALL_OUTPUTS, measurementMs. Requires confirmed physical meter calibration for the active profile. The server continues when the client disconnects.", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"202": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "422": {"$ref": "#/components/responses/ObjectResponse"}}}},
+    "/api/v1/auto-limit/cancel": {"post": {"tags": ["dynamics"], "summary": "Cancel the server Auto-Limit job and restore previous limiter values", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/auto-limit/undo": {"post": {"tags": ["dynamics"], "summary": "Restore limiter and output-gain values saved before the last successful Auto-Limit job", "responses": {"202": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}}}},
+    "/api/v1/device": {"get": {"tags": ["device"], "summary": "Get device info", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/deviceinfo": {"get": {"tags": ["device"], "summary": "Alias for device info", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/info": {"get": {"tags": ["device"], "summary": "Alias for device info", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/device/login": {"post": {"tags": ["device"], "summary": "Send login PIN", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/connection/connect": {"post": {"tags": ["connection"], "summary": "Connect to DSP", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/connection/reconnect": {"post": {"tags": ["connection"], "summary": "Reconnect to DSP", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/connection/disconnect": {"post": {"tags": ["connection"], "summary": "Disconnect from DSP", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/command": {"post": {"tags": ["debug"], "summary": "Execute shell or matrix command", "description": "Body: line, optional mode=shell|matrix, optional admin=true|false.", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels": {"get": {"tags": ["channels"], "summary": "List channels", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}": {"get": {"tags": ["channels"], "summary": "Get channel", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/meter": {"get": {"tags": ["channels", "meters"], "summary": "Get cached runtime meter for one channel", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/MeterResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/name": {"post": {"tags": ["channels"], "summary": "Set channel name", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/gain": {"post": {"tags": ["channels"], "summary": "Set gain", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/mute": {"post": {"tags": ["channels"], "summary": "Mute channel", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/unmute": {"post": {"tags": ["channels"], "summary": "Unmute channel", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/phase": {"post": {"tags": ["channels"], "summary": "Set phase", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/delay": {"post": {"tags": ["channels"], "summary": "Set delay", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/delay-unit": {"post": {"tags": ["channels"], "summary": "Set delay unit", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/preset/load": {"post": {"tags": ["device"], "summary": "Load preset by slot or index", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/preset/store": {"post": {"tags": ["preset", "device"], "summary": "Store the complete active DSP state in native user slot U01..U19", "description": "JSON body: slot and a printable ASCII name of at most 14 characters. The server writes the name, stores the slot and verifies the name by reading it back from the DSP.", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "422": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/preset/name/read": {"post": {"tags": ["device"], "summary": "Request preset name", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/preset/validate": {"post": {"tags": ["preset"], "summary": "Validate a complete JSON preset without changing the DSP", "description": "Accepts the preset document directly, so files can be posted with curl --data-binary @preset.json.", "requestBody": {"$ref": "#/components/requestBodies/JsonPresetBody"}, "responses": {"200": {"$ref": "#/components/responses/JsonPresetValidationResponse"}, "422": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/preset/apply": {"post": {"tags": ["preset"], "summary": "Safely apply a complete JSON preset", "description": "The document is fully validated before writes. All channels are muted first. unmuteAfterApply is only honored when unmuteSelected=true.", "parameters": [{"$ref": "#/components/parameters/unmuteSelected"}, {"$ref": "#/components/parameters/refreshPreset"}], "requestBody": {"$ref": "#/components/requestBodies/JsonPresetBody"}, "responses": {"200": {"$ref": "#/components/responses/JsonPresetApplyResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "422": {"$ref": "#/components/responses/ObjectResponse"}, "500": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/peq": {"get": {"tags": ["peq"], "summary": "Get all decoded PEQ parameters and bypass states", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/peq/{channelId}": {"get": {"tags": ["peq"], "summary": "Get decoded PEQ state for one input or output", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/peq/{peqIndex}": {"post": {"tags": ["peq"], "summary": "Set full output PEQ band", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/peq/{peqIndex}/frequency": {"post": {"tags": ["peq"], "summary": "Set output PEQ frequency", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/peq/{peqIndex}/q": {"post": {"tags": ["peq"], "summary": "Set output PEQ Q", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/peq/{peqIndex}/q/raw": {"post": {"tags": ["peq"], "summary": "Set output PEQ raw Q", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/peq/{peqIndex}/gain": {"post": {"tags": ["peq"], "summary": "Set output PEQ gain", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/peq/{peqIndex}/gain/code": {"post": {"tags": ["peq"], "summary": "Set output PEQ raw gain code", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/peq/{peqIndex}/type": {"post": {"tags": ["peq"], "summary": "Set output PEQ type", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/peq/{peqIndex}/bypass": {"post": {"tags": ["peq"], "summary": "Set output PEQ bypass while preserving gain, frequency, Q and type", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/peq/bypass-all": {"post": {"tags": ["peq"], "summary": "Set bypass on all 104 input and output PEQs", "description": "Preflights the complete cached PEQ state before sending any command, then writes 4x8 input and 8x9 output bands while preserving every stored PEQ parameter.", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/channels/{channelId}/input-peq/{peqIndex}": {"post": {"tags": ["peq"], "summary": "Set full input PEQ band", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/channels/{channelId}/input-peq/{peqIndex}/{field}": {"post": {"tags": ["peq"], "summary": "Set input PEQ field: frequency, q, gain, type, bypass", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}, {"name": "field", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/channels/{channelId}/geq/{bandIndex}/gain": {"post": {"tags": ["geq"], "summary": "Set input GEQ band gain", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"name": "bandIndex", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1, "maximum": 31}}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/channels/{channelId}/gate": {
+      "get": {"tags": ["gate"], "summary": "Get cached input gate state", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}},
+      "post": {"tags": ["gate"], "summary": "Set full input gate", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}
+    },
+    "/api/v1/channels/{channelId}/gate/{field}": {"post": {"tags": ["gate"], "summary": "Set gate field: threshold, hold, attack, release", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"name": "field", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/channels/{channelId}/crossover/{filter}": {"post": {"tags": ["crossover"], "summary": "Set crossover filter hp or lp", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"name": "filter", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/channels/{channelId}/crossover/{filter}/{field}": {"post": {"tags": ["crossover"], "summary": "Set crossover field: frequency, slope, bypass", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"name": "filter", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "field", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/matrix": {"get": {"tags": ["matrix"], "summary": "Get all cached matrix routes and crosspoint gains", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/matrix/{outputId}": {"get": {"tags": ["matrix"], "summary": "Get one cached matrix output", "parameters": [{"name": "outputId", "in": "path", "required": true, "schema": {"type": "string", "enum": ["out1", "out2", "out3", "out4", "out5", "out6", "out7", "out8"]}}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/matrix/route": {"post": {"tags": ["matrix"], "summary": "Set complete output route mask", "description": "Body: output plus either input for one source or inputs as an array of zero to four sources.", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/matrix/crosspoint-gain": {"post": {"tags": ["matrix"], "summary": "Set matrix crosspoint gain", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/fir/mode": {"post": {"tags": ["fir"], "summary": "FIR408 only: set output processing mode iir or fir", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/fir/generator": {"post": {"tags": ["fir"], "summary": "FIR408 only: set generated FIR filter", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/fir/upload": {"post": {"tags": ["fir"], "summary": "FIR408 only: upload external FIR coefficients", "description": "Body: channel, name, coefficients array or whitespace/comma-separated string.", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxListResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/channels/{channelId}/compressor": {
+      "get": {
+        "tags": ["dynamics"],
+        "summary": "Get cached DSP408 output or FIR408 input compressor settings",
+        "parameters": [{"$ref": "#/components/parameters/channelId"}],
+        "responses": {
+          "200": {"description": "Compressor settings for the selected channel", "content": {"application/json": {"schema": {
+            "type": "object",
+            "required": ["connected", "compressor"],
+            "properties": {
+              "connected": {"type": "boolean"},
+              "compressor": {"oneOf": [{"$ref": "#/components/schemas/InputCompressorDto"}, {"$ref": "#/components/schemas/OutputCompressorDto"}]}
+            }
+          }}}},
+          "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}
+        }
+      },
+      "post": {"tags": ["dynamics"], "summary": "Set DSP408 V0104 output or FIR408 input compressor", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/CompressorSettingsBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}
+    },
+    "/api/v1/channels/{channelId}/limiter": {
+      "get": {"tags": ["dynamics"], "summary": "Get cached output limiter state", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}},
+      "post": {"tags": ["dynamics"], "summary": "Set output limiter", "description": "While Auto-Limit is active the request body must include its leaseToken.", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}
+    },
+    "/api/v1/test-tone/source": {"post": {"tags": ["test-tone"], "summary": "Set test tone source", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/test-tone/sine": {"post": {"tags": ["test-tone"], "summary": "Set test tone sine frequency by hz or raw selector", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/test-tone/off": {"post": {"tags": ["test-tone"], "summary": "Disable test tone", "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/meters": {"get": {"tags": ["meters"], "summary": "Get cached runtime meters", "responses": {"200": {"$ref": "#/components/responses/MeterStateResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/meters/read": {"post": {"tags": ["meters"], "summary": "Legacy cache-only meter endpoint", "description": "The server-owned central poller is the only component that requests fresh DSP meter frames.", "responses": {"200": {"$ref": "#/components/responses/StateDtoResponse"}, "409": {"description": "DSP is disconnected; cached meters remain available through GET /meters.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Object"}, "example": {"error": "dsp_not_connected", "message": "DSP main is not connected.", "status": 409}}}}}}},
+    "/api/v1/blocks": {"get": {"tags": ["blocks"], "summary": "List cached block indices", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/blocks/{blockIndex}": {"get": {"tags": ["blocks"], "summary": "Get cached block", "parameters": [{"$ref": "#/components/parameters/blockIndex"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/blocks/{blockIndex}/read": {"post": {"tags": ["blocks"], "summary": "Read one block", "parameters": [{"$ref": "#/components/parameters/blockIndex"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/blocks/scan": {"post": {"tags": ["blocks"], "summary": "Synchronize the complete settings cache", "description": "Stops meter polling, obtains a fresh response for every expected DSP parameter block, decodes the dump, then resumes meter polling.", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/scanblocks": {"post": {"tags": ["blocks"], "summary": "Alias for scan", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/refresh": {"post": {"tags": ["blocks"], "summary": "Alias for scan", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/raw": {"post": {"tags": ["debug"], "summary": "Send raw DSP payload", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/volume": {"get": {"tags": ["volume"], "summary": "Volume status", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/volume/status": {"get": {"tags": ["volume"], "summary": "Volume status alias", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/volume/help": {"get": {"tags": ["volume"], "summary": "Volume help", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/volume/up": {"post": {"tags": ["volume"], "summary": "Volume up", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/volume/down": {"post": {"tags": ["volume"], "summary": "Volume down", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/volume/mute": {"post": {"tags": ["volume"], "summary": "Volume mute", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/volume/unmute": {"post": {"tags": ["volume"], "summary": "Volume unmute", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/volume/refresh": {"post": {"tags": ["volume"], "summary": "Volume refresh", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/volume/set": {"post": {"tags": ["volume"], "summary": "Set grouped input volume", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/volume/step": {"post": {"tags": ["volume"], "summary": "Step grouped input volume", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/devices": {
+      "get": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "List persistent device definitions and registry mode",
+        "responses": {
+          "200": {
+            "description": "Device definitions; this does not initiate a device connection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DspDeviceRegistryDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "Persist a device definition",
+        "description": "An identical normalized definition is an idempotent registration retry. Conflicting IDs or normalized endpoints return 409. Explicit browser Origin must match the directly served server origin. No connection starts unless autoConnect=true.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DspDeviceRegistrationRequest"
+              },
+              "example": {
+                "id": "room2",
+                "host": "dsp.local"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new device definition was persisted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DspDeviceRegistrationDto"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "An identical existing definition was returned with created=false.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DspDeviceRegistrationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/DeviceRegistryInvalidJsonResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/BrowserOriginResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/DeviceRegistryConflictResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/DeviceRegistryInvalidInputResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/DeviceRegistryStorageResponse"
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "description": "Registered device ID."
+        }
+      ],
+      "get": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "Inspect a registered device definition",
+        "responses": {
+          "200": {
+            "description": "The immutable registered definition.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DspDeviceDefinitionDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/DeviceNotFoundResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/DeviceRegistryInvalidInputResponse"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "Persist device removal and close its runtime resources",
+        "description": "An explicit browser Origin must match the directly served server origin. Unknown IDs return 404. A removed runtime cannot be reused to operate on a replacement with the same ID.",
+        "responses": {
+          "204": {
+            "description": "Device removed; no response body."
+          },
+          "403": {
+            "$ref": "#/components/responses/BrowserOriginResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/DeviceNotFoundResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/DeviceRegistryConflictResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/DeviceRegistryInvalidInputResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/DeviceRegistryStorageResponse"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "controlStateCondition": {
+        "name": "If-Match",
+        "in": "header",
+        "required": false,
+        "description": "One exact quoted strong ETag returned by GET /control-state. No wildcard, weak tag or list. The condition is checked after bounded transaction admission, immediately before transmission. Missing header keeps legacy writes.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "\"f47ac10b-58cc-4372-a567-0e02b2c3d479.7\""
+      },
+      "dspId": {"name": "dspId", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]*$"}, "description": "Configured DSP id, for example main, fir1 or room2"},
+      "channelId": {"name": "channelId", "in": "path", "required": true, "schema": {"type": "string"}, "description": "ina, inb, inc, ind, out1..out8 or accepted core aliases"},
+      "peqIndex": {"name": "peqIndex", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1, "maximum": 9}},
+      "blockIndex": {"name": "blockIndex", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^(0x)?[0-9A-Fa-f]{1,2}$"}},
+      "unmuteSelected": {"name": "unmuteSelected", "in": "query", "required": false, "schema": {"type": "boolean", "default": false}, "description": "Only when true are channels marked unmuteAfterApply=true unmuted after a fully successful apply."},
+      "refreshPreset": {"name": "refresh", "in": "query", "required": false, "schema": {"type": "boolean", "default": true}, "description": "Scan parameter blocks after writes and before optional unmute."},
+      "interactivePreference": {
+        "name": "Prefer",
+        "in": "header",
+        "required": false,
+        "description": "wait=0 requests interactive admission: reject a busy transaction/control queue before transmission; one already-started short meter/keepalive may finish. Existing queued behavior is preserved without this preference.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "wait=0"
+      },
+      "parameterRequestKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "description": "Process-local duplicate delivery protection. Same key/body/If-Match/ID/concrete service identity/runtime instance reuses the result or exception before reevaluating the condition. Replacing a device with the same ID conflicts with the old key; it cannot replay an old ACK or execute on the replacement. Up to 4096 entries; completed entries expire after two minutes, active entries do not expire. Restart ends protection. Changed body/condition/target conflicts.",
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._~-]+$"
+        }
+      }
+    },
+    "requestBodies": {
+      "ParameterWriteBody": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ParameterWriteRequestDto"
+            },
+            "examples": {
+              "verifiedGain": {
+                "summary": "Omitted verify defaults to true",
+                "value": {
+                  "channelId": "out1",
+                  "parameter": "gain",
+                  "value": -12.34
+                }
+              },
+              "acknowledgedMute": {
+                "summary": "Explicit ACK-only mute on a channel without observed FIR mute readback",
+                "value": {
+                  "channelId": "out1",
+                  "parameter": "mute",
+                  "value": true,
+                  "verify": false
+                }
+              },
+              "verifiedDelay": {
+                "value": {
+                  "channelId": "out1",
+                  "parameter": "delay",
+                  "value": 1.234,
+                  "verify": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "CompressorSettingsBody": {
+        "required": true,
+        "content": {"application/json": {"schema": {
+          "type": "object",
+          "required": ["thresholdDb", "ratio", "attackMs", "releaseMs", "kneeDb"],
+          "properties": {
+            "thresholdDb": {"type": "number", "description": "Threshold in dB. Stored range is -90 to +20 in 0.5 dB steps."},
+            "ratio": {"type": "string", "examples": ["1:4.0", "LIMIT"]},
+            "attackMs": {"type": "number", "description": "Attack in ms. Stored range is 1 to 999 in 1 ms steps."},
+            "releaseMs": {"type": "number", "description": "Release in ms. Stored range is 10 to 3000 in 1 ms steps."},
+            "kneeDb": {"type": "number", "description": "Knee in dB. Stored range is 0 to 12 in 1 dB steps."}
+          }
+        }}}
+      },
+      "ObjectBody": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {"$ref": "#/components/schemas/Object"}
+          }
+        }
+      },
+      "JsonPresetBody": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {"$ref": "#/components/schemas/JsonPreset"}
+          }
+        }
+      }
+    },
+    "responses": {
+      "ControlStateResponse": {
+        "description": "Cached snapshot with a strong instance/revision ETag.",
+        "headers": {
+          "ETag": {
+            "description": "Exact quoted runtime instanceId.revision.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ControlStateDto"
+            }
+          }
+        }
+      },
+      "ControlRevisionConflictResponse": {
+        "description": "Definitely unsent revision conflict. Review the returned current state; never retry automatically with a new condition.",
+        "headers": {
+          "ETag": {
+            "description": "Current cached snapshot tag.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ControlRevisionConflict"
+            }
+          }
+        }
+      },
+      "ParameterCapabilitiesResponse": {
+        "description": "RAM-only capabilities and mapping evidence for the selected DSP. Older providers return unavailable capabilities.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CapabilitiesDto"
+            },
+            "examples": {
+              "olderProvider": {
+                "value": {
+                  "dspId": "main",
+                  "connected": false,
+                  "firmwareRecognized": false,
+                  "deviceVersion": null,
+                  "libraryType": "unknown",
+                  "parameterNames": [],
+                  "channels": [],
+                  "unavailableReason": "capabilities_unavailable"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ParameterWriteAcceptedResponse": {
+        "description": "ACKNOWLEDGED after an ACK, or VERIFIED only after a fresh matching device readback. An ACK alone does not verify the value.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ParameterWriteResultDto"
+            },
+            "examples": {
+              "acknowledged": {
+                "value": {
+                  "requestId": "3f48e66d-0902-4d82-9a3c-f08b615d854a",
+                  "dspId": "main",
+                  "channelId": "out1",
+                  "parameter": "gain",
+                  "requestedValue": -12.34,
+                  "normalizedValue": -12.3,
+                  "status": "ACKNOWLEDGED",
+                  "acknowledged": true,
+                  "transmitted": true,
+                  "readback": null,
+                  "errorCode": null,
+                  "message": "Parameter outcome.",
+                  "completedAtEpochMs": 1793523600100
+                }
+              },
+              "verified": {
+                "value": {
+                  "requestId": "3f48e66d-0902-4d82-9a3c-f08b615d854a",
+                  "dspId": "main",
+                  "channelId": "out1",
+                  "parameter": "gain",
+                  "requestedValue": -12.34,
+                  "normalizedValue": -12.3,
+                  "status": "VERIFIED",
+                  "acknowledged": true,
+                  "transmitted": true,
+                  "readback": {
+                    "value": -12.3,
+                    "blockIndex": "00",
+                    "receiveRevision": 9,
+                    "observedAtEpochMs": 1793523600099
+                  },
+                  "errorCode": null,
+                  "message": "Parameter outcome.",
+                  "completedAtEpochMs": 1793523600100
+                }
+              }
+            }
+          }
+        },
+        "headers": {
+          "Server-Timing": {
+            "description": "Monotonic backend handler/cache/service time for this HTTP attempt, including queue and DSP work; not DSP-only processing or pure Wi-Fi latency.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "backend;dur=62.400"
+          }
+        }
+      },
+      "ParameterWriteInvalidJsonResponse": {
+        "description": "Malformed JSON, duplicate object keys or trailing JSON values.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ParameterHttpError"
+            },
+            "example": {
+              "error": "invalid_json",
+              "message": "Request body is not valid JSON.",
+              "status": 400
+            }
+          }
+        },
+        "headers": {
+          "Server-Timing": {
+            "description": "Monotonic backend handler/cache/service time for this HTTP attempt, including queue and DSP work; not DSP-only processing or pure Wi-Fi latency.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "backend;dur=62.400"
+          }
+        }
+      },
+      "ParameterWriteConflictResponse": {
+        "description": "Disconnected or unsupported write/readback is REJECTED before sending. A readback mismatch is UNCERTAIN after ACK. Older providers may return the legacy unsupported_operation error envelope.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ParameterWriteResultDto"
+                },
+                {
+                  "$ref": "#/components/schemas/ParameterHttpError"
+                }
+              ]
+            },
+            "examples": {
+              "notConnected": {
+                "value": {
+                  "requestId": "3f48e66d-0902-4d82-9a3c-f08b615d854a",
+                  "dspId": "main",
+                  "channelId": "out1",
+                  "parameter": "gain",
+                  "requestedValue": -12.34,
+                  "normalizedValue": -12.3,
+                  "status": "REJECTED",
+                  "acknowledged": false,
+                  "transmitted": false,
+                  "readback": null,
+                  "errorCode": "dsp_not_connected",
+                  "message": "Parameter outcome.",
+                  "completedAtEpochMs": 1793523600100
+                }
+              },
+              "readbackUnsupported": {
+                "value": {
+                  "requestId": "3f48e66d-0902-4d82-9a3c-f08b615d854a",
+                  "dspId": "main",
+                  "channelId": "out1",
+                  "parameter": "gain",
+                  "requestedValue": -12.34,
+                  "normalizedValue": -12.3,
+                  "status": "REJECTED",
+                  "acknowledged": false,
+                  "transmitted": false,
+                  "readback": null,
+                  "errorCode": "readback_unsupported",
+                  "message": "Parameter outcome.",
+                  "completedAtEpochMs": 1793523600100
+                }
+              },
+              "readbackMismatch": {
+                "value": {
+                  "requestId": "3f48e66d-0902-4d82-9a3c-f08b615d854a",
+                  "dspId": "main",
+                  "channelId": "out1",
+                  "parameter": "gain",
+                  "requestedValue": -12.34,
+                  "normalizedValue": -12.3,
+                  "status": "UNCERTAIN",
+                  "acknowledged": true,
+                  "transmitted": true,
+                  "readback": {
+                    "value": -10.0,
+                    "blockIndex": "00",
+                    "receiveRevision": 9,
+                    "observedAtEpochMs": 1793523600099
+                  },
+                  "errorCode": "readback_mismatch",
+                  "message": "Parameter outcome.",
+                  "completedAtEpochMs": 1793523600100
+                }
+              }
+            }
+          }
+        },
+        "headers": {
+          "Server-Timing": {
+            "description": "Monotonic backend handler/cache/service time for this HTTP attempt, including queue and DSP work; not DSP-only processing or pure Wi-Fi latency.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "backend;dur=62.400"
+          }
+        }
+      },
+      "ParameterWriteInvalidInputResponse": {
+        "description": "Invalid object, unknown fields/parameter, wrong JSON types, nonfinite numeric value or out-of-range input. Validation precedes writes. A runtime rejection uses errorCode=invalid_input; body validation uses the error envelope.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ParameterWriteResultDto"
+                },
+                {
+                  "$ref": "#/components/schemas/ParameterHttpError"
+                }
+              ]
+            }
+          }
+        },
+        "headers": {
+          "Server-Timing": {
+            "description": "Monotonic backend handler/cache/service time for this HTTP attempt, including queue and DSP work; not DSP-only processing or pure Wi-Fi latency.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "backend;dur=62.400"
+          }
+        }
+      },
+      "ParameterWriteUncertainResponse": {
+        "description": "UNCERTAIN: ACK was lost, readback failed or the bound DSP session changed. The write may have taken effect; no automatic retry or rollback occurs.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ParameterWriteResultDto"
+            },
+            "examples": {
+              "writeFailed": {
+                "value": {
+                  "requestId": "3f48e66d-0902-4d82-9a3c-f08b615d854a",
+                  "dspId": "main",
+                  "channelId": "out1",
+                  "parameter": "gain",
+                  "requestedValue": -12.34,
+                  "normalizedValue": -12.3,
+                  "status": "UNCERTAIN",
+                  "acknowledged": false,
+                  "transmitted": null,
+                  "readback": null,
+                  "errorCode": "write_failed",
+                  "message": "Parameter outcome.",
+                  "completedAtEpochMs": 1793523600100
+                }
+              }
+            }
+          }
+        },
+        "headers": {
+          "Server-Timing": {
+            "description": "Monotonic backend handler/cache/service time for this HTTP attempt, including queue and DSP work; not DSP-only processing or pure Wi-Fi latency.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "backend;dur=62.400"
+          }
+        }
+      },
+      "ParameterWriteOverloadedResponse": {
+        "description": "errorCode=dsp_overloaded. Admission rejection is REJECTED with transmitted=false; overload during readback after an ACK is UNCERTAIN with transmitted=true.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ParameterWriteResultDto"
+            },
+            "examples": {
+              "admissionOverload": {
+                "value": {
+                  "requestId": "3f48e66d-0902-4d82-9a3c-f08b615d854a",
+                  "dspId": "main",
+                  "channelId": "out1",
+                  "parameter": "gain",
+                  "requestedValue": -12.34,
+                  "normalizedValue": -12.3,
+                  "status": "REJECTED",
+                  "acknowledged": false,
+                  "transmitted": false,
+                  "readback": null,
+                  "errorCode": "dsp_overloaded",
+                  "message": "Parameter outcome.",
+                  "completedAtEpochMs": 1793523600100
+                }
+              },
+              "readbackOverload": {
+                "value": {
+                  "requestId": "3f48e66d-0902-4d82-9a3c-f08b615d854a",
+                  "dspId": "main",
+                  "channelId": "out1",
+                  "parameter": "gain",
+                  "requestedValue": -12.34,
+                  "normalizedValue": -12.3,
+                  "status": "UNCERTAIN",
+                  "acknowledged": true,
+                  "transmitted": true,
+                  "readback": null,
+                  "errorCode": "dsp_overloaded",
+                  "message": "Parameter outcome.",
+                  "completedAtEpochMs": 1793523600100
+                }
+              }
+            }
+          }
+        },
+        "headers": {
+          "Server-Timing": {
+            "description": "Monotonic backend handler/cache/service time for this HTTP attempt, including queue and DSP work; not DSP-only processing or pure Wi-Fi latency.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "backend;dur=62.400"
+          }
+        }
+      },
+      "DspOverloadedResponse": {
+        "description": "The DSP command queue has 64 pending commands. This command was rejected or displaced by a safety command before transmission. The connection remains usable. Multi-command requests may have completed earlier operations; preset failures retain their operation and emergency-mute details.",
+        "content": {
+          "application/json": {
+            "schema": {"$ref": "#/components/schemas/Object"},
+            "example": {"error": "dsp_overloaded", "message": "DSP command queue is full (64 pending commands)", "status": 503}
+          }
+        }
+      },
+      "ObjectResponse": {
+        "description": "JSON response",
+        "content": {
+          "application/json": {
+            "schema": {"$ref": "#/components/schemas/Object"}
+          }
+        }
+      },
+      "StateDtoResponse": {
+        "description": "DSP state including runtime meters",
+        "content": {
+          "application/json": {
+            "schema": {"$ref": "#/components/schemas/StateDto"}
+          }
+        }
+      },
+      "MeterStateResponse": {
+        "description": "Cached runtime meter state",
+        "content": {
+          "application/json": {
+            "schema": {"$ref": "#/components/schemas/MeterStateEnvelope"}
+          }
+        }
+      },
+      "MeterResponse": {
+        "description": "Cached runtime meter for one channel",
+        "content": {
+          "application/json": {
+            "schema": {"$ref": "#/components/schemas/MeterEnvelope"}
+          }
+        }
+      },
+      "RawTxResponse": {
+        "description": "Transmitted DSP payload/frame",
+        "content": {
+          "application/json": {
+            "schema": {"$ref": "#/components/schemas/RawTxDto"}
+          }
+        }
+      },
+      "RawTxListResponse": {
+        "description": "Transmitted DSP payloads/frames",
+        "content": {
+          "application/json": {
+            "schema": {"type": "array", "items": {"$ref": "#/components/schemas/RawTxDto"}}
+          }
+        }
+      },
+      "JsonPresetValidationResponse": {
+        "description": "JSON preset is valid; no DSP state was changed",
+        "content": {
+          "application/json": {
+            "schema": {"$ref": "#/components/schemas/JsonPresetValidationResult"}
+          }
+        }
+      },
+      "JsonPresetApplyResponse": {
+        "description": "JSON preset was safely applied",
+        "content": {
+          "application/json": {
+            "schema": {"$ref": "#/components/schemas/JsonPresetApplyResult"}
+          }
+        }
+      },
+      "DeviceNotFoundResponse": {
+        "description": "The selected device ID is unknown or was removed.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ParameterHttpError"
+            },
+            "example": {
+              "error": "not_found",
+              "message": "The selected device ID is unknown or was removed.",
+              "status": 404
+            }
+          }
+        }
+      },
+      "ManagedTargetRequiredResponse": {
+        "description": "Managed registry mode requires selecting a device through /dsps/{dspId}.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ParameterHttpError"
+            },
+            "example": {
+              "error": "conflict",
+              "message": "Managed registry mode requires selecting a device through /dsps/{dspId}.",
+              "status": 409
+            }
+          }
+        }
+      },
+      "DeviceRegistryConflictResponse": {
+        "description": "The ID or normalized endpoint conflicts with an existing definition, or managed registration is unavailable. Remove the old definition before retargeting.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ParameterHttpError"
+            },
+            "example": {
+              "error": "conflict",
+              "message": "The ID or normalized endpoint conflicts with an existing definition, or managed registration is unavailable. Remove the old definition before retargeting.",
+              "status": 409
+            }
+          }
+        }
+      },
+      "DeviceRegistryStorageResponse": {
+        "description": "Registry persistence failed; the mutation was not acknowledged as successful.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ParameterHttpError"
+            },
+            "example": {
+              "error": "internal_error",
+              "message": "Registry persistence failed; the mutation was not acknowledged as successful.",
+              "status": 500
+            }
+          }
+        }
+      },
+      "DeviceRegistryInvalidInputResponse": {
+        "description": "The definition must be an object with only id, host, port, library and autoConnect. Values must have their documented JSON types and valid ranges.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ParameterHttpError"
+            },
+            "example": {
+              "error": "unprocessable_entity",
+              "message": "The definition must be an object with only id, host, port, library and autoConnect. Values must have their documented JSON types and valid ranges.",
+              "status": 422
+            }
+          }
+        }
+      },
+      "DeviceRegistryInvalidJsonResponse": {
+        "description": "Request body is malformed JSON, contains duplicate fields or has trailing JSON values.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ParameterHttpError"
+            },
+            "example": {
+              "error": "invalid_json",
+              "message": "Request body is malformed JSON, contains duplicate fields or has trailing JSON values.",
+              "status": 400
+            }
+          }
+        }
+      },
+      "BrowserOriginResponse": {
+        "description": "Browser writes must come from the DSP server origin. Native clients without an Origin header are supported.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ParameterHttpError"
+            },
+            "example": {
+              "error": "cross_origin_request",
+              "message": "Browser writes must come from the DSP server origin. Native clients without an Origin header are supported.",
+              "status": 403
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "ControlStateDto": {
+        "type": "object",
+        "required": [
+          "dspId",
+          "instanceId",
+          "revision",
+          "connected",
+          "channels",
+          "capabilities",
+          "settingsCache"
+        ],
+        "properties": {
+          "dspId": {
+            "type": "string"
+          },
+          "instanceId": {
+            "type": "string",
+            "description": "Unique UUID for this concrete runtime lifetime; replacement invalidates drafts."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Monotonic cached control revision within this runtime; independent of meter updates."
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelDto"
+            }
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/CapabilitiesDto"
+          },
+          "settingsCache": {
+            "$ref": "#/components/schemas/SettingsCacheDto"
+          }
+        }
+      },
+      "ChannelDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer"
+          },
+          "gainDb": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "delayMs": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "muted": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "phaseInverted": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "gainConfirmedFromDevice": {
+            "type": "boolean"
+          },
+          "gainDirty": {
+            "type": "boolean"
+          },
+          "lastGainUpdateSource": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "muteConfirmedFromDevice": {
+            "type": "boolean"
+          },
+          "muteDirty": {
+            "type": "boolean"
+          },
+          "lastMuteUpdateSource": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phaseConfirmedFromDevice": {
+            "type": "boolean"
+          },
+          "phaseDirty": {
+            "type": "boolean"
+          },
+          "lastPhaseUpdateSource": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delayConfirmedFromDevice": {
+            "type": "boolean"
+          },
+          "delayDirty": {
+            "type": "boolean"
+          },
+          "lastDelayUpdateSource": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ControlRevisionConflict": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "errorCode",
+          "message",
+          "transmitted",
+          "current"
+        ],
+        "properties": {
+          "error": {
+            "const": "conflict"
+          },
+          "errorCode": {
+            "const": "revision_conflict"
+          },
+          "message": {
+            "type": "string"
+          },
+          "transmitted": {
+            "const": false
+          },
+          "current": {
+            "$ref": "#/components/schemas/ControlStateDto"
+          }
+        }
+      },
+      "CapabilitiesDto": {
+        "type": "object",
+        "required": [
+          "dspId",
+          "connected",
+          "firmwareRecognized",
+          "deviceVersion",
+          "libraryType",
+          "parameterNames",
+          "channels",
+          "unavailableReason"
+        ],
+        "properties": {
+          "dspId": {
+            "type": "string"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "firmwareRecognized": {
+            "type": "boolean"
+          },
+          "deviceVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Exact firmware identity; recognized profiles are DSP408 V0104 and FIR408 V0113P."
+          },
+          "libraryType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parameterNames": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "gain",
+                "mute",
+                "phase",
+                "delay"
+              ]
+            }
+          },
+          "channels": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "$ref": "#/components/schemas/ChannelCapabilitiesDto"
+            },
+            "description": "All twelve channels for the bundled catalog; empty when a provider has no capability support."
+          },
+          "unavailableReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ChannelCapabilitiesDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "displayName",
+          "index",
+          "parameters"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "ina",
+              "inb",
+              "inc",
+              "ind",
+              "out1",
+              "out2",
+              "out3",
+              "out4",
+              "out5",
+              "out6",
+              "out7",
+              "out8"
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 11
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParameterCapabilityDto"
+            }
+          }
+        }
+      },
+      "ParameterCapabilityDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "valueType",
+          "unit",
+          "minimum",
+          "maximum",
+          "resolution",
+          "writable",
+          "readbackSupported",
+          "writeEvidence",
+          "readEvidence",
+          "reason"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "gain",
+              "mute",
+              "phase",
+              "delay"
+            ]
+          },
+          "valueType": {
+            "type": "string",
+            "enum": [
+              "number",
+              "boolean"
+            ]
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "examples": [
+              "dB",
+              "ms",
+              null
+            ]
+          },
+          "minimum": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maximum": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "resolution": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParameterStepDto"
+            },
+            "description": "Closed quantization ranges. Gain: 0.5 dB through -20 dB, then 0.1 dB. Delay: 1/96 ms. Empty for booleans."
+          },
+          "writable": {
+            "type": "boolean",
+            "description": "Requires a live connection, recognized firmware and a supported write mapping."
+          },
+          "readbackSupported": {
+            "type": "boolean",
+            "description": "Known evidence-backed read mapping, independent of current connection. The bundled FIR408 V0113P catalog confirms mute readback for all twelve channels."
+          },
+          "writeEvidence": {
+            "type": "string"
+          },
+          "readEvidence": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ParameterStepDto": {
+        "type": "object",
+        "required": [
+          "fromInclusive",
+          "toInclusive",
+          "step"
+        ],
+        "properties": {
+          "fromInclusive": {
+            "type": "number"
+          },
+          "toInclusive": {
+            "type": "number"
+          },
+          "step": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      },
+      "ParameterWriteRequestDto": {
+        "type": "object",
+        "required": [
+          "channelId",
+          "parameter",
+          "value"
+        ],
+        "properties": {
+          "channelId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Channel id such as ina or out1; accepted core channel aliases also apply."
+          },
+          "parameter": {
+            "type": "string",
+            "enum": [
+              "gain",
+              "mute",
+              "phase",
+              "delay"
+            ]
+          },
+          "value": {
+            "type": [
+              "number",
+              "boolean"
+            ],
+            "description": "Finite JSON number for gain/delay; JSON boolean for mute/phase. Strings and null are rejected."
+          },
+          "verify": {
+            "type": "boolean",
+            "default": true,
+            "description": "When true, unsupported readback is rejected before sending. USB writes are limited to verified Out8 gain on FIR408 V0113P on Linux."
+          }
+        },
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "properties": {
+              "parameter": {
+                "const": "gain"
+              },
+              "value": {
+                "type": "number",
+                "minimum": -60,
+                "maximum": 12
+              }
+            }
+          },
+          {
+            "properties": {
+              "parameter": {
+                "const": "delay"
+              },
+              "value": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 680
+              }
+            }
+          },
+          {
+            "properties": {
+              "parameter": {
+                "enum": [
+                  "mute",
+                  "phase"
+                ]
+              },
+              "value": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
+      },
+      "ParameterReadbackDto": {
+        "type": "object",
+        "required": [
+          "value",
+          "blockIndex",
+          "receiveRevision",
+          "observedAtEpochMs"
+        ],
+        "properties": {
+          "value": {
+            "type": [
+              "number",
+              "boolean"
+            ]
+          },
+          "blockIndex": {
+            "type": "string"
+          },
+          "receiveRevision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Fresh device receive revision, never advanced by a local cache patch."
+          },
+          "observedAtEpochMs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "ParameterWriteResultDto": {
+        "type": "object",
+        "required": [
+          "requestId",
+          "dspId",
+          "channelId",
+          "parameter",
+          "requestedValue",
+          "normalizedValue",
+          "status",
+          "acknowledged",
+          "transmitted",
+          "errorCode",
+          "message",
+          "completedAtEpochMs"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "description": "Correlation only; repeating a request may repeat a write."
+          },
+          "dspId": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "parameter": {
+            "type": "string"
+          },
+          "requestedValue": {
+            "type": [
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "normalizedValue": {
+            "type": [
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACKNOWLEDGED",
+              "VERIFIED",
+              "UNCERTAIN",
+              "REJECTED"
+            ]
+          },
+          "acknowledged": {
+            "type": "boolean"
+          },
+          "transmitted": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "false: rejected before transmission; true: transmission is known; null: sending may have occurred."
+          },
+          "readback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParameterReadbackDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "errorCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "completedAtEpochMs": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ParameterHttpError": {
+        "type": "object",
+        "required": [
+          "error",
+          "message",
+          "status"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Object": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "JsonPreset": {
+        "type": "object",
+        "required": ["schemaVersion", "presetId", "inputs", "outputs"],
+        "properties": {
+          "schemaVersion": {"type": "string", "const": "1.0"},
+          "presetId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+          "title": {"type": "string"},
+          "description": {"type": "string"},
+          "delayUnit": {"type": "string", "enum": ["ms", "m", "ft"], "default": "ms"},
+          "inputs": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"$ref": "#/components/schemas/JsonPresetInput"}},
+          "outputs": {"type": "array", "minItems": 8, "maxItems": 8, "items": {"$ref": "#/components/schemas/JsonPresetOutput"}},
+          "postApply": {"$ref": "#/components/schemas/Object"}
+        }
+      },
+      "JsonPresetInput": {
+        "type": "object",
+        "required": ["id", "name", "gainDb", "phaseInverted", "delayMs"],
+        "properties": {
+          "id": {"type": "string", "enum": ["ina", "inb", "inc", "ind"]},
+          "name": {"type": "string", "maxLength": 8, "pattern": "^[ -~]*$"},
+          "gainDb": {"type": "number", "minimum": -60, "maximum": 12},
+          "phaseInverted": {"type": "boolean"},
+          "delayMs": {"type": "number", "minimum": 0, "maximum": 680},
+          "unmuteAfterApply": {"type": "boolean", "default": false}
+        }
+      },
+      "JsonPresetOutput": {
+        "type": "object",
+        "required": ["id", "name", "gainDb", "phaseInverted", "delayMs", "processingMode"],
+        "properties": {
+          "id": {"type": "string", "enum": ["out1", "out2", "out3", "out4", "out5", "out6", "out7", "out8"]},
+          "name": {"type": "string", "maxLength": 8, "pattern": "^[ -~]*$"},
+          "gainDb": {"type": "number", "minimum": -60, "maximum": 12},
+          "phaseInverted": {"type": "boolean"},
+          "delayMs": {"type": "number", "minimum": 0, "maximum": 680},
+          "unmuteAfterApply": {"type": "boolean", "default": false},
+          "processingMode": {"type": "string", "enum": ["iir", "fir"]},
+          "route": {"$ref": "#/components/schemas/JsonPresetRoute"},
+          "routes": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"$ref": "#/components/schemas/JsonPresetRoute"}},
+          "crossover": {"$ref": "#/components/schemas/JsonPresetCrossover"},
+          "limiter": {"$ref": "#/components/schemas/JsonPresetLimiter"}
+        }
+      },
+      "JsonPresetRoute": {
+        "type": "object",
+        "required": ["input", "crosspointGainDb"],
+        "properties": {
+          "input": {"type": "string", "enum": ["ina", "inb", "inc", "ind"]},
+          "crosspointGainDb": {"type": "number", "minimum": -60, "maximum": 0}
+        }
+      },
+      "JsonPresetCrossover": {
+        "type": "object",
+        "required": ["highPass", "lowPass"],
+        "properties": {
+          "highPass": {"$ref": "#/components/schemas/JsonPresetFilter"},
+          "lowPass": {"$ref": "#/components/schemas/JsonPresetFilter"}
+        }
+      },
+      "JsonPresetFilter": {
+        "type": "object",
+        "required": ["enabled", "hz", "slope"],
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "hz": {"type": "number", "minimum": 19.7, "maximum": 20160},
+          "slope": {"type": "string", "examples": ["LR24"]}
+        }
+      },
+      "JsonPresetLimiter": {
+        "type": "object",
+        "required": ["enabled", "thresholdDb", "attackMs", "releaseMs"],
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "thresholdDb": {"type": "number", "minimum": -90, "maximum": 20},
+          "attackMs": {"type": "number", "minimum": 1, "maximum": 999},
+          "releaseMs": {"type": "number", "minimum": 10, "maximum": 3000},
+          "status": {"type": "string"}
+        }
+      },
+      "JsonPresetValidationResult": {
+        "type": "object",
+        "required": ["ok", "valid", "dspId", "presetId", "inputChannels", "outputChannels", "selectedForUnmute", "warnings"],
+        "properties": {
+          "ok": {"type": "boolean", "const": true},
+          "valid": {"type": "boolean", "const": true},
+          "dspId": {"type": "string"},
+          "schemaVersion": {"type": "string"},
+          "presetId": {"type": "string"},
+          "title": {"type": "string"},
+          "inputChannels": {"type": "integer", "const": 4},
+          "outputChannels": {"type": "integer", "const": 8},
+          "selectedForUnmute": {"type": "array", "items": {"type": "string"}},
+          "warnings": {"type": "array", "items": {"type": "string"}}
+        }
+      },
+      "JsonPresetApplyResult": {
+        "type": "object",
+        "required": ["ok", "applied", "dspId", "presetId", "operationsApplied", "refreshed", "unmutedChannels", "allChannelsRemainMuted", "warnings"],
+        "properties": {
+          "ok": {"type": "boolean", "const": true},
+          "applied": {"type": "boolean", "const": true},
+          "dspId": {"type": "string"},
+          "presetId": {"type": "string"},
+          "title": {"type": "string"},
+          "operationsApplied": {"type": "integer"},
+          "lastOperation": {"type": "string"},
+          "refreshed": {"type": "boolean"},
+          "unmuteSelectedRequested": {"type": "boolean"},
+          "unmutedChannels": {"type": "array", "items": {"type": "string"}},
+          "allChannelsRemainMuted": {"type": "boolean"},
+          "warnings": {"type": "array", "items": {"type": "string"}}
+        }
+      },
+      "MeterDto": {
+        "type": "object",
+        "required": [
+          "id", "displayName", "index", "levelConfirmedFromDevice", "limiterConfirmedFromDevice",
+          "clipDerivedFromDeviceMeter", "clipThresholdConfirmed",
+          "channelMappingConfirmed", "levelCalibrationConfirmed", "limiterMappingConfirmed"
+        ],
+        "properties": {
+          "id": {"type": "string", "examples": ["out1"]},
+          "displayName": {"type": "string", "examples": ["Out1"]},
+          "index": {"type": "integer", "minimum": 0, "maximum": 11},
+          "rawLowByte": {"type": ["integer", "null"], "minimum": 0, "maximum": 255},
+          "rawHighByte": {"type": ["integer", "null"], "minimum": 0, "maximum": 255},
+          "rawValue": {"type": ["integer", "null"], "minimum": 0, "maximum": 65535},
+          "levelDb": {
+            "type": ["number", "null"],
+            "description": "Decoded meter level. DSP408 V0104, DSP408 V0104P and FIR408 V0115P follow their editor scale for packed Float32 amplitudes, with -140 dB for zero and null for invalid amplitudes. FIR408 V0115P also uses -140 dB for the FF silence marker. FIR408 V0113P retains the empirical calibration and a -60 dB floor in this field."
+          },
+          "editorLevelDb": {
+            "type": ["number", "null"],
+            "description": "Original editor level for DSP408 V0104 and V0104P, and FIR408 V0113P and V0115P. Zero yields -140 dB. The FF silence marker also yields -140 dB on FIR408. Invalid amplitudes, other firmware and unavailable samples yield null."
+          },
+          "aux": {"type": ["integer", "null"], "minimum": 0, "maximum": 255, "description": "Third meter slot byte. It supplies the low transmitted mantissa byte for the editor-scale level conversions."},
+          "limiterActive": {"type": ["boolean", "null"], "description": "Runtime limiter flag for Out1 through Out8. On DSP408 V0104 and V0104P this is the raw meter bit. The output dynamics indicator also depends on the stored threshold."},
+          "clipActive": {"type": ["boolean", "null"], "description": "Per-channel clipping state. FIR408 V0113P uses physical LED bounds. DSP408 V0104, DSP408 V0104P and FIR408 V0115P use firmware emulation bounds. A word that spans the switching point, an invalid sample, or an unsupported threshold yields null. The historical InA and InB estimate applies before firmware identification."},
+          "levelConfirmedFromDevice": {"type": "boolean", "description": "A runtime meter sample from the DSP yielded a valid level. See channelMappingConfirmed for mapping evidence."},
+          "limiterConfirmedFromDevice": {"type": "boolean", "description": "The limiter mask was received from the physical DSP."},
+          "clipDerivedFromDeviceMeter": {"type": "boolean", "description": "clipActive was calculated from a meter slot received from the physical DSP."},
+          "clipThresholdConfirmed": {"type": "boolean", "description": "True for CLIP bounds backed by physical LED observations. Firmware emulation bounds leave this flag false."},
+          "channelMappingConfirmed": {"type": "boolean", "description": "The slot-to-channel assignment has been independently verified for this library."},
+          "levelCalibrationConfirmed": {"type": "boolean", "description": "The level conversion has been calibrated on physical hardware for the active profile."},
+          "limiterMappingConfirmed": {"type": "boolean", "description": "The limiter-mask bit mapping is verified for this library."},
+          "lastLevelUpdateSource": {"type": ["string", "null"]},
+          "lastLimiterUpdateSource": {"type": ["string", "null"]},
+          "lastClipUpdateSource": {"type": ["string", "null"]},
+          "outputDynamics": {
+            "description": "DSP408 V0104 and V0104P output dynamics from a meter reply. Null on input channels, other profiles or before a reply.",
+            "oneOf": [{"$ref": "#/components/schemas/OutputDynamicsMeterDto"}, {"type": "null"}]
+          }
+        }
+      },
+      "OutputDynamicsMeterDto": {
+        "type": "object",
+        "required": ["compressorActive", "compressorIndicatorActive", "limiterIndicatorActive", "overviewIndicatorActive"],
+        "properties": {
+          "compressorActive": {"type": "boolean", "description": "Raw compressor flag from the classic meter tail."},
+          "compressorIndicatorActive": {"type": ["boolean", "null"], "description": "Panel compressor contribution. A set flag also requires a nonzero stored ratio word."},
+          "limiterIndicatorActive": {"type": ["boolean", "null"], "description": "Panel limiter contribution. A set flag also requires a stored threshold word other than 220."},
+          "overviewIndicatorActive": {"type": ["boolean", "null"], "description": "True if either editor indicator is active. Null when the result depends on a missing setting."}
+        }
+      },
+      "MeterStateDto": {
+        "type": "object",
+        "required": ["channels", "statusConfirmedFromDevice", "tailBytesRaw", "rawPayloadConfirmedFromDevice"],
+        "properties": {
+          "channels": {"type": "array", "items": {"$ref": "#/components/schemas/MeterDto"}},
+          "statusByteRaw": {"type": ["integer", "null"], "minimum": 0, "maximum": 255, "description": "Raw status byte. In the ordinary V0104 catalog it is the output compressor mask."},
+          "statusConfirmedFromDevice": {"type": "boolean"},
+          "lastStatusUpdateSource": {"type": ["string", "null"]},
+          "rawPayloadHex": {"type": ["string", "null"], "description": "Most recent complete cmd 0x40 response payload, including the FIR408-specific tail."},
+          "tailBytesRaw": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "description": "Payload bytes from offset 40 through the end of the latest runtime-meter response."},
+          "observedAtEpochMs": {"type": ["integer", "null"], "format": "int64"},
+          "rawPayloadConfirmedFromDevice": {"type": "boolean"},
+          "lastRawPayloadUpdateSource": {"type": ["string", "null"]}
+        }
+      },
+      "MeterStateEnvelope": {
+        "type": "object",
+        "required": ["dspId", "connected", "meters"],
+        "properties": {
+          "dspId": {"type": "string"},
+          "deviceVersion": {"type": "string", "description": "Reported DSP firmware, when available."},
+          "connected": {"type": "boolean"},
+          "meters": {"$ref": "#/components/schemas/MeterStateDto"}
+        }
+      },
+      "SettingsCacheDto": {
+        "type": "object",
+        "required": ["phase", "ready", "expectedBlockCount", "cachedBlockCount", "missingBlockIndices", "generation", "message"],
+        "properties": {
+          "phase": {"type": "string", "enum": ["EMPTY", "SYNCHRONIZING", "READY", "DEGRADED", "STALE", "DISCONNECTED", "METER_ONLY"]},
+          "ready": {"type": "boolean"},
+          "expectedBlockCount": {"type": "integer", "minimum": 0},
+          "cachedBlockCount": {"type": "integer", "minimum": 0},
+          "missingBlockIndices": {"type": "array", "items": {"type": "string"}},
+          "startedAtEpochMs": {"type": ["integer", "null"], "format": "int64"},
+          "completedAtEpochMs": {"type": ["integer", "null"], "format": "int64"},
+          "generation": {"type": "integer", "format": "int64", "minimum": 0},
+          "message": {"type": "string"}
+        }
+      },
+      "InputGateDto": {
+        "type": "object",
+        "required": [
+          "id", "displayName", "index",
+          "thresholdConfirmedFromDevice", "holdConfirmedFromDevice",
+          "attackConfirmedFromDevice", "releaseConfirmedFromDevice"
+        ],
+        "properties": {
+          "id": {"type": "string", "examples": ["ina"]},
+          "displayName": {"type": "string", "examples": ["InA"]},
+          "index": {"type": "integer", "minimum": 0, "maximum": 3},
+          "thresholdDb": {"type": ["number", "null"]},
+          "holdMs": {"type": ["number", "null"]},
+          "attackMs": {"type": ["number", "null"]},
+          "releaseMs": {"type": ["number", "null"]},
+          "thresholdConfirmedFromDevice": {"type": "boolean"},
+          "holdConfirmedFromDevice": {"type": "boolean"},
+          "attackConfirmedFromDevice": {"type": "boolean"},
+          "releaseConfirmedFromDevice": {"type": "boolean"},
+          "lastThresholdUpdateSource": {"type": ["string", "null"]},
+          "lastHoldUpdateSource": {"type": ["string", "null"]},
+          "lastAttackUpdateSource": {"type": ["string", "null"]},
+          "lastReleaseUpdateSource": {"type": ["string", "null"]}
+        }
+      },
+      "InputCompressorDto": {
+        "type": "object",
+        "required": ["id", "displayName", "index", "ratioConfirmedFromDevice", "typeConfirmedFromDevice"],
+        "properties": {
+          "id": {"type": "string", "examples": ["ina"]},
+          "displayName": {"type": "string", "examples": ["InA"]},
+          "index": {"type": "integer", "minimum": 0, "maximum": 3},
+          "ratioIndex": {"type": ["integer", "null"]},
+          "ratioLabel": {"type": ["string", "null"]},
+          "attackMs": {"type": ["number", "null"]},
+          "releaseMs": {"type": ["number", "null"]},
+          "kneeDb": {"type": ["number", "null"]},
+          "thresholdDb": {"type": ["number", "null"]},
+          "frequencyHz": {"type": ["number", "null"]},
+          "typeContextRaw": {"type": ["integer", "null"]},
+          "typeRaw": {"type": ["integer", "null"]},
+          "typeLabel": {"type": ["string", "null"]},
+          "ratioConfirmedFromDevice": {"type": "boolean"},
+          "typeConfirmedFromDevice": {"type": "boolean"}
+        }
+      },
+      "OutputCompressorDto": {
+        "type": "object",
+        "required": ["id", "displayName", "index", "ratioConfirmedFromDevice", "attackConfirmedFromDevice",
+          "releaseConfirmedFromDevice", "kneeConfirmedFromDevice", "thresholdConfirmedFromDevice"],
+        "properties": {
+          "id": {"type": "string", "examples": ["out1"]},
+          "displayName": {"type": "string", "examples": ["Out1"]},
+          "index": {"type": "integer", "minimum": 4, "maximum": 11},
+          "ratioIndex": {"type": ["integer", "null"]},
+          "ratioLabel": {"type": ["string", "null"]},
+          "attackMs": {"type": ["number", "null"]},
+          "releaseMs": {"type": ["number", "null"]},
+          "kneeDb": {"type": ["number", "null"]},
+          "thresholdDb": {"type": ["number", "null"]},
+          "ratioConfirmedFromDevice": {"type": "boolean"},
+          "attackConfirmedFromDevice": {"type": "boolean"},
+          "releaseConfirmedFromDevice": {"type": "boolean"},
+          "kneeConfirmedFromDevice": {"type": "boolean"},
+          "thresholdConfirmedFromDevice": {"type": "boolean"},
+          "lastRatioUpdateSource": {"type": ["string", "null"]},
+          "lastAttackUpdateSource": {"type": ["string", "null"]},
+          "lastReleaseUpdateSource": {"type": ["string", "null"]},
+          "lastKneeUpdateSource": {"type": ["string", "null"]},
+          "lastThresholdUpdateSource": {"type": ["string", "null"]}
+        }
+      },
+      "LimiterDto": {
+        "type": "object",
+        "required": ["id", "displayName", "index", "attackConfirmedFromDevice", "runtimeConfirmedFromDevice"],
+        "properties": {
+          "id": {"type": "string", "examples": ["out1"]},
+          "displayName": {"type": "string", "examples": ["Out1"]},
+          "index": {"type": "integer", "minimum": 4, "maximum": 11},
+          "attackMs": {"type": ["number", "null"]},
+          "releaseMs": {"type": ["number", "null"]},
+          "thresholdDb": {"type": ["number", "null"]},
+          "kneeDb": {"type": ["number", "null"]},
+          "runtimeActive": {"type": ["boolean", "null"]},
+          "attackConfirmedFromDevice": {"type": "boolean"},
+          "runtimeConfirmedFromDevice": {"type": "boolean"}
+        }
+      },
+      "MeterEnvelope": {
+        "type": "object",
+        "required": ["dspId", "connected", "meter"],
+        "properties": {
+          "dspId": {"type": "string"},
+          "connected": {"type": "boolean"},
+          "meter": {"$ref": "#/components/schemas/MeterDto"}
+        }
+      },
+      "MatrixCrosspointDto": {
+        "type": "object",
+        "required": ["inputId", "displayName", "index", "gainConfirmedFromDevice"],
+        "properties": {
+          "inputId": {"type": "string", "enum": ["ina", "inb", "inc", "ind"]},
+          "displayName": {"type": "string"},
+          "index": {"type": "integer", "minimum": 0, "maximum": 3},
+          "gainDb": {"type": ["number", "null"], "minimum": -60, "maximum": 0},
+          "gainConfirmedFromDevice": {"type": "boolean"},
+          "lastGainUpdateSource": {"type": ["string", "null"]}
+        }
+      },
+      "MatrixOutputDto": {
+        "type": "object",
+        "required": ["id", "displayName", "index", "routedInputIds", "crosspoints"],
+        "properties": {
+          "id": {"type": "string", "enum": ["out1", "out2", "out3", "out4", "out5", "out6", "out7", "out8"]},
+          "displayName": {"type": "string"},
+          "index": {"type": "integer", "minimum": 4, "maximum": 11},
+          "routedInputIds": {"type": "array", "items": {"type": "string", "enum": ["ina", "inb", "inc", "ind"]}},
+          "crosspoints": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"$ref": "#/components/schemas/MatrixCrosspointDto"}}
+        }
+      },
+      "PeqBandDto": {
+        "type": "object",
+        "required": ["bandIndex", "gainConfirmedFromDevice", "frequencyConfirmedFromDevice", "qConfirmedFromDevice", "typeConfirmedFromDevice", "bypassConfirmedFromDevice"],
+        "properties": {
+          "bandIndex": {"type": "integer", "minimum": 1, "maximum": 9},
+          "gainDb": {"type": ["number", "null"]},
+          "frequencyHz": {"type": ["number", "null"]},
+          "q": {"type": ["number", "null"], "description": "Estimated from the raw selector for DSP408 V0104 and FIR408 V0113P."},
+          "filterType": {"type": ["string", "null"]},
+          "bypass": {"type": ["boolean", "null"]},
+          "gainConfirmedFromDevice": {"type": "boolean"},
+          "frequencyConfirmedFromDevice": {"type": "boolean"},
+          "qConfirmedFromDevice": {"type": "boolean", "description": "The raw Q selector was confirmed by device readback."},
+          "typeConfirmedFromDevice": {"type": "boolean"},
+          "bypassConfirmedFromDevice": {"type": "boolean"},
+          "lastGainUpdateSource": {"type": ["string", "null"]},
+          "lastFrequencyUpdateSource": {"type": ["string", "null"]},
+          "lastQUpdateSource": {"type": ["string", "null"]},
+          "lastTypeUpdateSource": {"type": ["string", "null"]},
+          "lastBypassUpdateSource": {"type": ["string", "null"]}
+        }
+      },
+      "PeqChannelDto": {
+        "type": "object",
+        "required": ["id", "displayName", "index", "input", "bandCount", "bands"],
+        "properties": {
+          "id": {"type": "string"},
+          "displayName": {"type": "string"},
+          "index": {"type": "integer", "minimum": 0, "maximum": 11},
+          "input": {"type": "boolean"},
+          "bandCount": {"type": "integer", "enum": [8, 9]},
+          "bands": {"type": "array", "items": {"$ref": "#/components/schemas/PeqBandDto"}}
+        }
+      },
+      "StateDto": {
+        "type": "object",
+        "required": ["connected", "channels", "cachedBlockIndices", "matrixOutputs", "peqChannels", "inputGates", "inputCompressors", "outputCompressors", "limiters", "meters"],
+        "properties": {
+          "connected": {"type": "boolean"},
+          "deviceInfo": {"$ref": "#/components/schemas/Object"},
+          "channels": {"type": "array", "items": {"$ref": "#/components/schemas/Object"}},
+          "cachedBlockIndices": {"type": "array", "items": {"type": "string"}},
+          "matrixOutputs": {"type": "array", "items": {"$ref": "#/components/schemas/MatrixOutputDto"}},
+          "peqChannels": {"type": "array", "items": {"$ref": "#/components/schemas/PeqChannelDto"}},
+          "inputGates": {"type": "array", "items": {"$ref": "#/components/schemas/InputGateDto"}},
+          "inputCompressors": {"type": "array", "items": {"$ref": "#/components/schemas/InputCompressorDto"}},
+          "outputCompressors": {"type": "array", "items": {"$ref": "#/components/schemas/OutputCompressorDto"}},
+          "limiters": {"type": "array", "items": {"$ref": "#/components/schemas/LimiterDto"}},
+          "meters": {"$ref": "#/components/schemas/MeterStateDto"}
+        }
+      },
+      "RawTxDto": {
+        "type": "object",
+        "required": ["payloadHex", "frameHex", "payloadLength", "frameLength"],
+        "properties": {
+          "payloadHex": {"type": "string"},
+          "frameHex": {"type": "string"},
+          "payloadLength": {"type": "integer"},
+          "frameLength": {"type": "integer"}
+        }
+      },
+      "DspDeviceDefinitionDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "library",
+          "autoConnect"
+        ],
+        "if": {"required": ["transport"], "properties": {"transport": {"const": "usb"}}},
+        "then": {"not": {"anyOf": [{"required": ["host"]}, {"required": ["port"]}]}},
+        "else": {"required": ["host", "port"], "not": {"required": ["usbDevice"]}},
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+            "description": "Normalized lowercase ID. IDs are trimmed and lowercased before validation."
+          },
+          "host": {
+            "type": "string",
+            "description": "TCP endpoint DNS name, IPv4 or IPv6 literal, validated without DNS lookup. URLs, paths, controls and whitespace are rejected. IPv6 is stored without brackets."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "library": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "fir408",
+              "dsp408"
+            ]
+          },
+          "autoConnect": {
+            "type": "boolean"
+          },
+          "transport": {"type": "string", "enum": ["tcp", "usb"]},
+          "usbDevice": {"type": "string", "description": "Linux HID device path under /dev or Windows hid: selector with 64 hexadecimal digits. Windows selectors are stored in lowercase. An omitted selector uses a single matching device."}
+        }
+      },
+      "DspDeviceRegistrationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "if": {"required": ["transport"], "properties": {"transport": {"const": "usb"}}},
+        "then": {"not": {"anyOf": [{"required": ["host"]}, {"required": ["port"]}]}},
+        "else": {"required": ["host"], "not": {"required": ["usbDevice"]}},
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Normalized lowercase ID. IDs are trimmed and lowercased before validation."
+          },
+          "host": {
+            "type": "string",
+            "minLength": 1,
+            "description": "DNS name, IPv4 or IPv6 literal, validated without DNS lookup. URLs, paths, controls and whitespace are rejected. IPv6 is stored without brackets."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "default": 9761
+          },
+          "library": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "fir408",
+              "dsp408"
+            ],
+            "default": "auto"
+          },
+          "autoConnect": {
+            "type": "boolean",
+            "default": false
+          },
+          "transport": {"type": "string", "enum": ["tcp", "usb"], "default": "tcp"},
+          "usbDevice": {"type": "string", "minLength": 1, "description": "Linux HID device path under /dev or Windows hid: selector with 64 hexadecimal digits. Omit the selector to use a single matching device."}
+        },
+        "description": "Strict JSON types. TCP defaults to port 9761. Library defaults to auto and autoConnect defaults to false. Explicit null fields are invalid. Definition registration does not connect unless autoConnect=true. Definitions are immutable: remove and re-register to change an endpoint."
+      },
+      "DspDeviceRegistryDto": {
+        "type": "object",
+        "required": [
+          "mode",
+          "persistent",
+          "devices"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "managed",
+              "static",
+              "unavailable"
+            ]
+          },
+          "persistent": {
+            "type": "boolean"
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DspDeviceDefinitionDto"
+            }
+          }
+        }
+      },
+      "DspDeviceRegistrationDto": {
+        "type": "object",
+        "required": [
+          "device",
+          "created"
+        ],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/DspDeviceDefinitionDto"
+          },
+          "created": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}
