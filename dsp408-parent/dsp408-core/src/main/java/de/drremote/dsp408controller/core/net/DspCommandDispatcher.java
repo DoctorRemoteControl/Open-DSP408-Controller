@@ -10,6 +10,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import de.drremote.dsp408controller.core.net.DspCommandQueue.ResponseCapture;
+import de.drremote.dsp408controller.core.net.DspCommandQueue.WriteRoute;
 import de.drremote.dsp408controller.core.protocol.DspProtocol;
 import de.drremote.dsp408controller.util.Hex;
 
@@ -26,6 +27,10 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 	@FunctionalInterface
 	interface FrameWriter {
 		byte[] write(byte[] payload) throws IOException;
+
+        default byte[] writeChannelLinkCommand(byte[] payload) throws IOException {
+            return write(payload);
+        }
 
         default byte[] writeOut8Gain(byte[] payload) throws IOException {
             throw new IllegalArgumentException("Verified USB Out8 gain requires a USB session");
@@ -110,36 +115,39 @@ final class DspCommandDispatcher implements DspPayloadTransport {
         if (DspCommandPolicy.commandByte(payload) == 0x34) {
             throw new IllegalArgumentException("A captured gain command requires the verified USB entry point");
         }
-        return requestCaptured(payload, false, false, current, RequestScope.STANDARD, false);
+        return requestCaptured(payload, false, false, current, RequestScope.STANDARD, WriteRoute.STANDARD);
     }
 
     byte[] requestUsbOut8Gain(byte[] payload, boolean interactive) throws IOException {
-        return requestCaptured(payload, interactive, false, null, RequestScope.STANDARD, true);
+        return requestCaptured(payload, interactive, false, null, RequestScope.STANDARD, WriteRoute.USB_OUT8_GAIN);
     }
 
     byte[] requestFirPreset(byte[] payload, BooleanSupplier current) throws IOException {
-        return requestCaptured(payload, false, true, current, RequestScope.STANDARD, false);
+        return requestCaptured(payload, false, true, current, RequestScope.STANDARD, WriteRoute.STANDARD);
     }
 
     void requestAcknowledgedWrite(byte[] payload, BooleanSupplier current) throws IOException {
-        requestCaptured(payload, false, false, current, RequestScope.STANDARD, false);
+        requestCaptured(payload, false, false, current, RequestScope.STANDARD, WriteRoute.STANDARD);
     }
 
     void requestVerifiedCompactWrite(byte[] payload, BooleanSupplier current) throws IOException {
-        requestCaptured(payload, false, false, current, RequestScope.COMPACT_WRITE, false);
+        requestCaptured(payload, false, false, current, RequestScope.COMPACT_WRITE, WriteRoute.STANDARD);
     }
 
     byte[] requestVerifiedCompactGateBlock(BooleanSupplier current) throws IOException {
-        return requestCaptured(DspProtocol.readParameterBlock(0), false, false, current, RequestScope.COMPACT_WRITE, false);
+        return requestCaptured(DspProtocol.readParameterBlock(0), false, false, current, RequestScope.COMPACT_WRITE, WriteRoute.STANDARD);
     }
 
     byte[] requestLinkEdit(byte[] payload, BooleanSupplier current) throws IOException {
-        return requestCaptured(payload, false, DspProtocol.isKeepAliveRequest(payload), current, RequestScope.LINK_EDIT, false);
+        boolean completion = DspProtocol.isKeepAliveRequest(payload);
+        boolean mutation = completion || DspCommandPolicy.commandByte(payload) == 0x3B;
+        var route = mutation ? WriteRoute.CHANNEL_LINK : WriteRoute.STANDARD;
+        return requestCaptured(payload, false, completion, current, RequestScope.LINK_EDIT, route);
     }
 
     private byte[] requestCaptured(byte[] payload, boolean interactive, boolean firPreset, BooleanSupplier current,
-                                   RequestScope scope, boolean usbGain) throws IOException {
-		var capture = new ResponseCapture(firPreset, usbGain);
+                                   RequestScope scope, WriteRoute route) throws IOException {
+		var capture = new ResponseCapture(firPreset, route);
 		boolean transmitted = enqueue(payload, false, interactive, capture, current, scope);
 		byte[] response = capture.response;
 		if (!transmitted || response == null) throw new IOException("DSP request has no matched response");
@@ -274,8 +282,7 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 		byte[] lastUnexpectedResponse = null;
 		ensureCurrentWorker();
 		if (!commandQueue.beginTransmission(command)) return false;
-        boolean usbGain = command.capturesUsbGainResponse();
-		writePayload(payload, workerWriter, usbGain);
+		writePayload(payload, workerWriter, command.writeRoute());
 		long timeoutMs = DspCommandPolicy.responseTimeoutMs(payload);
 		long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
 		while (true) {
@@ -333,9 +340,13 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 		return false;
 	}
 
-	private void writePayload(byte[] payload, FrameWriter workerWriter, boolean usbGain) throws IOException {
+	private void writePayload(byte[] payload, FrameWriter workerWriter, WriteRoute route) throws IOException {
 		ensureCurrentWorker();
-		byte[] frame = usbGain ? workerWriter.writeOut8Gain(payload) : workerWriter.write(payload);
+		byte[] frame = switch (route) {
+            case STANDARD -> workerWriter.write(payload);
+            case USB_OUT8_GAIN -> workerWriter.writeOut8Gain(payload);
+            case CHANNEL_LINK -> workerWriter.writeChannelLinkCommand(payload);
+        };
 		ensureCurrentWorker();
 		long transmitNanos = System.nanoTime();
 		trafficGate.recordTransmitted(payload, transmitNanos);

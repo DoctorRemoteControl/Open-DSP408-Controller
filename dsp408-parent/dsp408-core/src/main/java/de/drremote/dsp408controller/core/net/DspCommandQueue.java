@@ -25,18 +25,20 @@ final class DspCommandQueue {
         }
     }
 
+    enum WriteRoute { STANDARD, USB_OUT8_GAIN, CHANNEL_LINK }
+
     static final class ResponseCapture {
         final boolean firPreset;
-        final boolean usbGain;
+        final WriteRoute writeRoute;
         byte[] response;
 
         ResponseCapture(boolean firPreset) {
-            this(firPreset, false);
+            this(firPreset, WriteRoute.STANDARD);
         }
 
-        ResponseCapture(boolean firPreset, boolean usbGain) {
+        ResponseCapture(boolean firPreset, WriteRoute writeRoute) {
             this.firPreset = firPreset;
-            this.usbGain = usbGain;
+            this.writeRoute = writeRoute;
         }
     }
 
@@ -88,8 +90,8 @@ final class DspCommandQueue {
             return responseCapture != null && responseCapture.firPreset;
         }
 
-        boolean capturesUsbGainResponse() {
-            return responseCapture != null && responseCapture.usbGain;
+        WriteRoute writeRoute() {
+            return responseCapture == null ? WriteRoute.STANDARD : responseCapture.writeRoute;
         }
 
         void captureMatchedResponse(byte[] response) {

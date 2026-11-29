@@ -69,12 +69,30 @@ final class DspUsbClientSession implements DspClientSession {
     @Override public boolean awaitSessionReadyMarker() { return false; }
 
     @Override
+    public Optional<String> miniLinkEndpoint() {
+        Connection connection = current;
+        return isActive(connection) ? connection.transport.miniLinkEndpoint() : Optional.empty();
+    }
+
+    @Override
     public DspCommandDispatcher.FrameWriter frameWriter() {
         Connection connection = current;
         return new DspCommandDispatcher.FrameWriter() {
             @Override
             public byte[] write(byte[] payload) throws IOException {
                 return writeFrame(connection, payload);
+            }
+
+            @Override
+            public byte[] writeChannelLinkCommand(byte[] payload) throws IOException {
+                var transport = requireActive(connection);
+                if (DspCommandPolicy.commandByte(payload) == 0x3B && payload.length == 6) {
+                    return transport.writeMiniLinkRow(Byte.toUnsignedInt(payload[4]), Byte.toUnsignedInt(payload[5]));
+                }
+                if (DspCommandPolicy.commandByte(payload) == 0x12 && payload.length == 4) {
+                    return transport.finishMiniLinkEdit();
+                }
+                throw new IllegalArgumentException("Invalid checked USB channel link command");
             }
 
             @Override

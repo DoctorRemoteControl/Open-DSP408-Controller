@@ -1,6 +1,7 @@
 package de.drremote.dsp408controller.core.net;
 
 import java.io.IOException;
+import java.util.Optional;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -20,6 +21,8 @@ interface DspClientSession {
     void setResponseListener(BiConsumer<Object, byte[]> listener);
     void setDisconnectHandler(Consumer<Object> handler);
     CloseState beginClose();
+
+    default Optional<String> miniLinkEndpoint() { return Optional.empty(); }
 
     default void finishClose(CloseState state) {
         state.dispose().run();

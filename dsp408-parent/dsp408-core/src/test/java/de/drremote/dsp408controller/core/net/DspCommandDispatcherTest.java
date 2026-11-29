@@ -115,6 +115,43 @@ class DspCommandDispatcherTest {
     }
 
     @Test
+    void routesOnlyCheckedLinkMutationsThroughTheDedicatedFrameWriter() throws Exception {
+        var owner = new AtomicReference<DspCommandDispatcher>();
+        var writes = new java.util.ArrayList<String>();
+        byte[] ack = {1, 0, 1, 1};
+        byte[] slot = {1, 0, 2, 0x14, 0};
+        byte[] row = {0, 1, 3, 0x3B, 0, 9};
+        var writer = new DspCommandDispatcher.FrameWriter() {
+            @Override
+            public byte[] write(byte[] payload) {
+                writes.add("regular:" + Integer.toHexString(payload[3]));
+                owner.get().signalResponse(payload[3] == 0x14 ? slot : ack);
+                return DspFrameCodec.encode(payload);
+            }
+
+            @Override
+            public byte[] writeChannelLinkCommand(byte[] payload) {
+                writes.add("checked:" + Integer.toHexString(payload[3]));
+                owner.get().signalResponse(ack);
+                return DspFrameCodec.encode(payload);
+            }
+        };
+        var dispatcher = new DspCommandDispatcher(() -> true, () -> true, writer, () -> { }, ignored -> { });
+        owner.set(dispatcher);
+        dispatcher.open();
+        dispatcher.start();
+        try {
+            assertEquals(true, dispatcher.send(DspProtocol.keepAlive()));
+            assertArrayEquals(slot, dispatcher.requestLinkEdit(DspProtocol.startupStatusRequest(), () -> true));
+            assertArrayEquals(ack, dispatcher.requestLinkEdit(row, () -> true));
+            assertArrayEquals(ack, dispatcher.requestLinkEdit(DspProtocol.keepAlive(), () -> true));
+            assertEquals(java.util.List.of("regular:12", "regular:14", "checked:3b", "checked:12"), writes);
+        } finally {
+            dispatcher.close(null);
+        }
+    }
+
+    @Test
     void unansweredKeepAliveClosesAnUnverifiedSession() {
         AtomicBoolean running = new AtomicBoolean(true);
         AtomicBoolean connected = new AtomicBoolean(true);
