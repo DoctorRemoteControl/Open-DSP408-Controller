@@ -289,6 +289,33 @@ h1 {
   font-size:12px;
   font-weight:600
 }
+.control-icon {
+  width:18px;
+  height:18px;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.75;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  vertical-align:middle
+}
+#refresh-button {
+  width:44px;
+  padding:0
+}
+.section-summary {
+  min-height:44px;
+  padding:10px 0;
+  line-height:24px
+}
+.channel-card .section-summary {
+  padding-inline:16px;
+  outline-offset:-3px
+}
+.section-summary .control-icon {
+  color:var(--accent);
+  margin-inline:2px 4px
+}
 .primary {
   background:var(--accent);
   color:#15231b;
@@ -343,6 +370,9 @@ h1 {
   gap:22px
 }
 .view-tabs button {
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
   border:0;
   border-bottom:2px solid transparent;
   background:transparent;
@@ -820,10 +850,7 @@ footer {
   }
   .connection-actions {
     display:grid;
-    grid-template-columns:1fr 1fr
-  }
-  .connection-actions .button {
-    width:100%
+    grid-template-columns:1fr auto
   }
   .controls-toolbar {
     flex-direction:column;
@@ -921,7 +948,6 @@ footer {
 .live-status.reconnecting, .live-status.paused { color: var(--amber); }
 .channel-card:has(.card-feedback.error) { border-color: #75473f; }
 
-.peq-editor summary, .matrix-editor summary, .dynamics-editor summary, .crossover-readback summary { cursor: pointer; }
 .crossover-readback dl { display: grid; grid-template-columns: auto 1fr; gap: .35rem .8rem; margin: .65rem 0; }
 .crossover-readback dd { margin: 0; }
 .peq-editor p, .matrix-editor p, .dynamics-editor p { margin: .6rem 0; }
@@ -933,7 +959,6 @@ footer {
 .peq-form input:not([type="checkbox"]), .peq-form select, .matrix-gain input, .matrix-gain select, .dynamics-form input, .dynamics-form select { width: 100%; min-width: 0; }
 
 #test-tone { margin: .85rem 0; }
-#test-tone summary { cursor: pointer; }
 .test-tone-actions, #test-tone-form { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
 #test-tone-form[hidden] { display: none; }
 #test-tone-form label { display: grid; gap: .3rem; }

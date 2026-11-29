@@ -24,7 +24,12 @@
     <section class="device-panel" aria-label="Processor connection">
       <div class="device-picker"><label for="device-select">PROCESSOR</label><select id="device-select" disabled><option>Loading devices…</option></select><span id="device-address" class="mono">Waiting for server</span></div>
       <div class="device-facts"><div><span>DEVICE</span><strong id="device-status">Unknown</strong></div><div><span>FIRMWARE</span><strong id="firmware">—</strong></div><div><span>SNAPSHOT</span><strong id="snapshot-status">—</strong></div></div>
-      <div class="connection-actions"><button id="connection-button" class="button primary" disabled>Connect</button><button id="refresh-button" class="button secondary" disabled><span aria-hidden="true">↻</span> Refresh</button></div>
+      <div class="connection-actions">
+        <button id="connection-button" class="button primary" disabled>Connect</button>
+        <button id="refresh-button" class="button secondary" type="button" aria-label="Refresh" title="Refresh all processor settings" disabled>
+          <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 4v6h-6M4 20v-6h6M4.5 9a8 8 0 0 1 13.2-3l2.3 3M4 15l2.3 3a8 8 0 0 0 13.2-3"/></svg>
+        </button>
+      </div>
       <details id="usb-registration" class="usb-registration" hidden>
         <summary>Add USB device</summary>
         <form id="usb-form">
@@ -42,11 +47,15 @@
     <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
     <div id="cache-note" class="cache-note" hidden></div>
     <section class="controls-toolbar" aria-label="Channel view and verification">
-      <div class="view-tabs" role="group" aria-label="Channel group"><button data-filter="all" aria-pressed="true">All channels</button><button data-filter="inputs" aria-pressed="false">Inputs</button><button data-filter="outputs" aria-pressed="false">Outputs</button></div>
+      <div class="view-tabs" role="group" aria-label="Channel group">
+        <button data-filter="all" aria-pressed="true"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg> All channels</button>
+        <button data-filter="inputs" aria-pressed="false"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13 4h7v16h-7M3 12h12m-5-5 5 5-5 5"/></svg> Inputs</button>
+        <button data-filter="outputs" aria-pressed="false"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M11 4H4v16h7M9 12h12m-5-5 5 5-5 5"/></svg> Outputs</button>
+      </div>
       <details class="verification"><summary>Verification settings</summary><label><input type="checkbox" id="verify-changes"> Read back after every change</label><p id="verification-description"></p></details>
     </section>
     <details id="test-tone" hidden>
-      <summary>Test tone</summary>
+      <summary class="section-summary"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12c3 0 3-7 6-7s3 14 7 14 3-7 7-7"/></svg> Test tone</summary>
       <p id="test-tone-current"></p>
       <div class="test-tone-actions">
         <button id="test-tone-read" class="button secondary" type="button">Read test tone</button>
@@ -79,14 +88,14 @@
       <div class="switches"><button type="button" class="mute-toggle" aria-pressed="false" disabled>Mute</button><button type="button" class="phase-toggle" aria-pressed="false" disabled>Phase 0°</button></div>
       <form class="delay-form"><label class="delay-label">Delay <span>ms</span><input class="delay-input mono" type="number" inputmode="decimal" min="0" max="680" step="any" placeholder="—" disabled></label><button type="submit" class="delay-apply" disabled>Apply</button></form>
       <details class="crossover-readback" hidden>
-        <summary>Crossover (read-only)</summary>
+        <summary class="section-summary"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 5h4c6 0 6 14 12 14h4M2 19h4c6 0 6-14 12-14h4"/></svg> Crossover (read-only)</summary>
         <dl><dt>High-pass</dt><dd class="crossover-hp"></dd>
         <dt>Low-pass</dt><dd class="crossover-lp"></dd></dl>
         <button type="button" class="crossover-refresh">Read crossover</button>
         <p class="crossover-status" role="status" aria-live="polite"></p>
       </details>
       <details class="dynamics-editor" hidden>
-        <summary>Dynamics</summary>
+        <summary class="section-summary"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3v18h18M6 17l7-8 8-3"/></svg> Dynamics</summary>
         <div class="dynamics-picker">
           <label>Processor <select aria-label="Processor"></select></label>
           <button type="button" class="dynamics-refresh">Read dynamics</button>
@@ -106,7 +115,7 @@
         </form>
       </details>
       <details class="matrix-editor" hidden>
-        <summary>Routing matrix</summary>
+        <summary class="section-summary"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="4" cy="12" r="2"/><circle cx="20" cy="5" r="2"/><circle cx="20" cy="19" r="2"/><path d="M6 12h2c5 0 3-7 8-7h2M8 12c5 0 3 7 8 7h2"/></svg> Routing matrix</summary>
         <p class="matrix-status" role="status" aria-live="polite"></p>
         <button type="button" class="matrix-refresh">Read routing</button>
         <form class="matrix-routes" hidden>
@@ -127,7 +136,7 @@
         </form>
       </details>
       <details class="peq-editor" hidden>
-        <summary>Parametric EQ</summary>
+        <summary class="section-summary"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 17h3c4 0 3-11 7-11s3 11 7 11h3"/></svg> Parametric EQ</summary>
         <p class="peq-global"></p>
         <p class="peq-status" role="status" aria-live="polite"></p>
         <div class="peq-band-picker">

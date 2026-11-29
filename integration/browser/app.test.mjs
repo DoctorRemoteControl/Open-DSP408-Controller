@@ -416,8 +416,14 @@ test('USB gain always requests readback and disables the optional verification t
  assert.deepEqual(api.posts().map(p=>p.body),[{channelId:'out8',parameter:'gain',value:-12,verify:true}]);
  assert.match(await page.locator(card('out8')+' .card-feedback').textContent(),/read back/);
 },{setup:api=>{api.devices.main.transport='usb';}}));
-test('phone view fits 360px, supports touch-sized controls and filters channel groups',async()=>visit(async(page)=>{
+test('phone view fits 360px, supports touch-sized controls and filters channel groups',async()=>visit(async(page,api)=>{
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ const refresh=page.getByRole('button',{name:'Refresh',exact:true});
+ assert.match(await refresh.getAttribute('title')??'',/settings/i);
+ const refreshBounds=await refresh.boundingBox();
+ assert.ok(refreshBounds.width>=44 && refreshBounds.height>=44);
+ await refresh.press('Enter');
+ await until(()=>api.posts().some(post=>post.path==='/api/v1/dsps/main/refresh'));
  await page.getByRole('button',{name:'Outputs',exact:true}).click();assert.equal(await page.locator('.channel-group:not([hidden]) .channel-card').count(),8);
  const bounds=await page.locator(card('out8')+' .mute-toggle').boundingBox();assert.ok(bounds.height>=44);
  if(process.env.DSP408_BROWSER_EVIDENCE_DIR){await page.waitForFunction(()=>document.querySelector('[data-channel="out8"] .meter-state').textContent==='Live level');await page.screenshot({path:process.env.DSP408_BROWSER_EVIDENCE_DIR+'/phone.png',fullPage:false});await page.locator(card('out8')).scrollIntoViewIfNeeded();await page.screenshot({path:process.env.DSP408_BROWSER_EVIDENCE_DIR+'/phone-channel.png'});}
