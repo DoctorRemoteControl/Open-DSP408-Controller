@@ -958,10 +958,30 @@ public final class DspClient implements Closeable {
         if (readLinkEditSlot(layout, current) != slot) {
             throw new IllegalStateException("The active preset changed during the link settings read");
         }
+        return new LinkEditSnapshot(slot, configuration(layout, blocks), blocks);
+    }
+
+    private static byte[] configuration(DspChannelLinkLayout layout, Map<Integer, byte[]> blocks) {
         int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
         byte[] configuration = new byte[layout.finalBlock * blockSize + layout.finalBlockSize];
-        blocks.forEach((index, data) -> System.arraycopy(data, 0, configuration, index * blockSize, data.length));
-        return new LinkEditSnapshot(slot, configuration, blocks);
+        for (int i = 0; i <= layout.finalBlock; i++) {
+            byte[] data = blocks.get(i);
+            if (data == null || data.length != (i == layout.finalBlock ? layout.finalBlockSize : blockSize)) {
+                throw new IllegalArgumentException("Incomplete addressed configuration");
+            }
+            System.arraycopy(data, 0, configuration, i * blockSize, data.length);
+        }
+        return configuration;
+    }
+
+    public static void verifyFirModeBudget(Map<Integer, byte[]> projectedBlocks, List<StoredChannelLink> links) {
+        var layout = DspChannelLinkLayout.FIR;
+        byte[] projected = configuration(layout, projectedBlocks);
+        var budgetMasks = DspChannelLinkEdit.masks(projected, layout);
+        if (!budgetMasks.equals(links.stream().map(StoredChannelLink::storedMask).toList())) {
+            throw new IllegalStateException("Link banks changed during FIR tap budget readback");
+        }
+        DspChannelLinkEdit.verifyFirBudget(projected, budgetMasks);
     }
 
     private int readLinkEditSlot(DspChannelLinkLayout layout, BooleanSupplier current) throws IOException {

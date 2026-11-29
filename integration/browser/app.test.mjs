@@ -143,3 +143,36 @@ test('direct FIR USB overview applies InB gain with readback and locks grouped o
   await grouped.locator('.strip-disclosure').click();
   assert.equal(await grouped.locator('input[type=range]').isEnabled(),false);
 });
+
+test('FIR USB crossover verifies the edited IIR pass and FIR mode and reads the generator',async t=>{
+  const {api,page}=await visit(t,{setup(api){
+    const d=api.devices.main;d.transport='usb';d.firmware='FIR408 V0113P';d.usbProcessing={};
+    d.links=d.channels.map(c=>({channelId:c.id,ownerId:c.id,memberIds:[c.id],storedMask:1}));
+    for(const c of d.channels.filter(c=>c.index>=4)){
+      d.usbProcessing[c.id+'/crossover']=[1,2].map(band=>({band,revision:'pass-'+c.id,writable:true,
+        values:{frequencyHz:band===1?120:18000,mode:band===1?10:5}}));
+      d.usbProcessing[c.id+'/fir-mode']=[{band:0,revision:'mode-'+c.id,writable:true,values:{mode:0}}];
+      d.usbProcessing[c.id+'/fir-generator']=[{band:0,revision:'generator-'+c.id,writable:false,
+        values:{type:2,window:3,highPassHz:180,lowPassHz:18000,tapIndex:8}}];
+    }
+  }});
+  await ready(page);
+  await page.locator('#nav-crossover').click();
+  await page.locator('button[aria-controls=crossover-editor-Out5]').click();
+  const panel=page.locator('#crossover-editor-Out5'), pass=panel.locator('form[data-op=crossover]').first();
+  await pass.locator('input').first().fill('220');
+  const edited=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/usb-processing/out5/crossover'));
+  await pass.locator('button[type=submit]').click();
+  assert.equal((await (await edited).json()).values.frequencyHz,220);
+  // The first edit consumed its control ETag. Reopen the view for a separately reviewed mode edit.
+  await page.reload();await ready(page);await page.locator('#nav-crossover').click();
+  await page.locator('button[aria-controls=crossover-editor-Out5]').click();
+  const form=panel.locator('form[data-op=fir-mode]');
+  await form.locator('select').selectOption('fir');
+  const changed=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/usb-processing/out5/fir-mode'));
+  await form.locator('button[type=submit]').click();
+  assert.equal((await (await changed).json()).values.mode,1);
+  await panel.getByRole('button',{name:'Read FIR generator'}).click();
+  await panel.getByText('512',{exact:true}).first().waitFor();
+  assert.equal(api.posts().length,2);
+});

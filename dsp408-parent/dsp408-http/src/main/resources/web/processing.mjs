@@ -9,6 +9,10 @@ const types={'Peak':'peak','Low Shelf':'low-shelf','High Shelf':'high-shelf','LP
 const ratios=['1:1.0','1:1.1','1:1.3','1:1.5','1:1.7','1:2.0','1:2.5','1:3.0',
   '1:3.5','1:4.0','1:5.0','1:6.0','1:8.0','1:10','1:20','LIMIT'];
 const dynamics={'gates-json':'gate','compressors-json':'compressor','input-compressors-json':'input-compressor','limiters-json':'limiter'};
+const crossoverModes=['bypass','bw6','bs6','bw12','bs12','lr12','bw18','bs18','bw24','bs24','lr24',
+  'bw30','bs30','bw36','bs36','lr36','bw42','bs42','bw48','bs48','lr48'];
+const firWindows=['rect','0x01','0x02','hamming','blackman','sine','sinc','nuttall','kaiser','blackman-nuttall','blackman-harris'];
+const firTypes=['bypass','lowpass','highpass','bandpass','external'];
 const mode=filter=>filter?.bypass?'bypass':filter?.slope?.toLowerCase().replace(' -','')??null;
 const filter=f=>({frequency_hz:f?.frequencyHz??null,mode:mode(f)});
 const differed=()=>Object.assign(new Error('Settings changed. Read the current values before applying the edit.'),{httpStatus:409});
@@ -20,6 +24,7 @@ export function createProcessing(s,current){
     if(!usbChecked())return false;
     const input=id.startsWith('in'), fir=s.capabilities.deviceVersion==='FIR408 V0113P';
     switch(usbOp(kind)) {
+      case 'fir-mode':case 'fir-generator':case 'crossover':return fir&&!input;
       case 'peq':return true;
       case 'gate':return input;
       case 'input-compressor':return input&&fir;
@@ -34,6 +39,18 @@ export function createProcessing(s,current){
     if(kind==='peq')return {channel,bands:rows.map(({band,values:v})=>({band,frequency_hz:v.frequencyHz,q:v.q,
       gain_db:v.gainDb,type:Object.values(types)[v.type]??'unknown',bypass:v.bypass==null?null:v.bypass===1}))};
     const {values:v}=rows[0];
+    if(kind==='crossover'){
+      const pass=band=>{const value=rows.find(r=>r.band===band)?.values??{};
+        return {frequency_hz:value.frequencyHz,mode:crossoverModes[value.mode]??null};};
+      return {channel,hp:pass(1),lp:pass(2)};
+    }
+    if(kind==='fir-mode')return {channel,mode:['iir','fir'][v.mode]??null};
+    if(kind==='fir-generator'){
+      const external=v.type===4;
+      return {channel,type:firTypes[v.type]??null,window:external?null:firWindows[v.window]??null,
+        window_raw:external?undefined:v.window,hp_hz:external?null:v.highPassHz,lp_hz:external?null:v.lowPassHz,
+        taps:external?(v.tapIndex<=1024?v.tapIndex:null):(v.tapIndex<=24?256+32*v.tapIndex:null),writable:false};
+    }
     return {channel,threshold_db:v.thresholdDb,attack_ms:v.attackMs,release_ms:v.releaseMs,hold_ms:v.holdMs,
       ratio:v.ratio,knee_db:v.kneeDb,frequency_hz:v.frequencyHz,type:v.type};
   }
@@ -46,11 +63,19 @@ export function createProcessing(s,current){
   }
   async function writeUsb(kind,id,b) {
     const selected=previous.get(kind+':'+id);
-    const band=kind==='peq'?Number(b.value):0;
+    const band=kind==='crossover'?({hp:1,lp:2})[b.value]:kind==='peq'?Number(b.value):0;
     const row=selected?.rows?.find(item=>item.band===band);
     if(!row?.writable || selected.revision!==s.revision)throw differed();
     let values;
-    if(kind==='peq'){
+    if(kind==='crossover'){
+      const index=crossoverModes.indexOf(b.arg2);
+      if(index<0)throw new Error('Unknown crossover slope');
+      values={frequencyHz:Number(b.arg1),mode:index};
+    }else if(kind==='fir-mode'){
+      const index=['iir','fir'].indexOf(b.value);
+      if(index<0)throw new Error('Unknown FIR/IIR mode');
+      values={mode:index};
+    }else if(kind==='peq'){
       const type=Object.values(types).indexOf(b.arg4);
       if(type<0||!['on','off'].includes(b.arg5))throw new Error('Invalid PEQ filter or bypass.');
       values={frequencyHz:Number(b.arg1),q:Number(b.arg2),gainDb:Number(b.arg3),type,bypass:b.arg5==='on'?1:0};
@@ -72,7 +97,8 @@ export function createProcessing(s,current){
   function readChannels(){
     const ch=s.channels,full=s.capabilities?.firmwareRecognized&&!s.readOnlySettings;
     const dyn=ch.filter(c=>c.compactDynamicsAvailable||full);
-    return {'peq-json':ids(ch.filter(c=>c.compactPeqAvailable||full)),'matrix-json':ids(ch.filter(c=>c.id.startsWith('out')&&(c.compactMatrixAvailable||full))),
+    const firOutputs=ids(ch.filter(c=>usbSupports('fir-mode',c.id)));
+    return {'fir-mode-json':firOutputs,'fir-json':firOutputs,'peq-json':ids(ch.filter(c=>c.compactPeqAvailable||full)),'matrix-json':ids(ch.filter(c=>c.id.startsWith('out')&&(c.compactMatrixAvailable||full))),
       'crossovers-json':ids(ch.filter(c=>s.canReadCrossover(c.id))),
       'gates-json':ids(dyn.filter(c=>c.id.startsWith('in'))),
       'input-compressors-json':full&&s.capabilities.deviceVersion==='FIR408 V0113P'?ids(ch.filter(c=>c.id.startsWith('in'))):[],
@@ -80,6 +106,11 @@ export function createProcessing(s,current){
   }
   function writable(kind,c) {
     const record=previous.get(kind+':'+c.id);
+    if(kind==='fir-generator')return false;
+    if((kind==='fir-mode'||kind==='crossover')&&usbSupports(kind,c.id)){
+      return s.independent(c.id)&&(!record||record.rows.some(row=>row.writable));
+    }
+    if(kind==='fir-mode')return false;
     if(usbChecked()&&['peq','gate','input-compressor','compressor','limiter'].includes(kind)){
       return usbSupports(kind,c.id)&&s.independent(c.id)&&(!record||record.rows.some(row=>row.writable));
     }
@@ -95,7 +126,7 @@ export function createProcessing(s,current){
   }
   function writeChannels(){
     const channels={};
-    for(const op of ['peq','gate','compressor','input-compressor','limiter','crossover','route','matrix-gain']){
+    for(const op of ['peq','gate','compressor','input-compressor','limiter','crossover','fir-mode','route','matrix-gain']){
       const kind=['route','matrix-gain'].includes(op)?'matrix':op;
       channels[op]=ids(s.channels.filter(c=>writable(kind,c)));
     }
@@ -124,7 +155,7 @@ export function createProcessing(s,current){
   }
   async function read(op,query={}){
     const supported=readChannels()[op]??[];
-    const kind=({'peq-json':'peq','matrix-json':'matrix','crossovers-json':'crossover'})[op]??dynamics[op];
+    const kind=({'fir-mode-json':'fir-mode','fir-json':'fir-generator','peq-json':'peq','matrix-json':'matrix','crossovers-json':'crossover'})[op]??dynamics[op];
     if(!kind||!supported.length)throw new Error('Unsupported processing operation.');
     const channels=op==='peq-json'||query.channel?[query.channel]:supported;
     const rows=[];
@@ -136,7 +167,7 @@ export function createProcessing(s,current){
       previous.set(kind+':'+id,row);rows.push(project(kind,id,row));
     }
     const firmware=s.capabilities.deviceVersion;
-    if(kind==='peq')return {firmware,...rows[0]};
+    if(kind==='peq'||kind==='fir-mode')return {firmware,...rows[0]};
     const data={firmware,inputs:rows.filter(r=>r.channel.startsWith('In')),outputs:rows.filter(r=>r.channel.startsWith('Out'))};
     if(kind==='crossover'&&s.linkReadSupported){
       try{

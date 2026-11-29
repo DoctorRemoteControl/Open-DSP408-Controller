@@ -271,7 +271,7 @@ final class DspCrossoverCommands {
         return highPass ? crossover.highPass() : crossover.lowPass();
     }
 
-    private static int firRecordOffset(DspLibrary library, DspChannel channel) {
+    static int firRecordOffset(DspLibrary library, DspChannel channel) {
         for (int block = 0; block <= library.maxParameterBlockIndex(); block++) {
             for (var filters : library.crossoverLocationsForBlock(block)) {
                 if (filters.channel() == channel && filters.highPassFrequency() != null) {

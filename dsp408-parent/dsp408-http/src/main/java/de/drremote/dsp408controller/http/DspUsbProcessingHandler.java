@@ -13,7 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import de.drremote.dsp408.api.DspService;
 
 final class DspUsbProcessingHandler {
-    private static final Pattern ROUTE = Pattern.compile("/usb-processing/(in[a-d]|out[1-8])/(peq|gate|input-compressor|output-compressor|limiter)");
+    private static final Pattern ROUTE = Pattern.compile("/usb-processing/(in[a-d]|out[1-8])/(peq|gate|input-compressor|output-compressor|limiter|crossover|fir-mode|fir-generator)");
     private record Edit(int band, String revision, Map<String, Double> values) {}
     private final ObjectMapper mapper;
     private final DspHttpResponses responses;

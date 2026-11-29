@@ -34,9 +34,9 @@ public final class UsbProcessingSettings {
     public List<Row> read(DspChannel channel, String operation) throws IOException {
         var layouts = layouts(channel, operation);
         var blocks = load(layouts);
-        var links = client.readDsp408ChannelLinks(current);
+        List<DspClient.StoredChannelLink> links = "fir-generator".equals(operation) ? List.of() : client.readDsp408ChannelLinks(current);
         var rows = new ArrayList<Row>();
-        for (Layout layout : layouts) rows.add(row(channel, layout, blocks, links));
+        for (Layout layout : layouts) rows.add(row(channel, layout, layouts, blocks, links));
         requireCurrent();
         return List.copyOf(rows);
     }
@@ -46,9 +46,10 @@ public final class UsbProcessingSettings {
         List<Layout> layouts = layouts(channel, operation);
         Layout layout = layouts.stream().filter(item -> item.band() == band).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Invalid processing band"));
-        var blocks = load(layouts);
+        boolean activatingFir = "fir-mode".equals(operation) && Double.valueOf(1).equals(values.get("mode"));
+        var blocks = activatingFir ? client.readUsbProcessingBlocks(new TreeSet<>(blockIndices().toList()), current) : load(layouts);
         var links = client.readDsp408ChannelLinks(current);
-        Row selected = row(channel, layout, blocks, links);
+        Row selected = row(channel, layout, layouts, blocks, links);
         if (!selected.writable() || !selected.revision().equals(expectedRevision)) {
             throw new IllegalStateException("Settings or channel links changed. Read the selected row again.");
         }
@@ -61,11 +62,12 @@ public final class UsbProcessingSettings {
             // Preserve the selected raw value when two codec positions display identically.
             if (!selected.values().get(field.name()).equals(values.get(field.name()))) put(blocks, field, raw);
         }
+        if (activatingFir) DspClient.verifyFirModeBudget(blocks, links);
         byte[] payload = payload(channel, layout, blocks);
         requireCurrent();
         beforeSend.run();
         client.writeUsbProcessingForReadback(payload, current);
-        var after = load(layouts);
+        var after = client.readUsbProcessingBlocks(new TreeSet<>(blocks.keySet()), current);
         var confirmedLinks = client.readDsp408ChannelLinks(current);
         if (!links.equals(confirmedLinks)) throw new IOException("Channel link readback changed after the USB edit");
         for (var entry : blocks.entrySet()) {
@@ -74,12 +76,35 @@ public final class UsbProcessingSettings {
             }
         }
         requireCurrent();
-        return row(channel, layout, after, confirmedLinks);
+        return row(channel, layout, layouts, after, confirmedLinks);
     }
 
     private List<Layout> layouts(DspChannel channel, String operation) {
         boolean input = channel.index() < 4;
         boolean fir = library.hasFirFeatures();
+        if (fir && !input) {
+            if ("fir-mode".equals(operation) && library.writeCapabilities().supports(Operation.FIR_PROCESSING_MODE, channel)) {
+                int modeAddress = library.channelNameAddress(channel) + 18;
+                return List.of(new Layout(0x4c, 0, List.of(octet("mode", at(modeAddress), 1))));
+            }
+            if ("fir-generator".equals(operation)) {
+                int start = library.channelNameAddress(channel) + 28;
+                return List.of(new Layout(0x4b, 0, List.of(octet("type", at(start), 4),
+                        octet("window", at(start + 1), 10), word("highPassHz", at(start + 2), 300),
+                        word("lowPassHz", at(start + 4), 300), word("tapIndex", at(start + 6), 0xffff))));
+            }
+            if ("crossover".equals(operation) && library.writeCapabilities().supports(Operation.CROSSOVER_HIGH_PASS, channel)
+                    && library.writeCapabilities().supports(Operation.CROSSOVER_LOW_PASS, channel)) {
+                int start = DspCrossoverCommands.firRecordOffset(library, channel);
+                var passes = new ArrayList<Layout>();
+                for (int pass = 0; pass < 2; pass++) {
+                    passes.add(new Layout(pass == 0 ? 0x32 : 0x31, pass + 1,
+                            List.of(word("frequencyHz", at(start + pass * 2), 300), octet("mode", at(start + 4 + pass), 20),
+                                    octet("context", at(start + 6 + pass), 36))));
+                }
+                return passes;
+            }
+        }
         if ("peq".equals(operation) && library.writeCapabilities().supports(input ? Operation.INPUT_PEQ : Operation.OUTPUT_PEQ, channel)) {
             var byBand = new TreeMap<Integer, Layout>();
             if (input) {
@@ -132,6 +157,8 @@ public final class UsbProcessingSettings {
         throw new UnsupportedDspOperationException("No checked USB " + operation + " mapping for " + channel.displayName());
     }
 
+    private static PeqFieldLocation at(int address) { return new PeqFieldLocation(address / 50, address % 50); }
+
     private Stream<Integer> blockIndices() { return IntStream.rangeClosed(0, library.maxParameterBlockIndex()).boxed(); }
 
     private static List<Field> dynamics(PeqFieldLocation attack, PeqFieldLocation release, PeqFieldLocation knee, PeqFieldLocation threshold) {
@@ -155,29 +182,36 @@ public final class UsbProcessingSettings {
         return client.readUsbProcessingBlocks(indices, current);
     }
 
-    private Row row(DspChannel channel, Layout layout, Map<Integer, byte[]> blocks, List<DspClient.StoredChannelLink> links) {
+    private Row row(DspChannel channel, Layout layout, List<Layout> layouts, Map<Integer, byte[]> blocks, List<DspClient.StoredChannelLink> links) {
         var values = new LinkedHashMap<String, Double>();
-        boolean writable = links.stream().anyMatch(link -> link.channel() == channel && link.owner() == channel && link.members().equals(List.of(channel)));
+        boolean writable = layout.command() != 0x4b && links.stream().anyMatch(link -> link.channel() == channel && link.owner() == channel && link.members().equals(List.of(channel)));
         for (Field field : layout.fields()) {
             int raw = get(blocks, field);
             if (raw > field.maxRaw()) writable = false;
             else if (!field.name().equals("context")) values.put(field.name(), decode(field.name(), raw));
         }
-        String revision = HexFormat.of().formatHex(payload(channel, layout, blocks)) + "." + links.stream()
+        // Both passes share one eight-byte crossover record, including their stored Q selectors.
+        boolean crossover = layout.command() == 0x31 || layout.command() == 0x32;
+        var reviewed = crossover ? layouts : List.of(layout);
+        if (crossover && reviewed.stream().flatMap(pass -> pass.fields().stream()).anyMatch(f -> get(blocks, f) > f.maxRaw())) {
+            writable = false;
+        }
+        String revision = reviewed.stream().map(pass -> HexFormat.of().formatHex(payload(channel, pass, blocks)))
+                .collect(java.util.stream.Collectors.joining(".")) + "." + links.stream()
                 .filter(link -> (link.channel().index() < 4) == (channel.index() < 4))
                 .map(link -> Integer.toHexString(link.storedMask())).collect(java.util.stream.Collectors.joining("-"));
         return new Row(layout.band(), revision, writable, Map.copyOf(values));
     }
 
     private byte[] payload(DspChannel channel, Layout layout, Map<Integer, byte[]> blocks) {
-        int start = layout.band() == 0 ? 5 : 6;
+        int start = layout.command() == 0x33 ? 6 : 5;
         int size = start + layout.fields().stream().mapToInt(Field::width).sum();
         var command = new byte[size];
         command[1] = 1;
         command[2] = (byte)(size - 3);
         command[3] = (byte)layout.command();
         command[4] = (byte)channel.index();
-        if (layout.band() != 0) command[5] = (byte)(layout.band() - 1);
+        if (layout.command() == 0x33) command[5] = (byte)(layout.band() - 1);
         int pos = start;
         for (var field : layout.fields()) {
             int value = get(blocks, field);
@@ -189,7 +223,7 @@ public final class UsbProcessingSettings {
 
     private double decode(String name, int raw) {
         return switch (name) {
-            case "frequencyHz" -> codecs.frequency().rawToDouble(raw);
+            case "frequencyHz", "highPassHz", "lowPassHz" -> codecs.frequency().rawToDouble(raw);
             case "q" -> codecs.q().rawToDouble(raw);
             case "gainDb" -> DspCodecRegistry.peqGain().rawToDouble(raw);
             case "thresholdDb" -> DspCodecRegistry.rawToDynamicsThresholdDb(raw);

@@ -124,14 +124,21 @@ record DspChannelLinkEdit(boolean create, List<DspChannel> members, List<Integer
     }
 
     void verifyFirBudget(byte[] configuration) {
-        var target = masksAfter(rows.size());
+        verifyFirBudget(configuration, masksAfter(rows.size()));
+    }
+
+    static void verifyFirBudget(byte[] configuration, List<Integer> target) {
+        var layout = DspChannelLinkLayout.FIR;
+        if (!validBank(target.subList(0, 4)) || !validBank(target.subList(4, 12))) {
+            throw new IllegalStateException("Both channel link banks must be valid before allocating FIR taps");
+        }
         int total = 0;
         for (DspChannel channel : layout.channels()) {
             int count = Integer.bitCount(target.get(layout.selector(channel)));
             if (count != 0) total += count * consumedFirTaps(channel, configuration);
         }
         if (total > 4096) {
-            throw new IllegalStateException("The proposed groups exceed 4096 FIR taps");
+            throw new IllegalStateException("The proposed settings exceed 4096 FIR taps");
         }
     }
 

@@ -74,6 +74,13 @@ An independent channel on DSP408 V0104 or FIR408 V0113P supports the edits in th
 the acknowledgement. If the channel becomes linked or another editor changes the row,
 reload it before applying a new draft.
 
+In **Crossovers**, select a FIR408 V0113P output to read its signal path.
+In IIR mode, edit the high-pass or low-pass cutoff and slope independently.
+Switching to FIR checks the processor's shared tap budget. In FIR mode,
+**Read FIR generator** displays the stored filter type, window, cutoffs and taps.
+Each edit uses the control revision shown when its form was read. Reopen the
+view to review another form after a change advances that revision.
+
 ## Update the packaged UI
 
 Edit DSP screens, styles and translations in `web/` of

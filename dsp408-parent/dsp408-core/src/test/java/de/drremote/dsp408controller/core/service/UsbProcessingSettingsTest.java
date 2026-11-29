@@ -122,6 +122,54 @@ class UsbProcessingSettingsTest {
         }
     }
 
+    @Test
+    void usbFirOutputModeAndCrossoversCheckRevisionsOppositePassAndTapBudget() throws Exception {
+        var peer = new Peer(true);
+        try (var client = MiniUsbFixture.clientFor(peer)) {
+            client.connect();
+            var settings = new UsbProcessingSettings(DspLibraryLoader.loadFir408(), peer.firmware, client, () -> true);
+            for (var output : DspChannel.values()) {
+                if (output.index() < 4) continue;
+                int pos = output.index() - 4;
+                int start = 588 + 108 * pos;
+                peer.config[start + 6] = 13;
+                peer.config[start + 7] = 15;
+                var filters = settings.read(output, "crossover");
+                var hp = Map.of("frequencyHz", 1000d, "mode", 10d);
+                var confirmed = settings.write(output, "crossover", 1, filters.getFirst().revision(), hp, () -> {});
+                assertEquals(1000d, confirmed.values().get("frequencyHz"));
+                assertEquals("00010632%02xaa000a0d".formatted(output.index()), peer.lastPayload);
+                assertEquals(15, peer.config[start + 7]);
+                var lp = Map.of("frequencyHz", 1000d, "mode", 5d);
+                assertThrows(IllegalStateException.class, () ->
+                        settings.write(output, "crossover", 2, filters.getLast().revision(), lp, () -> {}));
+                var updated = settings.read(output, "crossover");
+                settings.write(output, "crossover", 2, updated.getLast().revision(), lp, () -> {});
+                assertEquals("00010631%02xaa00050f".formatted(output.index()), peer.lastPayload);
+                var mode = settings.read(output, "fir-mode").getFirst();
+                assertEquals(0d, mode.values().get("mode"));
+                settings.write(output, "fir-mode", 0, mode.revision(), Map.of("mode", 1d), () -> {});
+                assertEquals("0001034c%02x01".formatted(output.index()), peer.lastPayload);
+                var generator = settings.read(output, "fir-generator").getFirst();
+                assertFalse(generator.writable());
+            }
+            assertEquals(24, peer.writes);
+            // Activate 1024 taps on four already-enabled outputs; Out5 would exceed 4096.
+            for (int pos = 0; pos <= 4; pos++) {
+                peer.config[596 + 108 * pos] = 1;
+                peer.config[602 + 108 * pos] = 24;
+            }
+            peer.config[586 + 108 * 4] = 0;
+            var mode = settings.read(DspChannel.OUT_5, "fir-mode").getFirst();
+            assertThrows(IllegalStateException.class, () -> settings.write(DspChannel.OUT_5, "fir-mode", 0,
+                    mode.revision(), Map.of("mode", 1d), () -> {}));
+            peer.linkLastOutputs();
+            assertFalse(settings.read(DspChannel.OUT_8, "fir-mode").getFirst().writable());
+            assertEquals(24, peer.writes);
+            assertThrows(UnsupportedDspOperationException.class, () -> settings.read(DspChannel.IN_A, "fir-mode"));
+        }
+    }
+
     /** Synthetic addressed USB replies. Firmware layout addresses are independent of the Java catalogs under test. */
     private static final class Peer implements DspUsbTransport {
         static final int[] GAIN_ADDRESSES = {146, 284, 422, 560, 668, 776, 884, 992, 1100, 1208, 1316, 1424};
@@ -167,6 +215,13 @@ class UsbProcessingSettingsTest {
             writes++;
             lastPayload = HexFormat.of().formatHex(payload);
             if (!ignoreWrite) switch (payload[3]) {
+                case 0x31, 0x32 -> {
+                    int pos = payload[4] - 4, pass = payload[3] == 0x32 ? 0 : 1, start = 588 + 108 * pos;
+                    System.arraycopy(payload, 5, config, start + 2 * pass, 2);
+                    config[start + 4 + pass] = payload[7];
+                    config[start + 6 + pass] = payload[8];
+                }
+                case 0x4c -> config[586 + 108 * (payload[4] - 4)] = payload[5];
                 case 0x34 -> {
                     assertTrue(fir);
                     int channel = Byte.toUnsignedInt(payload[4]);

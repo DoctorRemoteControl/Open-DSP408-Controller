@@ -36,11 +36,11 @@
     "/api/v1/dsps/{dspId}/usb-processing/{channelId}/{operation}": {
       "parameters": [
         {"$ref": "#/components/parameters/dspId"}, {"$ref": "#/components/parameters/channelId"},
-        {"name": "operation", "in": "path", "required": true, "schema": {"type": "string", "enum": ["peq", "gate", "input-compressor", "output-compressor", "limiter"]}}
+        {"name": "operation", "in": "path", "required": true, "schema": {"type": "string", "enum": ["peq", "gate", "input-compressor", "output-compressor", "limiter", "crossover", "fir-mode", "fir-generator"]}}
       ],
       "get": {
         "tags": ["channels"], "summary": "Read the selected USB processing records and link-aware edit permissions",
-        "responses": {"200": {"description": "One row per PEQ band, or one dynamics row", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/UsbProcessingRow"}}}}}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}, "409": {"description": "Operation unavailable"}}
+        "responses": {"200": {"description": "One row per PEQ band or crossover pass, or one dynamics, FIR/IIR mode or read-only generator row", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/UsbProcessingRow"}}}}}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}, "409": {"description": "Operation unavailable"}}
       },
       "post": {
         "tags": ["channels"], "summary": "Edit one reviewed USB processing row and verify fresh addressed blocks",

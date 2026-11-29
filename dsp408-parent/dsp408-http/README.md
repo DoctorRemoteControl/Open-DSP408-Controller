@@ -567,11 +567,16 @@ Read `GET /api/v1/dsps/{id}/usb-processing/{channel}/{operation}`. Use a lower-c
 channel ID such as `ina` or `out8` and one of the operations in the table.
 Each returned row contains its band number, an opaque revision, a `writable`
 flag and the stored values. PEQ uses bands 1–8 on inputs and 1–9 on outputs.
-Dynamics use band 0.
+Dynamics, output FIR/IIR mode and FIR generator readback use band 0.
+For an output crossover, band 1 selects the high-pass and band 2 the low-pass.
+Both passes share a revision and the edit preserves their stored Q selectors.
 
 | Operation | Complete values object for one row |
 | --- | --- |
 | `peq` | `frequencyHz`, `q`, `gainDb`, `type` (filter index 0–8), `bypass` (0 or 1) |
+| `crossover` | FIR408 output `frequencyHz`, `mode` (0 bypass, 1–20 firmware slope selector) |
+| `fir-mode` | FIR408 output `mode` (0 IIR, 1 FIR). Activating FIR checks the shared 4096-tap budget. |
+| `fir-generator` | Read-only FIR408 output generator type, window, cutoff frequencies and tap selector |
 | `gate` | `thresholdDb`, `attackMs`, `releaseMs`, `holdMs` |
 | `input-compressor` | `thresholdDb`, `ratio`, `attackMs`, `releaseMs`, `kneeDb`, `frequencyHz`, `type` (side-chain index 0–9) |
 | `output-compressor` | `thresholdDb`, `ratio`, `attackMs`, `releaseMs`, `kneeDb` |
