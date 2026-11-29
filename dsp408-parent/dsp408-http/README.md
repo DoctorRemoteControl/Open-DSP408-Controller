@@ -212,14 +212,15 @@ on these models.
 
 ## DSP408 channel links
 
-On DSP408 V0104 over LAN or USB HID, open **Channel links** to freshly
-read both link banks or press **Read link groups** to refresh.
+On DSP408 V0104 or FIR408 V0113P/V0115P over LAN or USB HID, open
+**Channel links** to read both banks or press **Read link groups** to refresh.
 `GET /api/v1/links` and `GET /api/v1/dsps/{dspId}/links` return
 `channels` in physical order. A single-member group is independent.
 A linked row gives its group owner and the complete member list even
 when its own `storedMask` is zero. A bank with invalid or contradictory
 masks returns `ownerId: null` and an empty `memberIds` for its rows.
-The read requires complete replies, including the 48-byte final block.
+The read requires complete replies for the addressed link-word blocks. Block
+`0x1C` is 48 bytes on DSP408 V0104 and 50 bytes on both FIR versions.
 
 ## DSP408 crossover readback
 

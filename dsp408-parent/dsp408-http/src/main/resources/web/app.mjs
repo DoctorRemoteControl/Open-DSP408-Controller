@@ -55,7 +55,9 @@ function installLinkGroups(panel) {
   panel.addEventListener('toggle',()=>{if(panel.open)void read();else reset();});
   button.addEventListener('click',read);
   return ()=>{
-    const available=session.connected&&session.snapshotHealthy&&session.capabilities?.deviceVersion==='DSP408 V0104';
+    const firmware=session.capabilities?.deviceVersion;
+    const available=session.connected&&session.snapshotHealthy
+      &&['DSP408 V0104','FIR408 V0113P','FIR408 V0115P'].includes(firmware);
     const current=available?`${session.generation}:${session.deviceId}:${session.instanceId}`:null;
     panel.hidden=!available;
     if(current!==connection){

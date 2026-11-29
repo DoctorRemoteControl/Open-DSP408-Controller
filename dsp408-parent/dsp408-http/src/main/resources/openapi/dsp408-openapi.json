@@ -322,7 +322,7 @@
     "/api/v1/links": {
       "get": {
         "tags": ["channels"],
-        "summary": "Read the DSP408 V0104 channel link banks",
+        "summary": "Read the DSP408 V0104 or FIR408 V0113P/V0115P channel link banks",
         "responses": {
           "200": {"$ref": "#/components/responses/ChannelLinksResponse"},
           "409": {"description": "The selected DSP is disconnected or its firmware is unsupported, or a target is required."},
@@ -333,7 +333,7 @@
     "/api/v1/dsps/{dspId}/links": {
       "get": {
         "tags": ["dsps", "channels"],
-        "summary": "Read the channel link banks of a specific DSP408 V0104",
+        "summary": "Read the channel link banks of a specific DSP408 V0104 or FIR408 V0113P/V0115P",
         "parameters": [{"$ref": "#/components/parameters/dspId"}],
         "responses": {
           "200": {"$ref": "#/components/responses/ChannelLinksResponse"},

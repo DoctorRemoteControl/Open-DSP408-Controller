@@ -381,8 +381,8 @@ public final class DspParameterSession {
     List<DspClient.StoredChannelLink> readDsp408ChannelLinks() throws IOException {
         synchronized (firWriteLock) {
             requireConnectedSession();
-            if (catalog.library().hasFirFeatures() || !"DSP408 V0104".equals(catalog.deviceVersion())) {
-                throw new UnsupportedDspOperationException("Channel link readback requires the DSP408 V0104 profile");
+            if (!DspClient.supportsChannelLinkReadback(catalog.deviceVersion(), catalog.library().hasFirFeatures())) {
+                throw new UnsupportedDspOperationException("Channel link readback requires a supported DSP408 or FIR408");
             }
             return client.readDsp408ChannelLinks(this::isCurrent);
         }

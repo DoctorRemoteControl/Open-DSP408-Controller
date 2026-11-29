@@ -680,27 +680,63 @@ public final class DspClient implements Closeable {
 
     public record StoredChannelLink(DspChannel channel, int storedMask, DspChannel owner, List<DspChannel> members) { }
 
+    public static boolean supportsChannelLinkReadback(String firmware, boolean fir) {
+        var layout = ChannelLinkLayout.forFirmware(firmware);
+        return layout != null && fir == (layout == ChannelLinkLayout.FIR);
+    }
+
     public List<StoredChannelLink> readDsp408ChannelLinks(BooleanSupplier sessionCurrent) throws IOException {
         synchronized (compactWriteLock) {
-            String firmware = "DSP408 V0104";
-            if (!firmware.equals(handshakeDeviceVersion)) {
-                throw new UnsupportedDspOperationException("Channel link readback requires DSP408 V0104");
+            String firmware = handshakeDeviceVersion;
+            var layout = ChannelLinkLayout.forFirmware(firmware);
+            if (layout == null) {
+                throw new UnsupportedDspOperationException("Channel link readback requires a supported DSP408 or FIR408");
             }
             var channels = List.of(DspChannel.values());
             var selectors = new TreeSet<Integer>();
-            addDsp408LinkSelectors(channels, selectors);
-            var blocks = readDsp408SettingsBlocks(selectors, settingsSession(firmware, connectionGeneration, sessionCurrent));
+            addDsp408LinkSelectors(channels, selectors, layout.address);
+            var blocks = readDsp408SettingsBlocks(selectors,
+                    settingsSession(firmware, connectionGeneration, sessionCurrent), layout);
             int firstOutput = DspChannel.OUT_1.index();
             var rows = new ArrayList<StoredChannelLink>(channels.size());
-            rows.addAll(describeDsp408LinkBank(channels.subList(0, firstOutput), blocks));
-            rows.addAll(describeDsp408LinkBank(channels.subList(firstOutput, channels.size()), blocks));
+            rows.addAll(describeDsp408LinkBank(channels.subList(0, firstOutput), blocks, layout.address));
+            rows.addAll(describeDsp408LinkBank(channels.subList(firstOutput, channels.size()), blocks, layout.address));
             return List.copyOf(rows);
         }
     }
 
+    private enum ChannelLinkLayout {
+        CLASSIC(Dsp408V0104pSettings::linkAddress, Dsp408V0104pSettings.FINAL_BLOCK,
+                Dsp408V0104pSettings.FINAL_BLOCK_SIZE),
+        FIR(channel -> {
+            int index = channel.index();
+            int firstOutput = DspChannel.OUT_1.index();
+            return index < firstOutput ? 152 + 138 * index : 674 + 108 * (index - firstOutput);
+        }, 0x1F, 6);
+
+        private final ToIntFunction<DspChannel> address;
+        private final int finalBlock;
+        private final int finalBlockSize;
+
+        ChannelLinkLayout(ToIntFunction<DspChannel> address, int finalBlock, int finalBlockSize) {
+            this.address = address;
+            this.finalBlock = finalBlock;
+            this.finalBlockSize = finalBlockSize;
+        }
+
+        static ChannelLinkLayout forFirmware(String firmware) {
+            return switch (firmware) {
+                case "DSP408 V0104" -> CLASSIC;
+                case "FIR408 V0113P", "FIR408 V0115P" -> FIR;
+                case null, default -> null;
+            };
+        }
+    }
+
     private static List<StoredChannelLink> describeDsp408LinkBank(List<DspChannel> channels,
-                                                                 Map<Integer, byte[]> blocks) {
-        var words = ChannelLinkBank.readWords(channels, Dsp408V0104pSettings::linkAddress, blocks);
+                                                                Map<Integer, byte[]> blocks,
+                                                                ToIntFunction<DspChannel> address) {
+        var words = ChannelLinkBank.readWords(channels, address, blocks);
         boolean valid = ChannelLinkBank.isValid(words);
         var rows = new ArrayList<StoredChannelLink>(channels.size());
         for (int index = 0; index < channels.size(); index++) {
@@ -720,18 +756,18 @@ public final class DspClient implements Closeable {
         return rows;
     }
 
-    private static void addDsp408LinkSelectors(List<DspChannel> channels, Set<Integer> selectors) {
+    private static void addDsp408LinkSelectors(List<DspChannel> channels, Set<Integer> selectors,
+                                              ToIntFunction<DspChannel> address) {
         for (var channel : channels) {
-            selectors.add(Dsp408V0104pSettings.linkAddress(channel) / ClassicMeterOnlyProfile.BLOCK_DATA_SIZE);
+            selectors.add(address.applyAsInt(channel) / ClassicMeterOnlyProfile.BLOCK_DATA_SIZE);
         }
     }
 
-    private Map<Integer, byte[]> readDsp408SettingsBlocks(Set<Integer> selectors, BooleanSupplier current)
-            throws IOException {
+    private Map<Integer, byte[]> readDsp408SettingsBlocks(Set<Integer> selectors, BooleanSupplier current,
+                                                        ChannelLinkLayout layout) throws IOException {
         Map<Integer, byte[]> blocks = new HashMap<>();
         for (int block : selectors) {
-            int size = block == Dsp408V0104pSettings.FINAL_BLOCK ? Dsp408V0104pSettings.FINAL_BLOCK_SIZE
-                    : ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+            int size = block == layout.finalBlock ? layout.finalBlockSize : ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
             blocks.put(block, readExactParameterBlockData(block, size, current));
         }
         if (!current.getAsBoolean()) throw new IOException("DSP connection changed during settings readback");
@@ -744,8 +780,8 @@ public final class DspClient implements Closeable {
                                                              BooleanSupplier current) throws IOException {
         var selectors = new TreeSet<Integer>();
         for (int block : Dsp408V0104pSettings.crossoverBlocks(channel)) selectors.add(block);
-        addDsp408LinkSelectors(bank, selectors);
-        var blocks = readDsp408SettingsBlocks(selectors, current);
+        addDsp408LinkSelectors(bank, selectors, ChannelLinkLayout.CLASSIC.address);
+        var blocks = readDsp408SettingsBlocks(selectors, current, ChannelLinkLayout.CLASSIC);
         return new Dsp408CrossoverContext(Dsp408V0104pSettings.crossover(blocks, channel),
                 ChannelLinkBank.read(bank, channel, Dsp408V0104pSettings::linkAddress, blocks));
     }

@@ -1299,19 +1299,22 @@ class DspParameterWritesTest {
         }
     }
 
-    @Test
-    void readsClassicLinkOwnersFromBothCompleteBanksAndInvalidatesOnlyTheBadBank() throws Exception {
-        int[] blocks = {3, 5, 8, 11, 13, 15, 17, 19, 21, 23, 26, 28};
-        int[] offsets = {4, 44, 34, 24, 28, 32, 36, 40, 44, 48, 2, 6};
+    @ParameterizedTest
+    @CsvSource({"DSP408 V0104, false", "FIR408 V0113P, true", "FIR408 V0115P, true"})
+    void readsLinkOwnersFromBothCompleteBanksAndInvalidatesOnlyTheBadBank(String firmware, boolean fir)
+            throws Exception {
+        int[] addresses = fir ? new int[]{152, 290, 428, 566, 674, 782, 890, 998, 1106, 1214, 1322, 1430}
+                : new int[]{154, 294, 434, 574, 678, 782, 886, 990, 1094, 1198, 1302, 1406};
         int[] masks = {9, 2, 4, 0, 1, 130, 4, 8, 16, 32, 64, 0};
-        try (Peer peer = new Peer("DSP408 V0104", "auto", (socket, input, output) -> {
+        try (Peer peer = new Peer(firmware, "auto", (socket, input, output) -> {
             for (int attempt = 0; attempt < 3; attempt++) {
-                for (int row = 0; row < blocks.length; row++) {
-                    int selector = blocks[row];
-                    int size = selector == 28 ? (attempt == 2 ? 47 : 48) : 50;
+                for (int row = 0; row < addresses.length; row++) {
+                    int selector = addresses[row] / 50;
+                    int size = !fir && selector == 28 ? 48 : 50;
+                    if (attempt == 2 && row == addresses.length - 1) size--;
                     byte[] data = java.util.Arrays.copyOf(new byte[]{1, 0, (byte) (size + 2), 0x24, (byte) selector},
                             size + 5);
-                    data[5 + offsets[row]] = (byte) (row == 1 && attempt == 1 ? 8 : masks[row]);
+                    data[5 + addresses[row] % 50] = (byte) (row == 1 && attempt == 1 ? 8 : masks[row]);
                     assertBlockRead(read(input), selector);
                     send(output, data);
                 }
@@ -1337,9 +1340,10 @@ class DspParameterWritesTest {
         }
     }
 
-    @Test
-    void classicLinkReadbackRejectsAnUnknownFirmwareWithoutSendingARead() throws Exception {
-        try (Peer peer = new Peer("DSP408 V0103", "auto", DspParameterWritesTest::assertNoRequest)) {
+    @ParameterizedTest
+    @CsvSource({"DSP408 V0103", "FIR408 V0114P"})
+    void linkReadbackRejectsAnUnknownFirmwareWithoutSendingARead(String firmware) throws Exception {
+        try (Peer peer = new Peer(firmware, "auto", DspParameterWritesTest::assertNoRequest)) {
             var queries = new DspStateQueries(peer.controller, new DspRuntimeDtoMapper(peer.controller));
             assertThrows(UnsupportedOperationException.class, queries::channelLinks);
             peer.awaitScript();
