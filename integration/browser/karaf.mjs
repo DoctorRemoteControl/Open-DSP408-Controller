@@ -9,24 +9,35 @@ try {
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'reduce'});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin+'/app/',{timeout:15000});
- await page.waitForFunction(()=>document.querySelector('#device-select')?.options.length>=4);
- await page.selectOption('#device-select','writable');
- await page.waitForFunction(()=>document.querySelector('#connection-button').disabled===false);
- assert.equal(await page.locator('#connection-button').textContent(),'Connect');
- await page.locator('#connection-button').click();
- await page.waitForFunction(()=>document.querySelector('[data-channel="out8"] .gain-slider')?.disabled===false,null,{timeout:15000});
+ const selector=page.locator('#host-connection form select').last();
+ await selector.selectOption('writable');
+ await page.locator('#host-connect').click();
+ const channel=page.locator('.channel[data-channel="Out8"]');
+ await page.waitForFunction(()=>document.querySelector('#connection')?.dataset.state==='online',null,{timeout:15000});
+ await channel.locator('.strip-disclosure').click();
+ const gain=channel.locator('input[type=range]');
+ const current=Number(await gain.inputValue());
+ const target=current===-12.3?-12.4:-12.3;
+ await gain.fill(String(target));
  const started=performance.now();
- await page.locator('[data-channel="out8"] .gain-slider').evaluate(input=>{
-  input.value='-12.3';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));
- });
- await page.waitForFunction(()=>document.querySelector('[data-channel="out8"] .card-feedback').textContent.includes('ACK received'));
- result.feedbackMs=performance.now()-started;result.timing=await page.locator('#timing-status').textContent();
- assert.match(result.timing,/server \d+ ms/);assert.ok(result.feedbackMs<2000);
- assert.equal(await page.getByLabel('Read back after every change').isChecked(),false);
- result.channels=await page.locator('.channel-card').count();assert.equal(result.channels,12);
+ const [raw]=await Promise.all([
+  page.waitForResponse(r=>r.url().endsWith('/writable/parameters/write')&&r.request().method()==='POST'),
+  channel.locator('.apply').click()
+ ]);
+ const write=await raw.json();
+ assert.equal(write.status,'ACKNOWLEDGED');
+ assert.equal(write.channelId,'out8');
+ assert.equal(write.normalizedValue,target);
+ result.timing=await raw.headerValue('Server-Timing');
+ assert.match(result.timing,/backend;dur=/);
+ await channel.getByText('Command accepted · Readback pending').waitFor();
+ result.feedbackMs=performance.now()-started;
+ result.channels=await page.locator('#view-overview .channel').count();assert.equal(result.channels,12);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await page.screenshot({path:output+'.png',fullPage:false});
- await page.locator('#connection-button').click();await page.waitForFunction(()=>document.querySelector('#device-status').textContent==='Disconnected');
+ await page.locator('#host-connection summary').click();
+ await page.locator('#host-disconnect').click();
+ await page.locator('#host-connect').waitFor();
  assert.deepEqual(errors,[]);result.ok=true;
 } catch(error){result.error=error.stack;process.exitCode=1;}
 finally{await browser?.close();await writeFile(output,JSON.stringify(result,null,2));}

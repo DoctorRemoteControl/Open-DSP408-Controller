@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DSP408 · Device management</title><link rel="stylesheet" href="./console/style.css">
+<script type="module" src="./registry.mjs"></script></head>
+<body><main class="shell">
+  <a href="./" data-de="Zur Gerätesteuerung">Back to console</a>
+  <h1 data-de="Geräteverwaltung">Device management</h1>
+  <label><input type="checkbox" id="verify"><span data-de="Jede Änderung zurücklesen">Require readback for every scalar change</span></label>
+  <section id="registry" hidden><h2 data-de="Gerät registrieren">Register a device</h2>
+    <form><fieldset class="settings-fields">
+      <label><span data-de="Gerätekennung">Device ID</span> <input name="id" maxlength="64" required></label>
+      <label><span data-de="Verbindung">Connection</span> <select name="transport"><option value="tcp">Ethernet</option><option value="usb">USB</option></select></label>
+      <label><span data-de="Adresse">Address</span> <input name="host" required></label>
+      <label>Port <input name="port" type="number" min="1" max="65535" value="9761" required></label>
+      <label hidden><span data-de="USB-Gerätepfad (optional)">USB selector (optional)</span> <input name="usbDevice" disabled></label>
+      <button type="submit" data-de="Registrieren">Register</button>
+    </fieldset></form>
+  </section>
+  <p role="status"></p>
+</main></body></html>

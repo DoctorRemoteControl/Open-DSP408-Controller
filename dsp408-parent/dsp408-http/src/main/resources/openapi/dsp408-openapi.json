@@ -1342,6 +1342,7 @@
           "settingsCache"
         ],
         "properties": {
+          "activePresetName": {"type":"string","nullable":true,"description":"Stored active preset name from the settings snapshot."},
           "dspId": {
             "type": "string"
           },
@@ -1394,6 +1395,7 @@
           "index": {
             "type": "integer"
           },
+          "storedName": {"type": "string", "nullable": true, "description": "Channel label decoded from received settings blocks."},
           "compactPeqAvailable": {
             "type": "boolean",
             "description": "The connected compact LAN profile supports an explicit PEQ read for this physical channel."

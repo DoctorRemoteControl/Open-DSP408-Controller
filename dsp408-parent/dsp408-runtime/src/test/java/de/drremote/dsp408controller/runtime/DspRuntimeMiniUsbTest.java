@@ -68,7 +68,10 @@ class DspRuntimeMiniUsbTest {
         try {
             runtime.withController(controller -> {
                 var state = controller.state();
-                state.storeBlock(0, new byte[50]);
+                byte[] snapshot = new byte[50];
+                System.arraycopy(" Front L".getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0,
+                        snapshot, 16, 8);
+                state.storeBlock(0, snapshot);
                 state.markGainFromDevice(DspChannel.IN_A, -60.0, "Mini USB settings");
                 state.markMutedFromDevice(DspChannel.IN_A, true, "Mini USB settings");
                 state.markPhaseFromDevice(DspChannel.OUT_2, true, "Mini USB settings");
@@ -78,6 +81,7 @@ class DspRuntimeMiniUsbTest {
                 return null;
             });
             var input = runtime.getChannel("ina");
+            assertEquals(" Front L", new ObjectMapper().valueToTree(input).path("storedName").asText());
             assertEquals(-60.0, input.gainDb());
             assertTrue(input.gainConfirmedFromDevice());
             assertTrue(input.muted());

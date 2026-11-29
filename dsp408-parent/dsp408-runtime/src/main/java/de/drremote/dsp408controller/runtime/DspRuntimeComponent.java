@@ -153,7 +153,8 @@ public final class DspRuntimeComponent implements DspService {
 
     private final DspControlState controlState = new DspControlState(
             this::dspId, this::isConnected, this::getChannels, this::getCapabilities,
-            this::getSettingsCacheStatus);
+            this::getSettingsCacheStatus, () -> controller.isClassicMeterOnly() ? null
+                    : DspPresetManager.decodeCurrentName(controller.state().getBlock(0)));
 
     private final DspDevicePool devicePool;
     private volatile DspManagedDeviceRegistry managedRegistry;

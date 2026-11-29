@@ -65,9 +65,12 @@ Use literal local IPv4/IPv6 bind addresses in `config/server.json`, for example:
   "listenAddresses": ["127.0.0.1", "192.168.0.101"],
   "httpPort": 8182,
   "meterPollIntervalMs": 200,
-  "webEnabled": false
+  "webEnabled": false,
+  "httpReadOnly": false
 }
 ```
+
+Set `httpReadOnly:true` for monitoring. The HTTP API then rejects POST and DELETE requests, including device registration and connection changes. Existing server-owned connections remain available for viewing.
 
 Set `webEnabled:true` to serve the mobile interface at `/app/`; omitted or false
 keeps the installed server API-only. SSE remains available independently of the

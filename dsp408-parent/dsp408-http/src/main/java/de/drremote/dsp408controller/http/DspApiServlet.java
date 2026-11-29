@@ -6,6 +6,7 @@ import java.util.concurrent.RejectedExecutionException;
 
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.http.HttpService;
@@ -25,7 +26,7 @@ import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
-@Component(immediate = true, service = {})
+@Component(immediate = true, service = {}, configurationPid = "de.drremote.dsp408.web")
 public final class DspApiServlet extends HttpServlet {
     static final String HTTP_ALIAS = "/api/v1";
 
@@ -77,8 +78,16 @@ public final class DspApiServlet extends HttpServlet {
         }
     }
 
+    private volatile boolean readOnly;
+
+    @Modified
+    void configure(Map<String,Object> config) {
+        readOnly = Boolean.parseBoolean(String.valueOf(config.getOrDefault("readOnly", false)));
+    }
+
     @Activate
-    void activate() throws ServletException, NamespaceException {
+    void activate(Map<String,Object> config) throws ServletException, NamespaceException {
+        configure(config);
         httpService.registerServlet(HTTP_ALIAS, this, null, null);
         httpRegistered = true;
         LOG.info("DSP408 HTTP API registered at {}", HTTP_ALIAS);
@@ -128,6 +137,10 @@ public final class DspApiServlet extends HttpServlet {
     protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {
         if (!DspBrowserOriginPolicy.allowed(req)) {
             sendError(resp, 403, "cross_origin_request", "Browser writes must come from the DSP server origin.");
+            return;
+        }
+        if (readOnly) {
+            sendError(resp, 403, "read_only", "The server is configured for monitoring.");
             return;
         }
         String selectedDspId = null;
@@ -200,6 +213,10 @@ public final class DspApiServlet extends HttpServlet {
     protected void doDelete(HttpServletRequest req, HttpServletResponse resp) throws IOException {
         if (!DspBrowserOriginPolicy.allowed(req)) {
             sendError(resp, 403, "cross_origin_request", "Browser writes must come from the DSP server origin.");
+            return;
+        }
+        if (readOnly) {
+            sendError(resp, 403, "read_only", "The server is configured for monitoring.");
             return;
         }
         try {

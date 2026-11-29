@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {fixture} from '../../../../../integration/browser/fixture.mjs';
+import {DspSession,HttpApi} from '../../main/resources/web/model.mjs';
+const adapter=new URL('../../main/resources/web/console/console-adapter.js',import.meta.url);
+const storage=()=>{const items=new Map();return {getItem:k=>items.get(k)??null,setItem:(k,v)=>items.set(k,v),removeItem:k=>items.delete(k)};};
+async function setup(t,options={}) {
+  const api=await fixture();t.after(()=>api.close());api.registryMode='managed';
+  const session=new DspSession(new HttpApi((path,config)=>fetch(api.url+path,config)));
+  const {createHost}=await import(adapter);
+  const host=createHost({session,storage:storage(),preferences:storage(),...options});
+  return {api,host};
+}
+test('registered device selection and fresh meter evidence stay scoped to physical channels',async t=>{
+  const {api,host}=await setup(t);
+  api.devices.second.firmware='DSP204 V0104';
+  api.devices.second.channels=api.devices.second.channels.filter(c=>['ina','inb','out1','out2','out3','out4'].includes(c.id));
+  assert.deepEqual((await host.describe()).outputs.at(-1),'Out8');
+  const current=await host.request('meters');
+  assert.equal(current.channels.at(-1).level_db,-13);
+  assert.equal(current.meter_fresh,true);
+  await host.connect({transport:'registered',id:'second'});
+  assert.deepEqual((await host.describe()).outputs,['Out1','Out2','Out3','Out4']);
+  assert.deepEqual(api.posts(),[]);
+  api.staleMeters=true;
+  const stale=await host.request('meters');
+  assert.equal(stale.channels[0].level_db,null);
+  assert.equal(stale.meter_fresh,false);
+  assert.ok(Date.now()-Date.parse(stale.recorded_at)>2500);
+});
+test('scalar changes keep verified vs ACK outcomes and reject stale draft revisions',async t=>{
+  const preferences=storage(); preferences.setItem('dsp408.verify','on');
+  const {api,host}=await setup(t,{preferences});
+  await host.describe();
+  const status=await host.request('status');
+  const result=await host.request('gain',{method:'POST',body:{channel:'Out8',value:'-8',settings_version:status.settings_version}});
+  assert.equal(result.outcome,'verified');
+  assert.equal(result.readback.gain_db,-8);
+  assert.equal(api.posts().at(-1).body.verify,true);
+  await new Promise(resolve=>setTimeout(resolve,170));
+  const next=await host.request('status');
+  api.devices.main.channels.at(-1).gainDb=-10;
+  await assert.rejects(host.request('gain',{method:'POST',body:{channel:'Out8',value:'-4',settings_version:next.settings_version}}));
+  assert.equal(api.posts().length,1);
+  preferences.setItem('dsp408.verify','off');
+  const latest=await host.request('status');
+  const ack=await host.request('mute',{method:'POST',body:{channel:'Out1',value:'on',settings_version:latest.settings_version}});
+  assert.equal(ack.outcome,'acknowledged');
+  assert.equal(ack.readback,undefined);
+});
+test('monitor can select connected devices and rejects mutations without sending POST',async t=>{
+  const {api,host}=await setup(t,{readOnly:true});
+  assert.equal((await host.describe()).readOnly,true);
+  assert.deepEqual((await host.request('capabilities')).write_channels['--set-gain'],[]);
+  await host.connect({transport:'registered',id:'second'});
+  await assert.rejects(host.request('gain',{method:'POST',body:{channel:'Out1',value:'-4'}}));
+  assert.deepEqual(api.posts(),[]);
+});
+test('checked link plan persists an interrupted prefix and requires explicit same-target resume',async t=>{
+  const {api,host}=await setup(t);
+  const main=api.devices.main;
+  main.firmware='FIR408 V0115P';main.cache='METER_ONLY';
+  main.links=main.channels.map(c=>({channelId:c.id,ownerId:c.id,memberIds:[c.id],storedMask:1}));
+  await host.describe();
+  const post=(op,body)=>host.request(op,{method:'POST',body});
+  const preview=await post('link-edit-preview',{channel:'Out2+Out8',value:'create'});
+  assert.deepEqual(preview.members,['Out2','Out8']);
+  assert.equal(preview.copies_fir,true);
+  main.loseLinkReply='before-headers';
+  await assert.rejects(post('link-edit-apply',{value:preview.plan}));
+  await host.connect({id:'second',transport:'registered'});
+  await assert.rejects(post('link-edit-apply',{value:preview.plan}));
+  await host.connect({id:'main',transport:'registered'});
+  assert.equal((await host.request('link-edit-capabilities')).saved_plan.plan,preview.plan);
+  assert.equal(api.linkAttempts.length,1);
+  await post('link-edit-apply',{value:preview.plan});
+  assert.equal(api.linkAttempts.length,2);
+  assert.notEqual(api.linkAttempts[0].key,api.linkAttempts[1].key);
+  assert.equal((await host.request('link-edit-capabilities')).saved_plan,undefined);
+});
+test('linked EQ, crossovers and matrix changes check the selected native row before writing',async t=>{
+  const {api,host}=await setup(t);const d=api.devices.main;
+  d.firmware='DSP206 V0104';d.cache='METER_ONLY';d.compactScalars=true;
+  d.channels=d.channels.filter(c=>c.id==='ina'||c.id==='inb'||c.id==='out6');
+  const out=d.channels.at(-1);Object.assign(out,{compactPeqAvailable:true,compactMatrixAvailable:true,compactDynamicsAvailable:true});
+  d.peq={out6:{id:'out6',input:false,compactBandWritable:false,globalBypass:true,
+    bands:[{bandIndex:1,frequencyHz:1000,filterType:'Peak',q:1.2,gainDb:-2,bypass:false}]}};
+  d.matrix={out6:{id:'out6',routeMask:1,compactWritable:true,routedInputIds:['ina'],
+    crosspoints:[{inputId:'ina',gainDb:-2},{inputId:'inb',gainDb:-6}]}};
+  d.links=d.channels.map(c=>({channelId:c.id,ownerId:c.id,memberIds:[c.id],storedMask:1}));
+  d.crossovers=Object.fromEntries(d.channels.map(c=>[c.id,{lanWriteSupported:true,
+    highPass:{frequencyHz:80,slope:'LR -24',bypass:false},lowPass:{frequencyHz:12000,slope:null,bypass:true}}]));
+  d.dynamics={out6:{compressor:{thresholdDb:-12,ratioLabel:'1:2.0',attackMs:2,releaseMs:25,kneeDb:1,compactWritable:true},
+    limiter:{thresholdDb:-2,attackMs:1,releaseMs:40,kneeDb:0,compactWritable:true}}};
+  await host.describe();const post=(op,b)=>host.request(op,{method:'POST',body:{channel:'Out6',...b}});
+  assert.equal((await host.request('peq-json',{query:{channel:'Out6'}})).bands[0].type,'peak');
+  assert.deepEqual((await host.request('capabilities')).write_channels['--set-peq'],[]);
+  await assert.rejects(post('peq',{value:'1',arg1:'1200',arg2:'1',arg3:'0',arg4:'peak',arg5:'off'}));
+  assert.equal((await host.request('matrix-json')).outputs[0].inputs[1].enabled,false);
+  d.matrix.out6.crosspoints[0].gainDb=-3;
+  await assert.rejects(post('route',{value:'InB'}),e=>e.httpStatus===409);
+  assert.deepEqual(api.posts(),[]);
+  await host.request('matrix-json');
+  await post('route',{value:'InB'});assert.deepEqual(d.matrix.out6.routedInputIds,['inb']);
+  await host.request('crossovers-json');await post('crossover',{value:'hp',arg1:'90',arg2:'bw12'});
+  assert.equal(d.crossovers.out6.highPass.slope,'BW -12');
+  assert.equal((await host.request('compressors-json')).outputs[0].ratio,5);
+  await post('compressor',{value:'-14',arg1:'6',arg2:'10',arg3:'100',arg4:'3'});
+  assert.equal(d.dynamics.out6.compressor.ratioLabel,'1:2.5');
+  await host.request('limiters-json');await post('limiter',{value:'-3',arg1:'2',arg2:'120',arg3:'4'});
+  assert.equal(d.dynamics.out6.limiter.kneeDb,4);
+});
+test('rename and preset use conditional requests and reject wrong or stale slot intent',async t=>{
+  const {api,host}=await setup(t);await host.describe();await host.request('status');
+  const post=(op,body)=>host.request(op,{method:'POST',body});
+  const rename=await post('name',{channel:'Out8',value:'Delay R'});
+  assert.equal(rename.readback.name,'Delay R');assert.match(api.posts()[0].ifMatch,/fixture-main-1/);
+  await host.request('status');
+  await assert.rejects(post('preset-store',{value:'F00',arg1:'wrong'}));
+  assert.equal((await post('preset-store',{value:'U09',arg1:'Hall'})).outcome,'verified');
+  assert.equal((await host.request('dump')).dspId,'main');
+});
+test('tone source uses fresh readback and respects transport-specific editing limits',async t=>{
+  const {api,host}=await setup(t);const d=api.devices.main;
+  d.firmware='DSP408 V0104';d.testTone={sourceRaw:0,sineSelectorRaw:1,sineFrequenciesHz:[20,25,31.5],writable:true};
+  await host.describe();
+  const change=body=>host.request('test-tone-sine',{method:'POST',body});
+  assert.equal((await change({value:'2'})).readback.sine_frequency_hz,31.5);
+  d.testTone.writable=false;await assert.rejects(change({value:'1'}));
+  assert.equal(api.posts().length,1);
+});

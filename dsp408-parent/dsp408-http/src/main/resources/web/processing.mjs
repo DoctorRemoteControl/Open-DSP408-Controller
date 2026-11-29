@@ -1,0 +1,127 @@
+// Translate the Java channel DTOs and their acknowledgement/readback rules into console operations.
+export function physical(id) {
+  if(/^in[a-d]$/i.test(id))return 'In'+id[2].toUpperCase();
+  if(/^out[1-8]$/i.test(id))return 'Out'+id.slice(3);
+  throw new Error('Invalid physical channel.');
+}
+const types={'Peak':'peak','Low Shelf':'low-shelf','High Shelf':'high-shelf','LP -6dB':'lp6',
+  'LP -12dB':'lp12','HP -6dB':'hp6','HP -12dB':'hp12','All Pass 1':'allpass1','All Pass 2':'allpass2'};
+const ratios=['1:1.0','1:1.1','1:1.3','1:1.5','1:1.7','1:2.0','1:2.5','1:3.0',
+  '1:3.5','1:4.0','1:5.0','1:6.0','1:8.0','1:10','1:20','LIMIT'];
+const dynamics={'gates-json':'gate','compressors-json':'compressor','input-compressors-json':'input-compressor','limiters-json':'limiter'};
+const mode=filter=>filter?.bypass?'bypass':filter?.slope?.toLowerCase().replace(' -','')??null;
+const filter=f=>({frequency_hz:f?.frequencyHz??null,mode:mode(f)});
+const differed=()=>Object.assign(new Error('Settings changed. Read the current values before applying the edit.'),{httpStatus:409});
+export function createProcessing(s,current){
+  const previous=new Map();
+  const ids=rows=>rows.map(c=>physical(c.id));
+  function readChannels(){
+    const ch=s.channels,full=s.capabilities?.firmwareRecognized&&!s.readOnlySettings;
+    const dyn=ch.filter(c=>c.compactDynamicsAvailable||full);
+    return {'peq-json':ids(ch.filter(c=>c.compactPeqAvailable||full)),'matrix-json':ids(ch.filter(c=>c.id.startsWith('out')&&(c.compactMatrixAvailable||full))),
+      'crossovers-json':ids(ch.filter(c=>s.canReadCrossover(c.id))),
+      'gates-json':ids(dyn.filter(c=>c.id.startsWith('in'))),
+      'input-compressors-json':full?ids(ch.filter(c=>c.id.startsWith('in'))):[],
+      'compressors-json':ids(dyn.filter(c=>c.id.startsWith('out')&&(c.compactDynamicsAvailable||s.capabilities?.deviceVersion==='DSP408 V0104'))),'limiters-json':ids(dyn.filter(c=>c.id.startsWith('out')))};
+  }
+  function writable(kind,c) {
+    const record=previous.get(kind+':'+c.id);
+    switch(kind){
+      case 'peq':return c.compactPeqAvailable&&record?.compactBandWritable!==false;
+      case 'matrix':return c.compactMatrixAvailable&&record?.compactWritable!==false;
+      case 'crossover':return s.classicCrossoverEditsSupported&&record?.lanWriteSupported!==false
+        &&s.canReadCrossover(c.id)&&(!s.linkGroups||s.independent(c.id));
+      default:return c.compactDynamicsAvailable&&((kind==='gate')===c.id.startsWith('in'))
+        &&s.capabilities?.deviceVersion!=='DSP408 V0104P'&&record?.compactWritable!==false;
+    }
+  }
+  function writeChannels(){
+    const channels={};
+    for(const op of ['peq','gate','compressor','limiter','crossover','route','matrix-gain']){
+      const kind=['route','matrix-gain'].includes(op)?'matrix':op;
+      channels[op]=ids(s.channels.filter(c=>writable(kind,c)));
+    }
+    return channels;
+  }
+  async function fetchRow(kind,id){
+    let raw;
+    if(kind==='input-compressor')raw=(await s.readDynamics(id,'compressor')).compressor;
+    else if(kind==='peq')raw=(await s.readPeq(id)).channel;
+    else if(kind==='matrix')raw=(await s.readMatrixOutput(id)).output;
+    else if(kind==='crossover')raw=await s.readCrossover(id);
+    else raw=(await s.readDynamics(id,kind))[kind];
+    current();
+    if(!raw||raw.id&&raw.id!==id)throw new Error('Channel readback unavailable.');
+    return raw;
+  }
+  function project(kind,id,row){
+    const channel=physical(id);
+    if(kind==='crossover')return {channel,hp:filter(row.highPass),lp:filter(row.lowPass)};
+    if(kind==='matrix')return {channel,inputs:row.crosspoints.map(p=>({channel:physical(p.inputId),
+      gain_db:p.gainDb,enabled:row.routeMask==null&&!p.gainConfirmedFromDevice?null:row.routedInputIds.includes(p.inputId)}))};
+    if(kind==='peq')return {channel,global_bypass:row.globalBypass,bands:row.bands.map(b=>({
+      band:b.bandIndex,type:types[b.filterType],q:b.q,frequency_hz:b.frequencyHz,gain_db:b.gainDb,bypass:b.bypass}))};
+    return {channel,frequency_hz:row.frequencyHz,type:row.typeRaw,threshold_db:row.thresholdDb,attack_ms:row.attackMs,release_ms:row.releaseMs,
+      hold_ms:row.holdMs,knee_db:row.kneeDb,ratio:row.ratioIndex??(row.ratioLabel?ratios.indexOf(row.ratioLabel.toUpperCase()):undefined)};
+  }
+  async function read(op,query={}){
+    const supported=readChannels()[op]??[];
+    const kind=({'peq-json':'peq','matrix-json':'matrix','crossovers-json':'crossover'})[op]??dynamics[op];
+    if(!kind||!supported.length)throw new Error('Unsupported processing operation.');
+    const channels=op==='peq-json'||query.channel?[query.channel]:supported;
+    const rows=[];
+    for(const channel of channels){
+      if(!supported.includes(channel))throw new Error('Unsupported channel.');
+      const id=channel.toLowerCase(),row=await fetchRow(kind,id);
+      previous.set(kind+':'+id,row);rows.push(project(kind,id,row));
+    }
+    const firmware=s.capabilities.deviceVersion;
+    if(kind==='peq')return {firmware,...rows[0]};
+    const data={firmware,inputs:rows.filter(r=>r.channel.startsWith('In')),outputs:rows.filter(r=>r.channel.startsWith('Out'))};
+    if(kind==='crossover'&&s.linkReadSupported){
+      try{
+        const {channels:links}=await s.readChannelLinks();current();
+        const row=c=>({channel:physical(c.channelId),state:s.independent(c.channelId)?'independent':c.ownerId?'linked':'unknown',
+          owner:s.independent(c.channelId)||!c.ownerId?null:physical(c.ownerId),
+          members:s.independent(c.channelId)?[]:c.memberIds.map(physical)});
+        data.input_links=links.filter(c=>c.channelId.startsWith('in')).map(row);
+        data.output_links=links.filter(c=>c.channelId.startsWith('out')).map(row);
+      }catch{current();}
+    }
+    return data;
+  }
+  async function write(op,id,b) {
+    const kind=['route','matrix-gain'].includes(op)?'matrix':op, selected=previous.get(kind+':'+id);
+    if(!selected)throw differed();
+    const before=await fetchRow(kind,id);
+    if(JSON.stringify(project(kind,id,selected))!==JSON.stringify(project(kind,id,before)))throw differed();
+    const value=b.value,num=key=>Number(b[key]);
+    if(kind==='crossover'){
+      if(!['hp','lp'].includes(value)||!before.lanWriteSupported)throw differed();
+      await s.readChannelLinks();current();if(!s.independent(id))throw differed();
+      const match=/^(bw|lr|bs)(6|12|18|24|30|36|42|48)$/.exec(b.arg2);
+      if(!match&&b.arg2!=='bypass')throw new Error('Invalid crossover mode.');
+      await s.writeCrossover(id,value,{hz:num('arg1'),bypass:!match,slope:match?match[1].toUpperCase()+' -'+match[2]:null});
+    }else if(kind==='peq'){
+      if(!before.compactBandWritable)throw differed();
+      const type=Object.keys(types).find(k=>types[k]===b.arg4);
+      if(!type||!before.bands.some(band=>band.bandIndex===Number(value)))throw new Error('Invalid EQ band.');
+      await s.writePeq(id,before.input,Number(value),{hz:num('arg1'),q:num('arg2'),gainDb:num('arg3'),type,bypass:b.arg5==='on'});
+    }else if(kind==='matrix'){
+      if(!before.compactWritable)throw differed();
+      if(op==='route')await s.writeMatrixRoutes(id,value==='off'?[]:value.toLowerCase().split('+'));
+      else await s.writeMatrixGain(id,value.toLowerCase(),num('arg1'));
+    }else{
+      if(!before.compactWritable)throw differed();
+      const body={thresholdDb:Number(value)};
+      if(kind==='gate')Object.assign(body,{attackMs:num('arg1'),releaseMs:num('arg2'),holdMs:num('arg3')});
+      else if(kind==='compressor')Object.assign(body,{ratio:ratios[num('arg1')],attackMs:num('arg2'),releaseMs:num('arg3'),kneeDb:num('arg4')});
+      else Object.assign(body,{attackMs:num('arg1'),releaseMs:num('arg2'),kneeDb:num('arg3')});
+      await s.writeDynamics(id,kind,body);
+    }
+    current();
+    const after=await fetchRow(kind,id);previous.set(kind+':'+id,after);
+    return {ok:true,outcome:'verified',readback:project(kind,id,after)};
+  }
+  return {readChannels,writeChannels,read,write,clear:()=>previous.clear()};
+}

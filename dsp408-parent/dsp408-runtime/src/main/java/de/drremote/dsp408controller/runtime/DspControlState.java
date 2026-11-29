@@ -17,17 +17,19 @@ final class DspControlState {
     private final Supplier<List<ChannelDto>> channels;
     private final Supplier<CapabilitiesDto> capabilities;
     private final Supplier<SettingsCacheDto> settingsCache;
+    private final Supplier<String> activePresetName;
     private ControlStateDto previous;
     private long revision;
 
     DspControlState(Supplier<String> dspId, BooleanSupplier connected,
             Supplier<List<ChannelDto>> channels, Supplier<CapabilitiesDto> capabilities,
-            Supplier<SettingsCacheDto> settingsCache) {
+            Supplier<SettingsCacheDto> settingsCache, Supplier<String> activePresetName) {
         this.dspId = dspId;
         this.connected = connected;
         this.channels = channels;
         this.capabilities = capabilities;
         this.settingsCache = settingsCache;
+        this.activePresetName = activePresetName;
     }
 
     /** Every possibly transmitted write consumes its condition, including equal values. */
@@ -37,12 +39,13 @@ final class DspControlState {
     }
 
     synchronized ControlStateDto snapshot() {
+        CapabilitiesDto profile = capabilities.get();
         var current = new ControlStateDto(dspId.get(), instanceId, revision, connected.getAsBoolean(),
-                channels.get(), capabilities.get(), settingsCache.get());
+                channels.get(), profile, settingsCache.get(), profile.presetExportSupported() ? activePresetName.get() : null);
         if (previous != null && !previous.equals(current)) {
             revision++;
             current = new ControlStateDto(current.dspId(), instanceId, revision, current.connected(),
-                    current.channels(), current.capabilities(), current.settingsCache());
+                    current.channels(), current.capabilities(), current.settingsCache(), current.activePresetName());
         }
         previous = current;
         return current;

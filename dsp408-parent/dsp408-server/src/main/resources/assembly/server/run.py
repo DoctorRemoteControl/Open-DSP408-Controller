@@ -100,7 +100,8 @@ def prepare_runtime(release, state, meta, settings):
     properties(etc / 'org.ops4j.pax.web.cfg', {
         'org.osgi.service.http.port': settings['httpPort'],
         'org.ops4j.pax.web.listening.addresses': ','.join(settings['listenAddresses'])})
-    properties(etc / 'de.drremote.dsp408.web.cfg', {'enabled': str(settings.get('webEnabled', False)).lower()})
+    properties(etc / 'de.drremote.dsp408.web.cfg', {'enabled': str(settings.get('webEnabled', False)).lower(),
+                                                    'readOnly': str(settings.get('httpReadOnly', False)).lower()})
     properties(etc / 'org.ops4j.pax.url.mvn.cfg', {
         'org.ops4j.pax.url.mvn.offline': 'true',
         'org.ops4j.pax.url.mvn.localRepository': ensure_directory(runtime / 'maven-cache'),

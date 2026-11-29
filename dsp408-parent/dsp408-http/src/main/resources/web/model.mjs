@@ -45,7 +45,7 @@ export function fieldView(channel, parameter) {
   return {value:known?raw:null,confirmed:known&&channel?.[CONFIRMED[parameter]]===true,dirty:channel?.[DIRTY[parameter]]===true};
 }
 
-function freshMeterSample(envelope, now) {
+export function freshMeterSample(envelope, now) {
   const meters=envelope?.meters;
   const age=numeric(meters?.observedAtEpochMs)?now-meters.observedAtEpochMs:Infinity;
   return envelope?.connected===true&&meters?.rawPayloadConfirmedFromDevice===true&&age>=-1000&&age<=2500;
@@ -112,7 +112,7 @@ export class DspSession {
   }
   _reset() {
     this.crossoverRecords=new Map();this._crossoverReads=new Map();this._crossoverRevision=0;this.linkGroups=null;this._linkAttempt=0;
-    this.instanceId=null;this.revision=null;this._ackFloor=null;this.controlStateSupported=null;this.conflict=null;this.capabilities=null;this.channels=[];this.cache={phase:'EMPTY',ready:false};this.meters=null;
+    this.instanceId=null;this.revision=null;this._ackFloor=null;this.controlStateSupported=null;this.conflict=null;this.capabilities=null;this.activePresetName=null;this.channels=[];this.cache={phase:'EMPTY',ready:false};this.meters=null;
     this.connected=false;this.serverReachable=false;this.snapshotHealthy=false;
     this.lastInteractionTiming=null;this._verifyChanges=false;this.uncertain=this._uncertainDevices.has(this.deviceId);this.lastResult=null;this.notice=null;this.error=null;
   }
@@ -377,7 +377,7 @@ export class DspSession {
     }
     if(this.instanceId===data.instanceId&&(data.revision<this.revision||(this._ackFloor!==null&&data.revision<=this._ackFloor)))return false;
     this.instanceId=data.instanceId;this.revision=data.revision;this.controlStateSupported=true;this._ackFloor=null;
-    this.capabilities=data.capabilities;this.channels=data.channels;this.cache=data.settingsCache;
+    this.capabilities=data.capabilities;this.activePresetName=data.activePresetName??null;this.channels=data.channels;this.cache=data.settingsCache;
     this.connected=data.connected===true&&data.capabilities.connected===true;
     if(!this.connected)this.linkGroups=null;
     this.serverReachable=true;this.snapshotHealthy=true;this.error=null;this._emit();return true;
@@ -478,7 +478,7 @@ export class DspSession {
     } catch(error) {if(this._current(generation))this.error=error.message;throw error;}
     finally {this.actionBusy=false;this._emit();}
   }
-  async write(id, parameter, value, expected=fieldView(this.channel(id),parameter).value) {
+  async write(id, parameter, value, expected=fieldView(this.channel(id),parameter).value, reviewedRevision) {
     if(this.pending||this.actionBusy||this.rateLimited)throw new Error('Another operation is busy. Please wait briefly.');
     if(!this.canControl(id,parameter))throw new Error('This control is unavailable. Check connection, capabilities and recovery status.');
     const cap=this.capability(id,parameter);
@@ -497,6 +497,8 @@ export class DspSession {
           this.receiveState(current);
           if(!this._current(generation)||this.instanceId!==instance)return null;
           if(current.revision<this.revision)throw new Error('Newer state arrived while checking this edit. Review the current value.');
+          if(reviewedRevision!==undefined&&current.revision!==reviewedRevision)
+            throw Object.assign(new Error('Settings changed. Review the current values.'),{httpStatus:409});
           writeRevision=current.revision;expectedEtag=`"${current.instanceId}.${current.revision}"`;
         } else current=snapshot.channels;
       } else current=await this.api.request(this._path('/channels',device),{timeout:1500});

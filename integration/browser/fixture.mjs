@@ -52,7 +52,7 @@ export async function fixture() {
     levelConfirmedFromDevice:true,channelMappingConfirmed:true,levelCalibrationConfirmed:true,
     ...d.meterIndicators?.[c.id]}))}};
  };
- const frame=(stream,name,data)=>{if(!stream.res.destroyed)stream.res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);};
+ const frame=(stream,name,data)=>{if(name==='meters'){const {deviceVersion,...eventMeters}=data;data=eventMeters;}if(!stream.res.destroyed)stream.res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);};
  state.push=(name,data)=>{for(const stream of state.streams)if(!data?.dspId||data.dspId===stream.id)frame(stream,name,data);};
  state.dropStreams=()=>{for(const stream of state.streams)stream.res.destroy();};
  const sampler=setInterval(()=>{
@@ -247,11 +247,16 @@ export async function fixture() {
     return send({message:'Unknown route'},404);
    }
    if(path==='/app'){res.writeHead(302,{Location:'/app/'});res.end();return;}
-   const asset=path==='/app/'?'index.html':path.startsWith('/app/')?path.slice(5):'';
-   if(!['index.html','styles.css','app.mjs','model.mjs','test-tone.mjs','settings.mjs','i18n.mjs','channel-links.mjs','icon.svg'].includes(asset)){res.writeHead(404);res.end();return;}
-   const bytes=await readFile(new URL(asset,root));
-   res.writeHead(200,{'Content-Type':mime[asset.slice(asset.lastIndexOf('.'))]+'; charset=utf-8','Cache-Control':'no-store',
-    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"});res.end(bytes);
+   if(!path.startsWith('/app/')){res.writeHead(404);res.end();return;}
+   const entry=path==='/app/'||path==='/app/index.html';
+   const asset=entry?'console/index.html':path.slice(5);
+   if(!/^(?:console\/)?[a-z0-9-]+\.(?:m?js|css|json|html)$/.test(asset)){res.writeHead(404);res.end();return;}
+   let bytes=await readFile(new URL(asset,root));
+   if(entry)bytes=bytes.toString().replace('<head>','<head><base href="./console/">')
+       .replace('<body>', '<body data-console-host="true" data-read-only="'+(state.readOnly===true)+'">');
+   const ext=asset.slice(asset.lastIndexOf('.'));
+   res.writeHead(200,{'Content-Type':(ext==='.js'?'text/javascript':ext==='.json'?'application/json':mime[ext])+'; charset=utf-8','Cache-Control':'no-store',
+    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"});res.end(bytes);
   }catch(error){if(!res.headersSent)res.writeHead(500);res.end(error.message);}
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

@@ -3,6 +3,7 @@ package de.drremote.dsp408controller.http;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Map;
+import java.nio.charset.StandardCharsets;
 import javax.servlet.ServletException;
 import javax.servlet.http.*;
 import org.osgi.service.component.annotations.*;
@@ -12,11 +13,10 @@ import org.osgi.service.http.*;
 @Component(immediate = true, service = {}, configurationPid = "de.drremote.dsp408.web")
 public final class DspWebAppServlet extends HttpServlet {
     static final String HTTP_ALIAS="/app";
-    private static final Map<String,String> ASSETS=Map.of(
-            "/","text/html","/index.html","text/html","/styles.css","text/css",
-            "/app.mjs","text/javascript","/model.mjs","text/javascript","/test-tone.mjs","text/javascript",
-            "/icon.svg","image/svg+xml","/settings.mjs","text/javascript","/i18n.mjs","text/javascript",
-            "/channel-links.mjs","text/javascript");
+    private static final Map<String,String> HOST_ASSETS=Map.of(
+            "/model.mjs","text/javascript","/links.mjs","text/javascript","/processing.mjs","text/javascript","/registry.html","text/html","/registry.mjs","text/javascript");
+    private volatile boolean readOnly;
+
     private HttpService httpService;
     private boolean registered;
 
@@ -26,6 +26,7 @@ public final class DspWebAppServlet extends HttpServlet {
         modified(configuration);
     }
     @Modified synchronized void modified(Map<String,Object> configuration) throws ServletException,NamespaceException {
+        readOnly=Boolean.parseBoolean(String.valueOf(configuration.getOrDefault("readOnly",false)));
         boolean enabled=Boolean.parseBoolean(String.valueOf(configuration.getOrDefault("enabled",false)).trim());
         if(enabled&&!registered){httpService.registerServlet(HTTP_ALIAS,this,null,null);registered=true;}
         else if(!enabled)deactivate();
@@ -39,15 +40,31 @@ public final class DspWebAppServlet extends HttpServlet {
         response.setHeader("Cache-Control","no-store");
         response.setHeader("X-Content-Type-Options","nosniff");
         response.setHeader("Referrer-Policy","no-referrer");
-        response.setHeader("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+        response.setHeader("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
         String path=request.getPathInfo();
         if(path==null||path.isEmpty()){response.sendRedirect(request.getContextPath()+HTTP_ALIAS+"/");return;}
-        String type=ASSETS.get(path);
+        boolean entry=path.equals("/")||path.equals("/index.html")||path.equals("/console/index.html");
+        String type=entry?"text/html":HOST_ASSETS.get(path);
+        if(type==null && path.matches("/console/[a-z][a-z0-9-]*\\.(?:js|css|json|svg)")) {
+            type=switch(path.substring(path.lastIndexOf('.')+1)) {
+                case "js" -> "text/javascript";
+                case "css" -> "text/css";
+                case "svg" -> "image/svg+xml";
+                default -> "application/json";
+            };
+        }
         if(type==null){response.sendError(404);return;}
-        String resource="/web"+(path.equals("/")?"/index.html":path);
+        String resource=entry?"/web/console/index.html":"/web"+path;
         try(InputStream stream=getClass().getResourceAsStream(resource)) {
             if(stream==null){response.sendError(404);return;}
-            byte[] bytes=stream.readAllBytes();response.setStatus(200);response.setContentType(type);
+            byte[] bytes=stream.readAllBytes();
+            if(entry) {
+                String html=new String(bytes,StandardCharsets.UTF_8);
+                if(!path.startsWith("/console/"))html=html.replace("<head>","<head><base href=\"./console/\">");
+                html=html.replace("<body>","<body data-console-host=\"true\" data-read-only=\""+readOnly+"\">");
+                bytes=html.getBytes(StandardCharsets.UTF_8);
+            }
+            response.setStatus(200);response.setContentType(type);
             response.setCharacterEncoding("UTF-8");response.setContentLength(bytes.length);response.getOutputStream().write(bytes);
         }
     }
