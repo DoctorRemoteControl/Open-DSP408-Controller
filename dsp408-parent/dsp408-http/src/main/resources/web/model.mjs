@@ -3,6 +3,7 @@ const CONFIRMED = {gain:'gainConfirmedFromDevice',mute:'muteConfirmedFromDevice'
 const DIRTY = {gain:'gainDirty',mute:'muteDirty',phase:'phaseDirty',delay:'delayDirty'};
 const STATUSES = new Set(['VERIFIED','ACKNOWLEDGED','REJECTED','UNCERTAIN']);
 const numeric = value => typeof value === 'number' && Number.isFinite(value);
+const newRequestKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
 
 export class ApiError extends Error {
   constructor(message, status=0, body=null) { super(message);this.name='ApiError';this.status=status;this.body=body; }
@@ -97,7 +98,7 @@ export class DspSession {
     this._reset();
   }
   _reset() {
-    this.crossoverRecords=new Map();this._crossoverReads=new Map();this.linkGroups=null;this._linkAttempt=0;
+    this.crossoverRecords=new Map();this._crossoverReads=new Map();this._crossoverRevision=0;this.linkGroups=null;this._linkAttempt=0;
     this.instanceId=null;this.revision=null;this._ackFloor=null;this.controlStateSupported=null;this.conflict=null;this.capabilities=null;this.channels=[];this.cache={phase:'EMPTY',ready:false};this.meters=null;
     this.connected=false;this.serverReachable=false;this.snapshotHealthy=false;
     this.lastInteractionTiming=null;this._verifyChanges=false;this.uncertain=this._uncertainDevices.has(this.deviceId);this.lastResult=null;this.notice=null;this.error=null;
@@ -132,6 +133,36 @@ export class DspSession {
   get linkReadSupported() {
     return this.classicCrossovers || /^FIR408 V011[35]P$/.test(this.capabilities?.deviceVersion??'');
   }
+  get linkPlanStorageKey() {
+    const device=this.selectedDevice,firmware=this.capabilities?.deviceVersion;
+    if(!['DSP408 V0104','FIR408 V0115P'].includes(firmware)||!this.capabilities?.firmwareRecognized
+      ||(device?.transport??'tcp')!=='tcp'||!device?.ip||!(device.port>0))return null;
+    return 'dsp408.link-plan.1:'+JSON.stringify([device.id,device.ip,device.port,firmware]);
+  }
+  get canEditChannelLinks() {
+    return !!(this.linkPlanStorageKey&&this.settingsContext&&!this.pending&&!this.actionBusy&&!this.uncertain);
+  }
+  async applyChannelLinkPlan(plan) {
+    if(!this.canEditChannelLinks)throw new Error('Processor is unavailable for editing');
+    const key=this.linkPlanStorageKey,requestKey=newRequestKey();
+    this.actionBusy=true;
+    this.crossoverRecords.clear();
+    this._crossoverReads.clear();
+    this._crossoverRevision++;
+    this.linkGroups=null;
+    this._linkAttempt++;
+    this._emit();
+    try {
+      const result=await this.settingsRequest('/links/apply',{method:'POST',body:plan,timeout:120000,requestKey});
+      if(key!==this.linkPlanStorageKey)throw new Error('Processor changed during the request');
+      if(!Array.isArray(result?.channels))throw new Error('Link groups unavailable');
+      this._linkAttempt++;
+      this.linkGroups=result.channels;
+    } finally {
+      this.actionBusy=false;
+      this._emit();
+    }
+  }
   get classicCrossoverEditsSupported() {
     return this.classicCrossovers && this.capabilities.deviceVersion!=='DSP408 V0104P'
       && this.selectedDevice?.transport!=='usb';
@@ -139,6 +170,9 @@ export class DspSession {
   get settingsContext() {
     return this.connected && this.serverReachable && this.snapshotHealthy
       ? JSON.stringify([this.generation,this.deviceId,this.instanceId,this.capabilities?.deviceVersion,this.selectedDevice?.transport]) : null;
+  }
+  get crossoverContext() {
+    return this.settingsContext===null?null:JSON.stringify([this.settingsContext,this._crossoverRevision]);
   }
   async readChannelLinks(device=this.deviceId) {
     const context=this.settingsContext,attempt=++this._linkAttempt;
@@ -188,13 +222,13 @@ export class DspSession {
   }
 
   async readCrossover(channel,device=this.deviceId) {
-    const context=this.settingsContext,request=Symbol();
+    const context=this.crossoverContext,request=Symbol();
     this._crossoverReads.set(channel,request);
     this.crossoverRecords.delete(channel);
     this._emit();
     try {
       const data=await this.api.request(this._path(`/channels/${encodeURIComponent(channel)}/crossover`,device),{timeout:15000});
-      if(context!==this.settingsContext||device!==this.deviceId)throw new Error('Processor changed during crossover read');
+      if(context!==this.crossoverContext||device!==this.deviceId)throw new Error('Crossover read superseded');
       if(this._crossoverReads.get(channel)!==request)throw new Error('Crossover read superseded');
       this.crossoverRecords.set(channel,data);return data;
     } finally {
@@ -451,7 +485,7 @@ export class DspSession {
       const freshCapability=this.capability(id,parameter);
       if(!['idle','live','fallback'].includes(this.streamStatus)||!this.recognizedControl(parameter)||!freshCapability?.writable||(!freshCapability.readbackSupported&&this.verifyChanges))throw new Error('This control is unavailable with the current live connection or firmware capabilities.');
       const request={channelId:id,parameter,value,verify:this.verifyChanges};
-      requestKey=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
+      requestKey=newRequestKey();
       transmitted=true;this._nextWriteAt=performance.now()+150;setTimeout(()=>this._emit(),160);
       let response;
       try {response=await this.api.request(this._path('/parameters/write',device),{method:'POST',body:request,timeout:2000,requestKey,preferImmediate:true,expectedEtag});}

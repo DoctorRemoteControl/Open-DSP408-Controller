@@ -1,6 +1,7 @@
 import { DspSession, LiveUpdates, fieldView, meterReading, gainValueAt, nextGainValue } from './model.mjs';
 import { installCrossover, installOutputComparison, installPresets, installChannelName, describeLink } from './settings.mjs';
 import { installTestTonePanel } from './test-tone.mjs';
+import { installLinkGroups } from './channel-links.mjs';
 
 import { installLanguage, registerMarkup, text, attr, msg, word, option, diagnostic } from './i18n.mjs';
 
@@ -11,76 +12,13 @@ const cards=new Map(), drafts=new Map(), baselines=new Map();
 let structure='',filter='all',restoreFocus=null;
 const updates=new LiveUpdates(session);
 const renderTestTone=installTestTonePanel($('test-tone'),session);
-const renderLinkGroups=installLinkGroups($('channel-links'));
+const renderLinkGroups=installLinkGroups($('channel-links'),session);
 const renderComparison=installOutputComparison($('output-comparison'),session);
 const renderPresets=installPresets($('presets'),session);
 const names={gain:'Gain',mute:'Mute',phase:'Phase',delay:'Delay'};
 const together=parts=>parts.reduce((left,right)=>msg`${left} · ${right}`);
 const format=(value,digits=1)=>typeof value==='number'&&Number.isFinite(value)?value.toFixed(digits).replace('-','−'):'—';
 const failure=error=>{if(!session.notice)session.notice={tone:'error',message:error.message};render();};
-
-function installLinkGroups(panel) {
-  const button=panel.querySelector('button'),status=panel.querySelector('[role="status"]');
-  const table=panel.querySelector('table'),body=table.tBodies[0];
-  let connection=null,attempt=0;
-  const clear=()=>{
-    table.hidden=true;
-    body.replaceChildren();
-    text(status,'');
-  };
-  const reset=()=>{
-    attempt++;
-    button.disabled=false;
-    clear();
-  };
-  const name=id=>session.channel(id)?.displayName??id;
-  let shown=null;
-  const showRows=channels=>{
-    if(shown===channels && table.hidden===!channels)return;
-    shown=channels;
-    table.hidden=!channels;
-    const rows=(channels??[]).map(({channelId,ownerId,memberIds})=>{
-      const row=document.createElement('tr');
-      const members=!ownerId?'Unknown':memberIds.length===1?'Independent':memberIds.map(name).join(', ');
-      row.insertCell().textContent=name(channelId);
-      row.insertCell().textContent=ownerId?name(ownerId):'—';
-      if(!ownerId||memberIds.length===1)text(row.insertCell(),members);
-      else row.insertCell().textContent=members;
-      return row;
-    });
-    body.replaceChildren(...rows);
-  };
-  const read=async()=>{
-    if(panel.hidden||!panel.open||button.disabled)return;
-    const revision=++attempt;
-    button.disabled=true;
-    clear();
-    text(status,'Reading link groups…');
-    try {
-      const {channels}=await session.readChannelLinks();
-      if(revision!==attempt)return;
-      showRows(channels);
-      text(status,'');
-    } catch {
-      if(revision===attempt)text(status,'Link groups could not be read');
-    } finally {
-      if(revision===attempt)button.disabled=false;
-    }
-  };
-  panel.addEventListener('toggle',()=>{if(panel.open)void read();else reset();});
-  button.addEventListener('click',read);
-  return ()=>{
-    const available=!!session.settingsContext&&session.linkReadSupported;
-    const current=available?`${session.generation}:${session.deviceId}:${session.instanceId}`:null;
-    panel.hidden=!available;
-    if(panel.open)showRows(session.linkGroups);
-    if(current!==connection){
-      connection=current;
-      panel.open=false;
-      reset();
-    }
-  };
-}
 
 function installDynamicsEditor(card, id, isInput) {
   const editor=card.querySelector('.dynamics-editor');

@@ -24,7 +24,7 @@ export function installCrossover(card,id,session) {
   slope.replaceChildren(option('Select slope',''),...slopes.map(value=>new Option(value,value)));
   hz.min=String(minHz);
   let record=null,busy=false,context=null,operation=0;
-  const live=token=>token===operation && context===session.settingsContext && card.isConnected && panel.open && !panel.hidden;
+  const live=token=>token===operation && context===session.crossoverContext && card.isConnected && panel.open && !panel.hidden;
   const canEdit=()=>session.classicCrossoverEditsSupported
     && record?.lanWriteSupported===true && !!record.highPass && !!record.lowPass;
   const controls=()=>{
@@ -85,7 +85,7 @@ export function installCrossover(card,id,session) {
     finally {if(token===operation){busy=false;controls();}}
   });
   return ()=>{
-    const next=session.canReadCrossover(id)?session.settingsContext:null;
+    const next=session.canReadCrossover(id)?session.crossoverContext:null;
     panel.hidden=!next;
     if(context!==next){context=next;operation++;busy=false;panel.open=false;display(null);}
     controls();
@@ -119,7 +119,7 @@ export function installOutputComparison(panel,session) {
     waiting=new Set(outputs.map(channel=>channel.id));rows();
     let failed=0;
     for(const channel of outputs) {
-      if(token!==operation||!panel.open||context!==session.settingsContext)return;
+      if(token!==operation||!panel.open||context!==session.crossoverContext)return;
       try {await session.readCrossover(channel.id);}catch {failed++;}
       if(token!==operation)return;
       waiting.delete(channel.id);rows();
@@ -131,7 +131,7 @@ export function installOutputComparison(panel,session) {
   });
   button.addEventListener('click',read);
   return ()=>{
-    const next=session.canReadCrossover('out1')?session.settingsContext:null;
+    const next=session.canReadCrossover('out1')?session.crossoverContext:null;
     panel.hidden=!next;
     if(context!==next){
       context=next;operation++;waiting.clear();busy=false;button.disabled=false;panel.open=false;

@@ -976,6 +976,16 @@ footer {
 #channel-links table { width: 100%; margin: .5rem 0; border-collapse: collapse; text-align: left; }
 #channel-links th, #channel-links td { padding: .35rem .5rem; border-bottom: 1px solid var(--border); }
 #channel-links td { overflow-wrap: anywhere; }
+.link-pending { margin-inline-start: .5rem; color: var(--amber); font-size: .85rem; }
+.link-editor > fieldset { display: grid; gap: .65rem; margin: .8rem 0; border: 1px solid var(--border); }
+.link-editor label { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.link-editor select { max-width: 100%; }
+.link-editor button { justify-self: start; }
+.link-choices { margin: 0; border: 1px solid var(--border); }
+.link-choices > div, .link-review-actions { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.link-review { margin: .8rem 0; padding: .75rem; border: 1px solid var(--border); border-radius: .4rem; }
+.link-review p { margin: 0 0 .6rem; }
+.link-impact { color: var(--amber); }
 .test-tone-actions, #test-tone-form { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
 #test-tone-form[hidden] { display: none; }
 #test-tone-form label { display: grid; gap: .3rem; }

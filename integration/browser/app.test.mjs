@@ -318,6 +318,195 @@ for(const firmware of ['DSP408 V0104','DSP408 V0104P','FIR408 V0113P','FIR408 V0
  }}));
 }
 
+const linkPosts=api=>api.posts().filter(r=>r.path.includes('/links/'));
+const openLinks=async page=>{
+ const panel=page.locator('#channel-links');
+ await panel.locator('summary').click();
+ await panel.getByRole('table').waitFor();
+ return panel;
+};
+
+test('link editing reviews the owner and FIR copy before submitting the original plan',async()=>visit(async(page,api)=>{
+ const panel=await openLinks(page);
+ const direction=panel.getByLabel('Channel bank');
+ await direction.waitFor({timeout:2000});
+ await direction.selectOption('out');
+ assert.equal(await panel.getByRole('checkbox',{name:'InA',exact:true}).count(),0);
+ await panel.getByRole('checkbox',{name:'Out7',exact:true}).check();
+ await panel.getByRole('checkbox',{name:'Out2',exact:true}).check();
+ await panel.getByRole('button',{name:'Review link change'}).click();
+ await panel.getByText('Out2 will lead the group Out2, Out7.',{exact:true}).waitFor();
+ await panel.getByText(/FIR coefficients/).waitFor();
+ assert.deepEqual(linkPosts(api).map(r=>r.body),[{operation:'create',channels:['out2','out7']}]);
+ assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(key=>key.startsWith('dsp408.link-plan.'))),false);
+ await page.locator('#language').selectOption('de');
+ await panel.getByText(/gespeicherten FIR-Koeffizienten/).waitFor();
+ await panel.getByRole('button',{name:'Änderung anwenden'}).waitFor();
+ await page.locator('#language').selectOption('en');
+ await panel.getByRole('button',{name:'Apply link change'}).click();
+ await panel.getByText('Link groups verified on the DSP.',{exact:true}).waitFor();
+ assert.equal(linkPosts(api)[1].path,'/api/v1/dsps/main/links/apply');
+ assert.deepEqual(linkPosts(api)[1].body,api.devices.main.linkPlan);
+ assert.deepEqual(await panel.getByRole('row').filter({hasText:/^Out7/}).getByRole('cell').allTextContents(),
+  ['Out7','Out2','Out2, Out7']);
+ assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(key=>key.startsWith('dsp408.link-plan.'))),false);
+},{setup:api=>classicOutputs(api,'FIR408 V0115P')}));
+
+test('creating a link group invalidates the copied crossover readbacks',async()=>visit(async(page,api)=>{
+ const crossover=page.locator(card('out8')+' .crossover-readback');
+ await crossover.locator('summary').click();
+ await crossover.getByText('100.0 Hz · LR -24',{exact:true}).waitFor();
+ const panel=await openLinks(page);
+ await panel.getByLabel('Channel bank').selectOption('out');
+ await panel.getByRole('checkbox',{name:'Out2',exact:true}).check();
+ await panel.getByRole('checkbox',{name:'Out8',exact:true}).check();
+ await panel.getByRole('button',{name:'Review link change'}).click();
+ const apply=panel.getByRole('button',{name:'Apply link change'});
+ await apply.waitFor();
+ api.devices.main.crossovers.out8.highPass.frequencyHz=250;
+ await apply.click();
+ await panel.getByText('Link groups verified on the DSP.',{exact:true}).waitFor();
+ assert.equal(await crossover.evaluate(node=>node.open),false);
+ await crossover.locator('summary').click();
+ await crossover.getByText('250.0 Hz · LR -24',{exact:true}).waitFor();
+},{setup:api=>classicOutputs(api)}));
+
+test('link editing dissolves a group via its follower and explains the copied settings stay',async()=>visit(async(page,api)=>{
+ const panel=await openLinks(page);
+ const operation=panel.getByLabel('Link operation');
+ await operation.waitFor({timeout:2000});
+ await operation.selectOption('dissolve');
+ await panel.getByLabel('Group member').selectOption('out8');
+ await panel.getByRole('button',{name:'Review link change'}).click();
+ await panel.getByText('Dissolve the group Out2, Out8?',{exact:true}).waitFor();
+ await panel.getByText(/Each channel keeps its current settings/).waitFor();
+ assert.deepEqual(linkPosts(api).map(r=>r.body),[{operation:'dissolve',channels:['out8']}]);
+ await panel.getByRole('button',{name:'Apply link change'}).click();
+ await panel.getByText('Link groups verified on the DSP.',{exact:true}).waitFor();
+ assert.deepEqual(linkPosts(api)[1].body,api.devices.main.linkPlan);
+ assert.deepEqual(await panel.getByRole('row').filter({hasText:/^Out8/}).getByRole('cell').allTextContents(),
+  ['Out8','Out8','Independent']);
+},{setup:api=>{
+ classicOutputs(api);
+ for(const row of api.devices.main.links.filter(c=>['out2','out8'].includes(c.channelId))) {
+  Object.assign(row,{ownerId:'out2',memberIds:['out2','out8'],storedMask:row.channelId==='out2'?130:0});
+ }
+}}));
+
+test('a lost link reply survives reload and device changes and resumes only after a fresh read and click',async()=>visit(async(page,api)=>{
+ let panel=await openLinks(page);
+ const first=panel.getByRole('checkbox',{name:'InA',exact:true});
+ await first.waitFor({timeout:2000});
+ await first.check();
+ await panel.getByRole('checkbox',{name:'InD',exact:true}).check();
+ await panel.getByRole('button',{name:'Review link change'}).click();
+ api.devices.main.loseLinkReply='after-headers';
+ await panel.getByRole('button',{name:'Apply link change'}).click();
+ await panel.getByText('Link change could not be verified. The plan is saved.',{exact:true}).waitFor();
+ assert.deepEqual(await page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([key])=>key.startsWith('dsp408.link-plan.'))[1])),
+  api.devices.main.linkPlan);
+ await page.reload();
+ await page.locator('#channel-links summary').getByText('Saved change',{exact:true}).waitFor();
+ panel=await openLinks(page);
+ await panel.getByRole('button',{name:'Resume saved link change'}).waitFor();
+ assert.equal(linkPosts(api).length,2);
+ await page.getByRole('button',{name:'Disconnect',exact:true}).click();
+ await page.getByRole('button',{name:'Connect',exact:true}).click();
+ panel=await openLinks(page);
+ await panel.getByRole('button',{name:'Resume saved link change'}).waitFor();
+ assert.equal(linkPosts(api).length,2);
+ await page.locator('#device-select').selectOption('second');
+ await page.waitForFunction(()=>document.querySelector('#footer-status').textContent.startsWith('second ·'));
+ panel=await openLinks(page);
+ assert.equal(await panel.getByRole('button',{name:'Resume saved link change'}).isVisible(),false);
+ assert.equal(linkPosts(api).length,2);
+ await page.locator('#device-select').selectOption('main');
+ await page.waitForFunction(()=>document.querySelector('#firmware').textContent==='DSP408 V0104');
+ panel=await openLinks(page);
+ const start=api.requests.length;
+ await panel.getByRole('button',{name:'Resume saved link change'}).click();
+ await panel.getByText('Link groups verified on the DSP.',{exact:true}).waitFor();
+ assert.deepEqual(api.requests.slice(start).filter(r=>r.path.includes('/links')).map(r=>[r.method,r.path]),[
+  ['GET','/api/v1/dsps/main/links'],['POST','/api/v1/dsps/main/links/apply']
+ ]);
+ assert.deepEqual(linkPosts(api)[2].body,linkPosts(api)[1].body);
+ assert.notEqual(linkPosts(api)[2].requestKey,linkPosts(api)[1].requestKey);
+ assert.equal(await panel.locator('.link-pending').isVisible(),false);
+ assert.equal(api.linkAttempts.length,2);
+},{setup:api=>{
+ classicOutputs(api);
+ api.devices.second.firmware='DSP408 V0104';
+ api.devices.second.links=structuredClone(api.devices.main.links);
+}}));
+
+test('link transport replay carries the same attempt key and cannot advance a prefix',async()=>visit(async(page,api)=>{
+ const panel=await openLinks(page);
+ await panel.getByRole('checkbox',{name:'InA',exact:true}).check({timeout:2000});
+ await panel.getByRole('checkbox',{name:'InD',exact:true}).check();
+ await panel.getByRole('button',{name:'Review link change'}).click();
+ api.devices.main.loseLinkReply='before-headers';
+ await panel.getByRole('button',{name:'Apply link change'}).click();
+ await panel.getByText('Link change could not be verified. The plan is saved.',{exact:true}).waitFor({timeout:5000});
+ const deliveries=linkPosts(api).filter(r=>r.path.endsWith('/apply'));
+ assert.ok(deliveries.length>=1);
+ assert.match(deliveries[0].requestKey,/^[0-9a-f]{32}$/);
+ assert.ok(deliveries.every(r=>r.requestKey===deliveries[0].requestKey));
+ assert.equal(api.linkAttempts.length,1);
+ assert.equal(api.devices.main.links.find(c=>c.channelId==='ind').ownerId,'ind');
+},{setup:api=>classicOutputs(api)}));
+
+test('link editing refuses to apply when the browser cannot save the reviewed plan',async()=>visit(async(page,api)=>{
+ const panel=await openLinks(page);
+ await panel.getByRole('checkbox',{name:'InA',exact:true}).check({timeout:2000});
+ await panel.getByRole('checkbox',{name:'InB',exact:true}).check();
+ await panel.getByRole('button',{name:'Review link change'}).click();
+ await page.evaluate(()=>{
+  const write=Storage.prototype.setItem;
+  Storage.prototype.setItem=function(key,value){
+   if(key.startsWith('dsp408.link-plan.'))throw new Error('Browser storage denied');
+   return write.call(this,key,value);
+  };
+ });
+ await panel.getByRole('button',{name:'Apply link change'}).click();
+ await panel.getByText(/Browser storage for the link plan is unavailable/).waitFor({timeout:5000});
+ assert.deepEqual(linkPosts(api).map(r=>r.path),['/api/v1/dsps/main/links/plan']);
+},{setup:api=>classicOutputs(api)}));
+
+test('a late link review is discarded when a different DSP is selected',async()=>visit(async(page,api)=>{
+ const panel=await openLinks(page);
+ const first=panel.getByRole('checkbox',{name:'InA',exact:true});
+ await first.waitFor({timeout:2000});
+ await first.check();
+ await panel.getByRole('checkbox',{name:'InB',exact:true}).check();
+ await panel.getByRole('button',{name:'Review link change'}).click();
+ await until(()=>linkPosts(api).length===1);
+ await page.locator('#device-select').selectOption('second');
+ await page.waitForFunction(()=>document.querySelector('#firmware').textContent==='FIR408 V0115P');
+ await openLinks(page);
+ await page.waitForResponse(r=>r.url().endsWith('/main/links/plan'));
+ assert.equal(await panel.getByRole('button',{name:'Apply link change'}).isVisible(),false);
+ assert.deepEqual(linkPosts(api).map(r=>r.path),['/api/v1/dsps/main/links/plan']);
+},{setup:api=>{
+ classicOutputs(api);
+ api.devices.main.linkPlanDelayMs=800;
+ api.devices.second.firmware='FIR408 V0115P';
+ api.devices.second.links=structuredClone(api.devices.main.links);
+}}));
+
+for(const [firmware,transport] of [['DSP408 V0104','usb'],['FIR408 V0115P','usb'],['DSP408 V0104P','tcp'],['FIR408 V0113P','tcp'],['DSP206 V0104P','tcp']]){
+ test(firmware+' '+transport+' shows read-only link groups',async()=>visit(async(page,api)=>{
+  const panel=await openLinks(page);
+  await panel.getByText('Link groups are read-only for this processor.',{exact:true}).waitFor({timeout:2000});
+  assert.equal(await panel.getByLabel('Link operation').isVisible(),false);
+  assert.equal(await panel.getByRole('button',{name:'Resume saved link change'}).isVisible(),false);
+  assert.equal(linkPosts(api).length,0);
+ },{ready:false,setup:api=>{
+  classicOutputs(api,firmware);
+  api.devices.main.transport=transport;
+  api.devices.main.usbDevice='/dev/hidraw4';
+ }}));
+}
+
 test('DSP408 V0104P shows read-only crossover and dynamics settings',async()=>visit(async(page,api)=>{
  const crossover=page.locator(card('out2')+' .crossover-readback');
  await crossover.getByText('Crossover (read-only)',{exact:true}).click();

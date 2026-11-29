@@ -9,8 +9,8 @@ const names=['InA','InB','InC','InD','Out1','Out2','Out3','Out4','Out5','Out6','
 
 /** Controlled HTTP API fixture, never a DSP emulator or hardware reference. */
 export async function fixture() {
- const delivered=new Map();
- const state={operations:[],linkJitter:[],linkIndex:0,replyDelayMs:0,channelDelayMs:0,backendDelayMs:0,requests:[],writeMode:'verified',staleMeters:false,unknownFirmware:false,failReads:false,devices:{},streams:new Set(),sseUnsupported:false,controlStateUnsupported:false,suppressEvents:false,registryMode:'static'};
+ const delivered=new Map(),linkDeliveries=new Map();
+ const state={operations:[],linkAttempts:[],linkJitter:[],linkIndex:0,replyDelayMs:0,channelDelayMs:0,backendDelayMs:0,requests:[],writeMode:'verified',staleMeters:false,unknownFirmware:false,failReads:false,devices:{},streams:new Set(),sseUnsupported:false,controlStateUnsupported:false,suppressEvents:false,registryMode:'static'};
  const newDevice=(id,connected)=>({instanceId:`fixture-${id}-1`,revision:0,connected,cache:connected?'READY':'EMPTY',channels:names.map((name,index)=>({id:index<4?'in'+name.at(-1).toLowerCase():'out'+(index-3),displayName:name,index,
   gainDb:id==='main'?-6:-3,muted:false,phaseInverted:false,delayMs:20,gainConfirmedFromDevice:true,
   muteConfirmedFromDevice:index===3||index===11,phaseConfirmedFromDevice:true,delayConfirmedFromDevice:true}))});
@@ -65,7 +65,7 @@ export async function fixture() {
   try {
    const url=new URL(req.url,'http://fixture'),path=url.pathname;let body;
    if(req.method==='POST'){let bytes='';for await(const data of req)bytes+=data;body=JSON.parse(bytes||'{}');}
-   state.requests.push({path,method:req.method,body,ifMatch:req.headers['if-match']});
+   state.requests.push({path,method:req.method,body,ifMatch:req.headers['if-match'],requestKey:req.headers['idempotency-key']});
    if(path.startsWith('/api/')&&state.linkJitter.length) {
     if(!await wait(state.linkJitter[state.linkIndex++%state.linkJitter.length],res))return;
    }
@@ -125,6 +125,44 @@ export async function fixture() {
     if(suffix==='/links'&&req.method==='GET'&&d.links) {
      if(d.rejectLinks)return send({message:'Link readback failed'},500);
      return send({channels:d.links});
+    }
+    if(d.links&&req.method==='POST'&&suffix==='/links/plan') {
+     const order=(a,b)=>d.channels.find(c=>c.id===a).index-d.channels.find(c=>c.id===b).index;
+     const channels=[...body.channels].sort(order);
+     const memberIds=body.operation==='create'?channels:d.links.find(c=>c.channelId===channels[0]).memberIds;
+     d.linkPlan={operation:body.operation,channels,memberIds,firmware:firmwareVersion(d),endpoint:id,
+      beforeMasks:d.links.map(c=>c.storedMask),configHash:'fixture-config',presetSignature:'fixture-preset',activeSlot:2};
+     if(!await wait(d.linkPlanDelayMs,res))return;
+     return send(d.linkPlan);
+    }
+    if(d.links&&req.method==='POST'&&suffix==='/links/apply') {
+     if(JSON.stringify(body)!==JSON.stringify(d.linkPlan))return send({message:'Link plan changed'},409);
+     const key=req.headers['idempotency-key'];
+     if(!key)return send({message:'Idempotency-Key required'},400);
+     const deliveryKey=JSON.stringify([id,key]);
+     const prior=linkDeliveries.get(deliveryKey);
+     if(prior)return send(prior.body,prior.status);
+     state.linkAttempts.push({id,key});
+     const {operation,memberIds}=body;
+     const bit=id=>id.startsWith('in')?1<<(id.charCodeAt(2)-97):1<<(Number(id.slice(3))-1);
+     const mask=memberIds.reduce((mask,id)=>mask|bit(id),0);
+     const lost=d.loseLinkReply;
+     d.loseLinkReply=null;
+     // Model an observed prefix for browser recovery, without emulating wire protocol.
+     const changed=lost?memberIds.slice(0,1):memberIds;
+     d.links=d.links.map(c=>changed.includes(c.channelId)?{
+      channelId:c.channelId,ownerId:operation==='create'?memberIds[0]:c.channelId,
+      memberIds:operation==='create'?memberIds:[c.channelId],
+      storedMask:operation==='create'?(c.channelId===memberIds[0]?mask:0):bit(c.channelId)
+     }:c);
+     const outcome=lost?{body:{message:'Test interruption'},status:503}:{body:{channels:d.links},status:200};
+     linkDeliveries.set(deliveryKey,outcome);
+     if(lost==='before-headers'){req.socket.destroy();return;}
+     if(lost==='after-headers'){
+      res.writeHead(outcome.status,{'Content-Type':'application/json','Content-Length':'64'});
+      res.write('{');req.socket.end();return;
+     }
+     return send(outcome.body,outcome.status);
     }
     const crossover=suffix.match(/^\/channels\/([^/]+)\/crossover$/);
     if(crossover&&req.method==='GET') {
@@ -207,7 +245,7 @@ export async function fixture() {
    }
    if(path==='/app'){res.writeHead(302,{Location:'/app/'});res.end();return;}
    const asset=path==='/app/'?'index.html':path.startsWith('/app/')?path.slice(5):'';
-   if(!['index.html','styles.css','app.mjs','model.mjs','test-tone.mjs','settings.mjs','i18n.mjs','icon.svg'].includes(asset)){res.writeHead(404);res.end();return;}
+   if(!['index.html','styles.css','app.mjs','model.mjs','test-tone.mjs','settings.mjs','i18n.mjs','channel-links.mjs','icon.svg'].includes(asset)){res.writeHead(404);res.end();return;}
    const bytes=await readFile(new URL(asset,root));
    res.writeHead(200,{'Content-Type':mime[asset.slice(asset.lastIndexOf('.'))]+'; charset=utf-8','Cache-Control':'no-store',
     'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"});res.end(bytes);

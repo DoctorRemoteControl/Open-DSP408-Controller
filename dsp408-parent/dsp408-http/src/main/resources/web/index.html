@@ -95,13 +95,40 @@
       <p role="status"></p>
     </details>
     <details id="channel-links" hidden>
-      <summary class="section-summary">Channel links</summary>
-      <button class="button secondary" type="button">Read link groups</button>
+      <summary class="section-summary"><span>Channel links</span> <span class="link-pending" hidden>Saved change</span></summary>
+      <button class="button secondary link-read" type="button">Read link groups</button>
       <p role="status"></p>
       <table aria-label="Channel link groups" hidden>
         <thead><tr><th scope="col">Channel</th><th scope="col">Group owner</th><th scope="col">Members</th></tr></thead>
         <tbody></tbody>
       </table>
+      <p class="link-error" role="alert"></p>
+      <p class="link-readonly" hidden>Link groups are read-only for this processor.</p>
+      <form class="link-editor" hidden>
+        <fieldset>
+          <legend>Edit link groups</legend>
+          <label>Link operation
+            <select name="operation"><option value="create">Create group</option><option value="dissolve">Dissolve group</option></select>
+          </label>
+          <label>Channel bank
+            <select name="bank"><option value="in">Inputs</option><option value="out">Outputs</option></select>
+          </label>
+          <fieldset class="link-choices"><legend>Independent channels</legend><div></div></fieldset>
+          <label hidden>Group member <select name="member"></select></label>
+          <button class="button secondary" type="submit">Review link change</button>
+        </fieldset>
+      </form>
+      <section class="link-review" aria-labelledby="link-review-summary" hidden>
+        <p class="link-saved" hidden>A link change is saved in this browser. Read the group membership and review the change before resuming.</p>
+        <p id="link-review-summary"></p>
+        <p class="link-impact"></p>
+        <div class="link-review-actions">
+          <button class="button link-apply" type="button">Apply link change</button>
+          <button class="button secondary link-cancel" type="button">Cancel</button>
+          <button class="button link-resume" type="button">Resume saved link change</button>
+          <button class="button secondary link-forget" type="button">Forget saved plan</button>
+        </div>
+      </section>
     </details>
     <div id="empty-state" class="empty-state"><span class="empty-mark" aria-hidden="true">≋</span><h2 id="empty-title">Finding your processors</h2><p id="empty-description">Connecting to the DSP server. No device settings are changed.</p><button id="retry-button" class="button secondary" hidden>Retry server</button></div>
     <div id="channels" class="channel-groups" aria-label="DSP channels"></div>
