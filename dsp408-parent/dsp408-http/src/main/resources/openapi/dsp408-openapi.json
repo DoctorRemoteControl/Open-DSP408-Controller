@@ -322,7 +322,7 @@
     "/api/v1/links": {
       "get": {
         "tags": ["channels"],
-        "summary": "Read channel link banks on DSP408 V0104 and DSP204/206 V0104 or V0104P",
+        "summary": "Read physical link banks on DSP408 V0104, DSP204/206 V0104/V0104P or FIR408 V0113P/V0115P",
         "responses": {
           "200": {"$ref": "#/components/responses/ChannelLinksResponse"},
           "409": {"description": "The selected DSP is disconnected or its firmware is unsupported, or a target is required."},

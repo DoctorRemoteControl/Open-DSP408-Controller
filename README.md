@@ -75,7 +75,7 @@ Open **Crossover** on a channel to read both filters. DSP408 V0104 and
 DSP204/206 V0104 or V0104P support LAN edits on independent physical channels.
 The editor checks the current group before editing. The Controller checks both
 filters and every link word in the bank before and after the write. **Channel
-links** shows the freshly read owners and members. USB, DSP408 V0104P and
+links** shows the freshly read owners and members, also on FIR408 V0113P and V0115P. USB, DSP408 V0104P and
 FIR408 V0113P output crossovers are read-only in the browser. **Compare output
 crossovers** reads the physical outputs and lets you choose the rows to display.
 [Crossover and link readback](dsp408-parent/dsp408-http/README.md#dsp408-crossover-readback)
