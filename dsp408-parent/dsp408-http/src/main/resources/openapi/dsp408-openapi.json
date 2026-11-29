@@ -300,6 +300,20 @@
     "/api/v1/dsps/{dspId}/meters": {"get": {"tags": ["dsps", "meters"], "summary": "Get cached runtime meters for a specific DSP instance", "parameters": [{"$ref": "#/components/parameters/dspId"}], "responses": {"200": {"$ref": "#/components/responses/MeterStateResponse"}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}}}},
     "/api/v1/dsps/{dspId}/meters/read": {"post": {"tags": ["dsps", "meters"], "summary": "Legacy cache-only meter endpoint", "description": "The server-owned central poller is the only component that requests fresh DSP meter frames.", "parameters": [{"$ref": "#/components/parameters/dspId"}], "responses": {"200": {"$ref": "#/components/responses/StateDtoResponse"}, "409": {"description": "DSP is disconnected; cached meters remain available through GET /meters.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Object"}, "example": {"error": "dsp_not_connected", "message": "DSP main is not connected.", "status": 409}}}}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}}}},
     "/api/v1/dsps/{dspId}/connection/connect": {"post": {"tags": ["dsps"], "summary": "Connect a specific DSP instance", "parameters": [{"$ref": "#/components/parameters/dspId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}}}},
+    "/api/v1/dsps/{dspId}/channels/{channelId}/crossover": {
+      "get": {
+        "tags": ["dsps", "crossover"],
+        "summary": "Read fresh DSP408 V0104 or V0104P crossover settings for a specific DSP",
+        "parameters": [{"$ref": "#/components/parameters/dspId"}, {"$ref": "#/components/parameters/channelId"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Dsp408CrossoverResponse"},
+          "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"},
+          "409": {"description": "Unsupported firmware or disconnected DSP."},
+          "422": {"description": "Invalid channel."},
+          "500": {"description": "Crossover readback failed."}
+        }
+      }
+    },
     "/api/v1/dsps/{dspId}/channels/{channelId}/gain": {"post": {"tags": ["dsps"], "summary": "Set gain on a specific DSP instance", "parameters": [{"$ref": "#/components/parameters/dspId"}, {"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}}}},
     "/api/v1/dsps/{dspId}/preset/validate": {"post": {"tags": ["dsps", "preset"], "summary": "Validate a JSON preset for a specific DSP without changing hardware", "parameters": [{"$ref": "#/components/parameters/dspId"}], "requestBody": {"$ref": "#/components/requestBodies/JsonPresetBody"}, "responses": {"200": {"$ref": "#/components/responses/JsonPresetValidationResponse"}, "422": {"$ref": "#/components/responses/ObjectResponse"}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}}}},
     "/api/v1/dsps/{dspId}/preset/apply": {"post": {"tags": ["dsps", "preset"], "summary": "Safely apply a JSON preset to a specific DSP", "description": "The document is fully validated before writes. All channels are muted first, and an emergency mute is attempted if an operation fails.", "parameters": [{"$ref": "#/components/parameters/dspId"}, {"$ref": "#/components/parameters/unmuteSelected"}, {"$ref": "#/components/parameters/refreshPreset"}], "requestBody": {"$ref": "#/components/requestBodies/JsonPresetBody"}, "responses": {"200": {"$ref": "#/components/responses/JsonPresetApplyResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "422": {"$ref": "#/components/responses/ObjectResponse"}, "500": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}}}},
@@ -360,6 +374,19 @@
       "post": {"tags": ["gate"], "summary": "Set full input gate", "description": "Compact LAN edits require an independent target and confirm the complete gate and input bank links after the ACK.", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}
     },
     "/api/v1/channels/{channelId}/gate/{field}": {"post": {"tags": ["gate"], "summary": "Set gate field: threshold, hold, attack, release", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"name": "field", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/channels/{channelId}/crossover": {
+      "get": {
+        "tags": ["crossover"],
+        "summary": "Read fresh DSP408 V0104 or V0104P crossover settings",
+        "parameters": [{"$ref": "#/components/parameters/channelId"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Dsp408CrossoverResponse"},
+          "409": {"description": "Unsupported firmware, disconnected DSP or a DSP target is required."},
+          "422": {"description": "Invalid channel."},
+          "500": {"description": "Crossover readback failed."}
+        }
+      }
+    },
     "/api/v1/channels/{channelId}/crossover/{filter}": {"post": {"tags": ["crossover"], "summary": "Set crossover filter hp or lp", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"name": "filter", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
     "/api/v1/channels/{channelId}/crossover/{filter}/{field}": {"post": {"tags": ["crossover"], "summary": "Set crossover field: frequency, slope, bypass", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"name": "filter", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "field", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
     "/api/v1/matrix": {"get": {"tags": ["matrix"], "summary": "Get all matrix routes and crosspoint gains", "description": "Reads each physical output on DSP204 and DSP206 V0104/V0104P LAN sessions. Other profiles return their cached matrix.", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
@@ -1104,6 +1131,10 @@
             "schema": {"$ref": "#/components/schemas/JsonPresetApplyResult"}
           }
         }
+      },
+      "Dsp408CrossoverResponse": {
+        "description": "Stored high-pass and low-pass from complete, request-matched parameter replies.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CrossoverDto"}}}
       },
       "DeviceNotFoundResponse": {
         "description": "The selected device ID is unknown or was removed.",

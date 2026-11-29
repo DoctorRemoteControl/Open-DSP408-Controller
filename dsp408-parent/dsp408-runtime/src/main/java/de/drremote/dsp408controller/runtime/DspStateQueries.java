@@ -6,6 +6,7 @@ import java.util.List;
 
 import de.drremote.dsp408.api.ChannelDto;
 import de.drremote.dsp408.api.CompressorDto;
+import de.drremote.dsp408.api.CrossoverDto;
 import de.drremote.dsp408.api.DeviceInfoDto;
 import de.drremote.dsp408.api.InputCompressorDto;
 import de.drremote.dsp408.api.InputGateDto;
@@ -41,6 +42,10 @@ final class DspStateQueries {
 
     ChannelDto channel(String channelId) {
         return dtoMapper.channel(controller.state().channel(physicalChannel(channelId)));
+    }
+
+    CrossoverDto crossover(String channelId) throws IOException {
+        return dtoMapper.crossover(controller.readDsp408Crossover(physicalChannel(channelId)));
     }
 
     List<MatrixOutputDto> matrixOutputs() {

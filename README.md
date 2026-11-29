@@ -71,15 +71,16 @@ and limiter. The same controls are available through the API and shell.
 Edits require an independent channel and verified full-record readback.
 [Dynamics controls and readback](dsp408-parent/dsp408-http/README.md#compact-dsp-dynamics)
 
-On **DSP408 V0104P**, the browser and channel API expose read-only high-pass
-and low-pass settings for all twelve channels over TCP and USB. The dynamics
-panel and individual API reads show the four input gates and eight output
-compressors and limiters. Crossover values are read at connection time, and
-individual dynamics queries read fresh settings. The profile keeps the
-`METER_ONLY` cache phase and rejects settings writes. The original ARM
-firmware confirmed the configuration positions and replies in emulation.
-The **Test tone** panel reads the stored source and sine frequency over LAN
-and USB. It presents both values as read-only.
+On **DSP408 V0104 and V0104P**, opening **Crossover (read-only)** on any
+channel card reads its stored high-pass and low-pass settings over TCP or
+USB HID. The panel shows the frequency and active slope or bypass.
+[Crossover readback API](dsp408-parent/dsp408-http/README.md#dsp408-crossover-readback)
+
+On **DSP408 V0104P**, the dynamics panel and individual API reads show the
+four input gates and eight output compressors and limiters. Individual
+dynamics queries read fresh settings. The profile keeps the `METER_ONLY`
+cache phase and rejects settings writes. The original ARM firmware
+confirmed the configuration positions and replies in emulation.
 
 The browser's **Test tone** panel reads the global source and stored sine
 frequency on DSP408 V0104 and V0104P over LAN and USB and on DSP204 and DSP206

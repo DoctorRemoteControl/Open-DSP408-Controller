@@ -16,7 +16,7 @@ import de.drremote.dsp408controller.core.protocol.DspProtocol;
 import de.drremote.dsp408controller.core.state.CrossoverFilterState;
 import de.drremote.dsp408controller.core.state.DspState;
 
-/** Owns state-preserving high-pass and low-pass crossover writes. */
+/** Owns high-pass and low-pass crossover readback and writes. */
 final class DspCrossoverCommands {
     private static final int FIR_RECORD_BYTES = 8;
     private static final int FIR_FREQUENCY_MAX = 300;
@@ -29,6 +29,10 @@ final class DspCrossoverCommands {
     DspCrossoverCommands(DspState state, Supplier<DspParameterSession> sessionSupplier) {
         this.state = state;
         this.sessionSupplier = sessionSupplier;
+    }
+
+    synchronized CompactCrossoverRecord readDsp408(DspChannel channel) throws IOException {
+        return sessionSupplier.get().readDsp408Crossover(channel);
     }
 
     synchronized byte[] write(DspChannel channel, boolean highPass, Double frequencyHz,

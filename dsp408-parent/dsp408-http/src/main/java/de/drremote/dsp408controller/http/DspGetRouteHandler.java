@@ -151,6 +151,12 @@ final class DspGetRouteHandler {
             return true;
         }
 
+        if (path.matches("/channels/[^/]+/crossover")) {
+            String channelId = path.substring("/channels/".length(), path.length() - "/crossover".length());
+            responses.writeJson(response, 200, dsp.getCrossover(channelId));
+            return true;
+        }
+
         if (path.startsWith("/channels/") && path.endsWith("/gate")) {
             String channelId = path.substring("/channels/".length(), path.length() - "/gate".length());
             responses.writeJson(response, 200, Map.of(

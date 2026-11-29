@@ -21,9 +21,12 @@ import de.drremote.dsp408.api.PeqBandDto;
 import de.drremote.dsp408.api.PeqChannelDto;
 import de.drremote.dsp408.api.RawTxDto;
 import de.drremote.dsp408.api.StateDto;
+import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
 import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
+import de.drremote.dsp408controller.core.library.CompactCrossoverRecord;
 import de.drremote.dsp408controller.core.library.CompactMatrix;
 import de.drremote.dsp408controller.core.net.DspFrameCodec;
+import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
 import de.drremote.dsp408controller.core.service.DspController;
 import de.drremote.dsp408controller.core.state.ChannelState;
@@ -106,6 +109,18 @@ final class DspRuntimeDtoMapper {
         var lowPass = crossoverFilter(crossover.lowPass());
         return new CrossoverDto(highPass, lowPass,
                 highPass != null && lowPass != null && controller.supportsCompactCrossoverLanWrites());
+    }
+
+    CrossoverDto crossover(CompactCrossoverRecord record) {
+        return new CrossoverDto(crossoverFilter(record.highPass()), crossoverFilter(record.lowPass()));
+    }
+
+    private static CrossoverDto.Filter crossoverFilter(CompactCrossoverRecord.Filter filter) {
+        if (!filter.valid()) return null;
+        double frequency = DspCodecRegistry.v0104CrossoverFrequency().rawToDouble(filter.frequency());
+        boolean bypass = filter.mode() == 0;
+        String slope = bypass ? null : CrossoverSlope.fromRaw(filter.mode()).displayName();
+        return new CrossoverDto.Filter(frequency, slope, bypass);
     }
 
     private static CrossoverDto.Filter crossoverFilter(CrossoverFilterState filter) {

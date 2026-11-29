@@ -210,6 +210,19 @@ channel-wide bypass words and all selected-bank link words. A failed write
 confirmation invalidates the connection. The channel-wide bypass is read-only
 on these models.
 
+## DSP408 crossover readback
+
+On DSP408 V0104 and V0104P over TCP or USB HID, the browser reads the stored
+high-pass and low-pass when you open **Crossover (read-only)** on a channel
+card or press **Read crossover**. Both input and output channels are supported.
+
+`GET /api/v1/channels/{channelId}/crossover` and
+`GET /api/v1/dsps/{dspId}/channels/{channelId}/crossover` return a
+`CrossoverDto` from fresh addressed parameter replies. Out2 spans blocks
+`0D` and `0E`, so both replies must be complete. A bypassed pass retains
+`frequencyHz` and returns `slope: null`. An invalid pass is returned as
+`null`.
+
 ## Compact DSP crossover
 
 On DSP204 and DSP206 V0104 and V0104P, `GET /api/v1/channels/{channelId}`

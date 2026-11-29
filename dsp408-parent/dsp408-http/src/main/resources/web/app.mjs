@@ -12,6 +12,40 @@ const text=(element,value)=>{if(element.textContent!==String(value))element.text
 const format=(value,digits=1)=>typeof value==='number'&&Number.isFinite(value)?value.toFixed(digits).replace('-','−'):'—';
 const failure=error=>{if(!session.notice)session.notice={tone:'error',message:error.message};render();};
 
+function installCrossoverReadback(card,id) {
+  const panel=card.querySelector('.crossover-readback');
+  const highPass=panel.querySelector('.crossover-hp'),lowPass=panel.querySelector('.crossover-lp');
+  const refresh=panel.querySelector('.crossover-refresh'),status=panel.querySelector('.crossover-status');
+  const describe=filter=>filter
+    ?`${format(filter.frequencyHz)} Hz · ${filter.bypass?'Bypass':filter.slope}`
+    :'Unknown';
+  const show=record=>{
+    text(highPass,describe(record?.highPass));
+    text(lowPass,describe(record?.lowPass));
+  };
+  const read=async()=>{
+    if(refresh.disabled||panel.hidden||!panel.open)return;
+    const device=session.deviceId,instance=session.instanceId;
+    const current=()=>card.isConnected&&!panel.hidden&&panel.open
+      &&session.deviceId===device&&session.instanceId===instance;
+    refresh.disabled=true;
+    show(null);
+    text(status,'Reading crossover…');
+    try {
+      const record=await session.readCrossover(id,device);
+      if(current()) {
+        show(record);
+        text(status,'');
+      }
+    } catch(error) {
+      if(current())text(status,error.message);
+    } finally {refresh.disabled=false;}
+  };
+  panel.addEventListener('toggle',()=>{if(panel.open)void read();});
+  refresh.addEventListener('click',read);
+  show(null);
+}
+
 function installDynamicsEditor(card, id, isInput) {
   const editor=card.querySelector('.dynamics-editor');
   const picker=editor.querySelector('.dynamics-picker select');
@@ -287,6 +321,7 @@ function ensureCards() {
       });
       installPeqEditor(card,channel.id);
       if(kind==='outputs')installMatrixEditor(card,channel.id);
+      installCrossoverReadback(card,channel.id);
       installDynamicsEditor(card,channel.id,kind==='inputs');
       cards.set(channel.id,card);grid.append(card);
     }
@@ -324,14 +359,10 @@ function renderCard(id) {
   matrix.hidden=channel?.compactMatrixAvailable!==true||!session.connected||!session.snapshotHealthy;
   if(matrix.hidden)matrix.open=false;
   const crossover=query('.crossover-readback');
-  const filters=channel?.crossover;
-  crossover.hidden=session.capabilities?.deviceVersion!=='DSP408 V0104P'||!filters||!session.connected||!session.snapshotHealthy;
+  const firmware=session.capabilities?.deviceVersion;
+  crossover.hidden=!(firmware==='DSP408 V0104'||firmware==='DSP408 V0104P')
+    ||!session.connected||!session.snapshotHealthy;
   if(crossover.hidden)crossover.open=false;
-  else {
-    const describe=filter=>filter?`${format(filter.frequencyHz)} Hz · ${filter.bypass?'Bypass':filter.slope??'Unknown slope'}`:'Unknown';
-    text(query('.crossover-hp'),describe(filters.highPass));
-    text(query('.crossover-lp'),describe(filters.lowPass));
-  }
   const dynamics=query('.dynamics-editor');
   dynamics.hidden=channel?.compactDynamicsAvailable!==true||!session.connected||!session.snapshotHealthy;
   if(dynamics.hidden)dynamics.open=false;

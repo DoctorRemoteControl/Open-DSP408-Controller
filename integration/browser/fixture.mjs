@@ -120,6 +120,11 @@ export async function fixture() {
       return send({connected:true});
      }
     }
+    const crossover=suffix.match(/^\/channels\/([^/]+)\/crossover$/);
+    if(crossover&&req.method==='GET') {
+     if(d.rejectCrossover)return send({message:'Crossover readback failed'},500);
+     return send(d.crossovers?.[crossover[1]]??{message:'Unknown crossover'},d.crossovers?.[crossover[1]]?200:404);
+    }
     const dynamics=suffix.match(/^\/channels\/([^/]+)\/(gate|compressor|limiter)$/);
     if(dynamics&&d.dynamics) {
      const [,channel,mode]=dynamics;

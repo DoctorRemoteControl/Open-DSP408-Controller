@@ -13,6 +13,11 @@ public interface DspStateApi extends DspConnectionApi {
 
     ChannelDto getChannel(String channelId);
 
+    /** Returns fresh high-pass and low-pass settings for a supported channel. */
+    default CrossoverDto getCrossover(String channelId) throws IOException {
+        throw new UnsupportedOperationException("Crossover readback is unavailable");
+    }
+
     default List<MatrixOutputDto> getMatrixOutputs() {
         return List.of();
     }

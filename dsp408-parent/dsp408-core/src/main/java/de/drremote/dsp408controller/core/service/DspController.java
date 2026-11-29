@@ -18,6 +18,7 @@ import de.drremote.dsp408controller.core.codec.DspCodecRegistry.FilterCodecs;
 import de.drremote.dsp408controller.core.decode.CrossoverBlockDecoder;
 import de.drremote.dsp408controller.core.decode.DspPayloadRouter;
 import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
+import de.drremote.dsp408controller.core.library.CompactCrossoverRecord;
 import de.drremote.dsp408controller.core.library.CompactDynamics;
 import de.drremote.dsp408controller.core.library.CompactDynamics.Control;
 import de.drremote.dsp408controller.core.library.CompactDynamics.Field;
@@ -976,6 +977,10 @@ public final class DspController {
 			CrossoverSlope slope, Boolean bypass) throws IOException {
 		return crossoverCommands.write(channel, highPass, frequencyHz, slope, bypass);
 	}
+
+    public CompactCrossoverRecord readDsp408Crossover(DspChannel channel) throws IOException {
+        return crossoverCommands.readDsp408(Objects.requireNonNull(channel, "channel"));
+    }
 
 	public boolean supportsOutputCompressor(DspChannel output) {
         return output != null && output.index() >= DspChannel.OUT_1.index()

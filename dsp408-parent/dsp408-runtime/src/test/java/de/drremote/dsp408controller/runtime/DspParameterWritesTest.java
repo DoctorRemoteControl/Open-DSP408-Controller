@@ -1233,6 +1233,56 @@ class DspParameterWritesTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"DSP408 V0104", "DSP408 V0104P"})
+    void v0104CrossoverReadsBothOut2BlocksAndRetainsTheBypassFrequency(String firmware) throws Exception {
+        byte[] first = java.util.Arrays.copyOf(new byte[]{1, 0, 52, 0x24, 0x0D}, 55);
+        first[53] = (byte) 170;
+        byte[] second = java.util.Arrays.copyOf(new byte[]{1, 0, 52, 0x24, 0x0E}, 55);
+        second[5] = (byte) 200;
+        second[7] = 6;
+        try (Peer peer = new Peer(firmware, "auto", (socket, input, output) -> {
+            assertBlockRead(read(input), 0x0D);
+            send(output, first);
+            assertBlockRead(read(input), 0x0E);
+            send(output, second);
+            assertBlockRead(read(input), 0x0D);
+            send(output, first);
+            assertBlockRead(read(input), 0x0E);
+            second[7] = 21;
+            send(output, second);
+            assertBlockRead(read(input), 0x0D);
+            send(output, first);
+            assertBlockRead(read(input), 0x0E);
+            second[2] = 51;
+            send(output, java.util.Arrays.copyOf(second, 54));
+        })) {
+            var queries = new DspStateQueries(peer.controller, new DspRuntimeDtoMapper(peer.controller));
+            var crossover = queries.crossover("out2");
+            assertEquals(1000.0, crossover.highPass().frequencyHz());
+            assertEquals("BW -18", crossover.highPass().slope());
+            assertFalse(crossover.highPass().bypass());
+            assertEquals(2000.0, crossover.lowPass().frequencyHz(), 1e-9);
+            assertNull(crossover.lowPass().slope());
+            assertTrue(crossover.lowPass().bypass());
+            assertFalse(crossover.lanWriteSupported());
+            crossover = queries.crossover("out2");
+            assertNull(crossover.highPass());
+            assertTrue(crossover.lowPass().bypass());
+            assertThrows(IOException.class, () -> queries.crossover("out2"));
+            peer.awaitScript();
+        }
+    }
+
+    @Test
+    void crossoverReadbackRejectsAnUnknownClassicIdentityWithoutSendingARead() throws Exception {
+        try (Peer peer = new Peer("DSP408 V0103", "auto", DspParameterWritesTest::assertNoRequest)) {
+            var queries = new DspStateQueries(peer.controller, new DspRuntimeDtoMapper(peer.controller));
+            assertThrows(UnsupportedOperationException.class, () -> queries.crossover("out2"));
+            peer.awaitScript();
+        }
+    }
+
     @Test
     void v0104OutputCompressorSendsTheCapturedShapeAndPatchesOnlyItsWords() throws Exception {
         var hex = java.util.HexFormat.ofDelimiter(" ");

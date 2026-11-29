@@ -260,11 +260,38 @@ for (const transport of ['tcp','usb']) {
  }}));
 }
 
+for(const transport of ['tcp','usb']) {
+ test(`DSP408 V0104 reads crossover on demand over ${transport}`,async()=>visit(async(page,api)=>{
+   const panel=page.locator(card('out2')+' .crossover-readback');
+   const requests=()=>api.requests.filter(request=>request.path.endsWith('/channels/out2/crossover'));
+   await panel.waitFor();
+   assert.equal(requests().length,0);
+   await panel.getByText('Crossover (read-only)',{exact:true}).click();
+   await panel.getByText('1000.0 Hz · BW -18',{exact:true}).waitFor();
+   await panel.getByText('2000.0 Hz · Bypass',{exact:true}).waitFor();
+   assert.equal(requests().length,1);
+   api.devices.main.rejectCrossover=true;
+   await panel.getByRole('button',{name:'Read crossover'}).click();
+   await panel.getByText('Crossover readback failed',{exact:true}).waitFor();
+   assert.equal(await panel.locator('.crossover-hp').textContent(),'Unknown');
+   assert.equal(await panel.locator('.crossover-lp').textContent(),'Unknown');
+   assert.deepEqual(requests().map(request=>request.method),['GET','GET']);
+   assert.equal(api.posts().length,0);
+  },{ready:false,setup:api=>{
+   const device=api.devices.main;
+   device.firmware='DSP408 V0104';device.transport=transport;
+   device.crossovers={out2:{
+    highPass:{frequencyHz:1000,slope:'BW -18',bypass:false},
+    lowPass:{frequencyHz:2000,slope:null,bypass:true},lanWriteSupported:false
+   }};
+  }}));
+}
+
 test('DSP408 V0104P shows read-only crossover and dynamics settings',async()=>visit(async(page,api)=>{
  const crossover=page.locator(card('out2')+' .crossover-readback');
  await crossover.getByText('Crossover (read-only)',{exact:true}).click();
- assert.match(await crossover.locator('.crossover-hp').textContent(),/1000(?:[.,]0)? Hz · BW -18/);
- assert.match(await crossover.locator('.crossover-lp').textContent(),/2000(?:[.,]0)? Hz · Bypass/);
+ await crossover.getByText('1000.0 Hz · BW -18',{exact:true}).waitFor();
+ await crossover.getByText('2000.0 Hz · Bypass',{exact:true}).waitFor();
  const dynamics=page.locator(card('out8')+' .dynamics-editor');
  await dynamics.getByText('Dynamics',{exact:true}).click();
  await dynamics.getByText('Stored dynamics settings cannot be edited.',{exact:true}).waitFor();
@@ -278,10 +305,10 @@ test('DSP408 V0104P shows read-only crossover and dynamics settings',async()=>vi
  const device=api.devices.main;
  device.firmware='DSP408 V0104P';device.cache='METER_ONLY';
  device.channels.forEach(channel=>channel.compactDynamicsAvailable=true);
- device.channels.find(channel=>channel.id==='out2').crossover={
+ device.crossovers={out2:{
   highPass:{frequencyHz:1000,slope:'BW -18',bypass:false},
   lowPass:{frequencyHz:2000,slope:null,bypass:true},lanWriteSupported:false
- };
+ }};
  device.dynamics={out8:{
   compressor:{ratioLabel:'1:3.5',thresholdDb:-6.5,attackMs:15,releaseMs:207,kneeDb:10,compactWritable:false},
   limiter:{thresholdDb:3.5,attackMs:17,releaseMs:307,kneeDb:11,compactWritable:false}

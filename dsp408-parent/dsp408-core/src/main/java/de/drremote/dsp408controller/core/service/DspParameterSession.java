@@ -10,6 +10,7 @@ import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
 import de.drremote.dsp408controller.core.library.CompactCrossoverRecord;
 import de.drremote.dsp408controller.core.library.CompactScalar;
 import de.drremote.dsp408controller.core.library.DspFieldLocation;
+import de.drremote.dsp408controller.core.library.Dsp408V0104pSettings;
 import de.drremote.dsp408controller.core.library.MuteReadSpec;
 import de.drremote.dsp408controller.core.library.PeqFieldLocation;
 import de.drremote.dsp408controller.core.net.DspClient;
@@ -374,6 +375,20 @@ public final class DspParameterSession {
 
     byte[] readFreshRecord(int address, int length) throws IOException {
         return readFreshRecord(address, length, false);
+    }
+
+    CompactCrossoverRecord readDsp408Crossover(DspChannel channel) throws IOException {
+        synchronized (firWriteLock) {
+            requireConnectedSession();
+            String firmware = catalog.deviceVersion();
+            if (catalog.library().hasFirFeatures()
+                    || !("DSP408 V0104".equals(firmware) || "DSP408 V0104P".equals(firmware))) {
+                throw new UnsupportedDspOperationException("Crossover readback requires DSP408 V0104 or V0104P");
+            }
+            byte[] record = readFreshRecord(Dsp408V0104pSettings.crossoverAddress(channel),
+                    Dsp408V0104pSettings.CROSSOVER_SIZE, true);
+            return CompactCrossoverRecord.read(record, 0);
+        }
     }
 
     byte[] readFreshFirCrossoverRecord(int address, int length) throws IOException {

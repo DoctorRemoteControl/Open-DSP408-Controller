@@ -26,6 +26,7 @@ import de.drremote.dsp408.api.BlockDto;
 import de.drremote.dsp408.api.AutoLimitLeaseDto;
 import de.drremote.dsp408.api.AutoLimitStatusDto;
 import de.drremote.dsp408.api.ChannelDto;
+import de.drremote.dsp408.api.CrossoverDto;
 import de.drremote.dsp408.api.CompressorDto;
 import de.drremote.dsp408.api.DeviceInfoDto;
 import de.drremote.dsp408.api.DspInstanceDto;
@@ -452,6 +453,11 @@ public final class DspRuntimeComponent implements DspService {
     @Override
     public ChannelDto getChannel(String channelId) {
         return stateQueries.channel(channelId);
+    }
+
+    @Override
+    public CrossoverDto getCrossover(String channelId) throws IOException {
+        return stateQueries.crossover(channelId);
     }
 
     @Override
