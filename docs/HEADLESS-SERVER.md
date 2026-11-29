@@ -1,11 +1,11 @@
 # Headless Java server
 
 The server runs on Java 21 without a display, browser, Node.js or desktop session.
-Its primary interface is HTTP/JSON. One JVM can manage multiple t.racks DSP408
-and FIR408 processors; each registered device has its own connection, settings
-cache, meter polling and command admission. Registration does not contact a DSP
-unless `autoConnect` is explicitly enabled. Other manufacturers are outside the
-current protocol contract.
+Its primary interface is HTTP/JSON. One JVM can manage multiple t.racks
+processors, each with its own connection, settings cache, meter polling and
+command admission. Consult the [firmware and transport table](../README.md#firmware-profiles)
+for supported models and operations. Registration opens a connection only
+when you enable `autoConnect` or explicitly connect.
 
 ## Install
 
@@ -97,8 +97,9 @@ curl --fail-with-body -X POST "$api/devices" \
 
 Use a Linux path under `/dev` or the Windows `hid:` selector reported by
 DSP Raider on the server host. Omit `usbDevice` for automatic selection when a
-single matching device is attached. Connect the device explicitly with
-`POST /dsps/fir-usb/connection/connect`.
+single matching device is attached. For a 4x4 Mini or Mini Pro, use `"library":"auto"`
+or omit `library`. Connect the USB device explicitly with
+`POST /api/v1/dsps/fir-usb/connection/connect`.
 
 A new registration returns `201` with `{"device":{...},"created":true}`. Repeating
 the same definition returns `200` and `created:false`. A different definition
@@ -117,8 +118,14 @@ curl --fail-with-body "$api/dsps/main/settings-cache"
 curl --fail-with-body "$api/dsps/main/meters"
 ```
 
-Connect performs protocol bootstrap and one complete parameter dump. Subsequent
-state, capabilities and meter GETs use cached server data. Registering or removing
+Connect performs protocol bootstrap and reads settings according to the
+firmware profile. For a complete settings snapshot, check `ready` on the
+cache response. On DSP204/206 V0104/V0104P and DSP408 V0104P, `METER_ONLY`
+allows metering and selected controls. On Mini USB, `READ_ONLY` exposes
+live meters and stored settings from startup or successful link readback.
+Reconnect to reread settings without editing. Check `channelLinksWritable`
+for the separate [checked link editor](CHANNEL-LINK-EDITOR.md). State,
+capabilities and meter GETs use cached server data. Registering or removing
 another device preserves this connection. Connection failure does not remove the
 registration or block unrelated device state. With `autoConnect:true`, the device
 connects after registration and retries according to the runtime's reconnect
@@ -147,10 +154,10 @@ parameter request keys cannot replay a response from its old runtime.
 
 The [parameter API](PARAMETER-API.md) retains its firmware-aware write gates.
 TCP interactive clients can use `verify:false` and `Prefer: wait=0` for
-ACK-only control with immediate busy rejection. Full refresh and per-parameter
-readback remain explicit operations. USB writes require a fresh readback and
-are available for Out8 gain on FIR408 V0113P on Linux. Registration itself does
-not run a complete DSP synchronization. Each processor retains its own queue.
+ACK-only control on supported parameters with immediate busy rejection.
+Checked compact DSP edits and USB writes require verification. See the
+[parameter API write rules](PARAMETER-API.md#write-and-verify). Each processor
+retains its own queue.
 
 Configure `org.ops4j.pax.web` with the intended LAN listening address and HTTP
 port. The API currently assumes a trusted local network; it has no account/login

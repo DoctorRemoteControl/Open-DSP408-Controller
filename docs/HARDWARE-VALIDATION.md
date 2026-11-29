@@ -1,8 +1,10 @@
 # Hardware validation
 
-The physical harness tests the Controller's FIR408 bootstrap, fresh block reads,
-meter traffic and repeated connections. It is intended for the connected
-FIR408 V0113P, not a firmware compatibility claim for every DSP408 model.
+The physical harness tests bootstrap, fresh block reads, meter traffic and
+repeated connections on a FIR408 V0113P over TCP. The
+[Linux USB bench checks](#direct-usb-bench-checks-2026-11-27) cover FIR408 V0113P
+and DSP408 V0104 separately. Mini and Mini Pro USB support was checked
+offline against firmware replies.
 
 ## Run
 

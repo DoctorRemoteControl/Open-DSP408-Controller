@@ -96,7 +96,8 @@ config:update
 `dsp.port` is the TCP port of the DSP.
 `dsp.library` selects `fir408`, `dsp408` or automatic device-version detection before the startup dump.
 `auto.connect` automatically connects to the DSP when the component is activated.
-`auto.read.on.connect` is retained for compatibility; every connection now performs a verified full dump.
+`auto.read.on.connect` is retained for compatibility. Startup reads follow the
+connected firmware profile. See the [firmware support table](../../README.md#firmware-profiles).
 `meter.poll.interval.ms` controls the single central DSP meter poller. API clients read its cache.
 `volume.step.db` is the step size for `louder` and `quieter` in the volume room.
 `dsps` contains optional additional DSPs as `id=ip` or `id=ip:port`.

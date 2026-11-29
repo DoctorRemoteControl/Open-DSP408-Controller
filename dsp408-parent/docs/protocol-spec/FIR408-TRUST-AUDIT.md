@@ -1,182 +1,167 @@
 # FIR408 Library Trust Audit
 
-Stand: 2026-11-27
-Gerät der Live-Prüfung: `FIR408 V0113P`
+This audit records checks on `FIR408 V0113P` as of 2026-11-27.
 
-## Sicherheitsregel im Controller
+## Controller readback rules
 
-Beim FIR408 werden Speicherstellen nur noch als Gerätebestätigung verwendet,
-wenn ihr Library-Status eindeutig `observed`, `confirmed` oder `verified`
-enthält und nicht gleichzeitig als `predicted`, `inferred`, `derived`,
-`partial`, `unknown`, `absent` oder `unsupported` gekennzeichnet ist.
+The Controller uses a FIR408 storage location as device confirmation only
+when its library status includes `observed`, `confirmed` or `verified`.
+Statuses that also include `predicted`, `inferred`, `derived`, `partial`,
+`unknown`, `absent` or `unsupported` are ineligible.
 
-Ein vollständiger Blockscan darf dadurch keine gesendeten Werte mehr mit
-vermuteten Daten überschreiben. Die normale DSP408-Library bleibt von dieser
-strikten FIR408-Regel unberührt.
+This rule prevents a complete block scan from overwriting sent values with
+assumed device data. It applies to the FIR408 library.
 
-## Schreibsperre für normale APIs
+## Write restrictions for normal APIs
 
-HTTP, Shell, Matrix und JSON-Presets laufen durch dieselbe zentrale
-Schreibprüfung. Ein nicht bestätigter FIR408-Schreibpfad wird vor dem
-Netzwerkversand abgebrochen. HTTP meldet dafür `409 unsupported_operation`;
-Shell und Matrix melden `Unsupported`.
+HTTP, shell, Matrix and JSON presets use the same centralized write check.
+An unconfirmed FIR408 write is rejected before transmission. HTTP returns
+`409 unsupported_operation`. The shell and Matrix report `Unsupported`.
 
-| Bereich | Normal freigegeben |
-|---|---|
+| Operation | Supported channels |
+| --- | --- |
 | Phase | InA–InD, Out1–Out8 |
-| Output-PEQ | Out1–Out8 |
-| Input-PEQ | InA–InD |
-| Input-GEQ | keiner; auf FIR408 nicht vorhanden |
-| Input-Gate | InA–InD |
-| IIR-Crossover HP/LP | Out1–Out8 |
-| Input-Kompressor | InA–InD |
-| FIR/IIR-Verarbeitungsmodus | Out1–Out8 |
-| FIR-Generator | Out1, Out2 und Out8 |
-| externer FIR-Upload | InA, InB, Out1 und Out8 |
+| Output PEQ | Out1–Out8 |
+| Input PEQ | InA–InD |
+| Input GEQ | Unavailable on FIR408 |
+| Input gate | InA–InD |
+| IIR crossover HP/LP | Out1–Out8 |
+| Input compressor | InA–InD |
+| FIR/IIR processing mode | Out1–Out8 |
+| FIR generator | Out1, Out2 and Out8 |
+| External FIR upload | InA, InB, Out1 and Out8 |
 
-Beim Output-Crossover ist das aktuelle FIR408-Befehlsformat direkt auf Out1
-und Out8 beobachtet. Die Ausgangsnummer ist linear und entspricht den bereits
-bestätigten Gain-, Mute-, Matrix- und PEQ-Befehlen. Alle acht Ausgänge sind
-verfügbar. Der Controller übernimmt beim Schreiben das gespeicherte Q-Byte
-und prüft danach beide Filter des Ausgangs. Für den FIR/IIR-Modusbefehl
-liegen Markerprüfungen aller acht Ausgänge vor. Eingangs-Crossover bleiben
-gesperrt. Die Kurzform für Eingänge stammt aus DSP408-Aufzeichnungen, und
-der FIR408-Editor stellt die Eingangsfilter außerhalb der sichtbaren
-Bedienfläche dar.
+The current FIR408 output crossover command format was observed on Out1 and
+Out8. The output selector is linear and follows the confirmed gain, mute,
+matrix and PEQ commands. All eight outputs are available. The Controller
+preserves the stored Q byte during a write and then checks both output
+filters. Marker tests cover the FIR/IIR mode command on all eight outputs.
+Input crossover writes remain disabled. Their short command format comes
+from DSP408 captures, and the FIR408 editor places the input filters outside
+its visible control area.
 
-Der Raw-Befehl bleibt absichtlich verfügbar, um neue Protokollfelder
-kontrolliert zu untersuchen. Er umgeht die Schreibprüfung und ist deshalb kein
-normaler Fernsteuerungsweg.
+The raw command remains available for protocol investigation. It bypasses
+the write check and is intended for diagnostics.
 
-Der direkte HTTP-Gain-Pfad wird außerdem nur noch als
-`/channels/{channelId}/gain` erkannt. Dadurch überschreibt er nicht mehr die
-verschachtelten PEQ- und GEQ-Gain-Endpunkte.
+The HTTP gain handler matches the exact path `/channels/{channelId}/gain`.
+Nested PEQ and GEQ gain endpoints have their own handlers.
 
-## Automatisch zugelassene Readbacks
+## Confirmed readback
 
-| Bereich | Zugelassener Umfang | Grundlage |
-|---|---:|---|
-| Gain | InA–InD, Out1–Out8 | Live-Markerprüfung und kompletter 32-Block-Scan |
-| Mute | alle 12 Kanäle bei erkannter Firmware FIR408 V0113P | einzelner Bitwechsel mit zwei übereinstimmenden Wiederherstellungs-Dumps pro Kanal |
-| Phase | InA–InD, Out1–Out8 | kanalweiser 0°/180°/0°-Marker mit drei vollständigen 32-Block-Dumps |
-| Delay | alle 12 Kanäle | kontrollierte Write/Read-Differenzen |
-| Matrix-Routing | Out1–Out8 | alle Ausgangsmasken beobachtet |
-| Matrix-Crosspoint-Gain | 32 Crosspoints | vollständiger Dump-Diff |
-| Output-Crossover | Out1–Out8 | Original-GUI-Werte gegen vollständigen Live-Dump geprüft; aktive Flanken und Bypass bestätigt |
-| Output-PEQ | Out1–Out8 | alle Werte, Filtertypen und Bypass-Bits gegen Original-GUI und Live-Dump geprüft |
-| Input-PEQ | InA–InD | differenzierte Feldmarker in InA/InD, GUI-Dump-Abgleich in InB/InC und Bypass-Prüfung aller Bänder |
-| Input-Gate | InA–InD | Marker für alle Felder in InA/InD, Attack-Marker und GUI-Dump-Abgleich in InB/InC |
-| Input-Kompressor | InA–InD | vollständige Records gegen die Original-GUI geprüft |
-| Limiter-Parameter | Out1–Out8 | vollständiger Min/Max-Write/Read-Diff |
-| Runtime-Meter | physischer Payload und dB-Kalibrierung | FIR408-LAN-Messreihe |
-| Runtime-Limiterstatus | Out1–Out8 Bitmaske | Zuordnung der Anzeigen im Originaleditor mit Emulator geprüft |
+| Operation | Scope | Evidence |
+| --- | --- | --- |
+| Gain | InA–InD, Out1–Out8 | Live marker test and complete 32-block scan |
+| Mute | All 12 channels on recognized FIR408 V0113P | Single bit change and two matching restoration dumps per channel |
+| Phase | InA–InD, Out1–Out8 | Per-channel 0°/180°/0° markers and three complete 32-block dumps |
+| Delay | All 12 channels | Controlled write and read differences |
+| Matrix routing | Out1–Out8 | Observed all output masks |
+| Matrix crosspoint gain | 32 crosspoints | Difference between complete dumps |
+| Output crossover | Out1–Out8 | Original editor values checked against a complete live dump, including active slopes and bypass |
+| Output PEQ | Out1–Out8 | Values, filter types and bypass bits checked against the original editor and live dump |
+| Input PEQ | InA–InD | Distinct field markers on InA and InD, editor values checked against the dump on InB and InC, and bypass checked on every band |
+| Input gate | InA–InD | Markers for all fields on InA and InD, attack markers and editor values checked against the dump on InB and InC |
+| Input compressor | InA–InD | Complete records checked against the original editor |
+| Limiter parameters | Out1–Out8 | Complete min/max write and read differences |
+| Runtime meters | Physical payload and dB calibration | FIR408 LAN measurements |
+| Runtime limiter status | Out1–Out8 bitmask | Editor indicator mapping checked in emulation |
 
-## Nicht als Bestätigung zugelassene Readbacks
+## Unconfirmed readback
 
-| Bereich | Grund | Verhalten |
-|---|---|---|
-| Testtonquelle und Sinusfrequenz | Die DSP408-Altpositionen in Block `0x1C` tragen auf FIR408 die PEQ-Bypass-Masken von InA und InB. Beim aufgezeichneten Wechsel auf Sinus blieb der Block unverändert. | Der Controller verwendet für FIR408 keinen Block-Decoder für den Testton. Die `0x39`-Schreibframes sind belegt. |
-| Input-GEQ | auf FIR408 laut Library nicht vorhanden | Decoder leer, Schreibzugriff gesperrt |
-| historischer Output-Kompressor | falsche Alt-Hypothese; FIR408-Kompressor liegt auf InA–InD und die alten Adressen überlappen Output-PEQ | als `stale` markiert und nicht verwendet |
-| Crossover Inputs | aus DSP408 oder Stride vorhergesagt | keine Gerätebestätigung |
-| Flankensteilheit bei gebypasstem Crossover | Die beiden Bytes nach den aktiven Filtermodi enthalten Q-Indizes. | Frequenz und Bypass bleiben lesbar. Eine gemerkte Flankensteilheit erscheint als unbestätigt. Ohne gemerkte Auswahl bleibt sie `null`. |
-| Output-PEQ Filtertyp-Defaults | Library-Baseline nur vorhergesagt | nicht mehr als Fallback für Teilwrites benutzt |
+| Operation | Evidence | Behavior |
+| --- | --- | --- |
+| Test tone source and sine frequency | FIR408 uses the classic DSP408 block `0x1C` locations for the InA and InB PEQ bypass masks. The captured switch to sine left the block unchanged. | The Controller provides no block decoder for FIR408 test tone. The `0x39` write frames are documented. |
+| Input GEQ | The library marks it unavailable on FIR408. | The decoder yields no values and the write is blocked. |
+| Historical output compressor | The FIR408 compressors are on InA–InD. The earlier address hypothesis overlaps output PEQ. | The library marks the old mapping as `stale` and the Controller skips it. |
+| Input crossover | Locations were inferred from DSP408 or channel stride. | The Controller supplies no device confirmation. |
+| Slope of a bypassed crossover | The two bytes after the active filter modes hold Q selectors. | Frequency and bypass are readable. A remembered slope remains unconfirmed. With no remembered selection, the value is `null`. |
+| Output PEQ default filter types | The baseline only predicts these defaults. | Partial writes have no fallback to these defaults. |
 
-## Meter-Vertrauen
+## Meter evidence
 
-Die LAN-Messreihe belegt die physische `0x40`-Antwort und die empirische
-Pegelskala des Controllers. Der v1.12-Editor ordnet die zwölf Slots der Reihe
-nach InA–InD und Out1–Out8 zu. Der Editor nutzt die unteren vier Bits an
-Payload-Offset 40 für Eingangs-Kompressor- und Limit-Anzeigen abhängig vom
-Ratio-Wert. Bei den aufgezeichneten CLIP-Wechseln aller vier Eingänge blieb
-dieses Byte `00`. An Offset 41 liegen die acht
-Ausgangs-Limiterbits. Der Editor prüft vor der Anzeige zusätzlich die
-Reglerpositionen für Ratio und Threshold. Die Bitzuordnung stammt aus dem
-Editor-/Emulatortest. Ein eigenständiger physischer Test aller acht
-Limiteranzeigen bleibt offen. Die Bytes 42 bis 45 speisen die
-DSP-Auslastungsanzeige des Editors. Die Einheit des Firmware-Rohwerts
-bleibt offen.
+The LAN measurements establish the physical `0x40` reply and empirical
+Controller level scale. The v1.12 editor maps the twelve slots to InA–InD
+followed by Out1–Out8. The low four bits at payload offset 40 supply the
+input compressor and limit indicators, gated by the stored ratio. This byte
+stayed `00` through the captured CLIP transitions on all four inputs.
+Offset 41 holds the eight output limiter bits. The editor checks the ratio
+and threshold control positions before displaying its indicators. The bit
+mapping comes from editor and emulator testing. Individual physical testing
+of the eight limiter indicators remains open. Bytes 42 through 45 feed the
+editor's DSP load display. The unit of the raw firmware value remains unknown.
 
-Für `FIR408 V0113P` wertet der Controller die gemessenen CLIP-Grenzen je
-Kanal aus den gepackten Float32-Slots aus. Die HTTP-API liefert `clipActive`
-als `null`, wenn der Slot-Wert zwischen den beobachteten OFF- und ON-Grenzen
-liegt. `clipThresholdConfirmed` kennzeichnet dabei die vorhandene Messreihe.
-Ohne gemeldete Firmwareversion nutzt Java den früheren Schätzwert für InA
-und InB.
+For `FIR408 V0113P`, the Controller evaluates the measured per-channel CLIP
+boundaries from the packed Float32 meter slots. HTTP returns `clipActive:null`
+when the slot value lies between the observed OFF and ON bounds.
+`clipThresholdConfirmed` indicates that measurements are available. Before
+Java receives the firmware identity, it uses the earlier estimate for InA
+and InB.
 
-Die HTTP-API unterscheidet deshalb:
+The HTTP API exposes separate flags for the available evidence.
 
-- `levelConfirmedFromDevice`: echter Runtime-Payload empfangen
-- `channelMappingConfirmed`: die Library kennzeichnet die Zuordnung der Meter-Slots als belegt
-- `levelCalibrationConfirmed`: Raw-to-dB-Modell am FIR408 gemessen
-- `limiterMappingConfirmed`: die Library kennzeichnet die Zuordnung der Limiter-Bits als belegt
+- `levelConfirmedFromDevice` means the runtime received a real meter payload.
+- `channelMappingConfirmed` means the library marks the meter slot mapping as confirmed.
+- `levelCalibrationConfirmed` means the raw-to-dB model was measured on FIR408.
+- `limiterMappingConfirmed` means the library marks the limiter bit mapping as confirmed.
 
-## FIR-Upload und Filterwerte
+## FIR upload and filter values
 
-Der Controller setzt beim externen FIR-Upload zuerst den Namen mit `0x5B`,
-sendet die `0x4E`-Koeffizientenblöcke in aufsteigender Reihenfolge und setzt
-bei Eingängen abschließend den gespeicherten Bypass mit `0x4F` auf null.
-Nach den ACKs prüft er Dateiname, Tap-Anzahl sowie den Eingangs-Bypass oder
-den Ausgangsfiltertyp. Bei 512 Taps prüft er auf InA, InB und Out8 zusätzlich
-jedes Koeffizientenwort über `0x56`. Auf Out1 prüft die Implementierung die
-Metadaten. Die archivierten externen Out1-Proben enden vor dem Startfenster
-630. Die Prüfungen beziehen sich auf den gespeicherten Zustand.
+For an external FIR upload, the Controller sets the name with `0x5B`, sends
+the `0x4E` coefficient blocks in ascending order, and clears input bypass
+with `0x4F`. After the ACKs it checks the file name, tap count and input
+bypass or output filter type. For 512 taps it also checks every coefficient
+word via `0x56` on InA, InB and Out8. On Out1 it verifies metadata. The
+archived Out1 samples for external uploads end before the start window 630.
+These checks verify the stored state.
 
-Die v1.12-Formressource belegt Bartlett (`0x01`) und Hanning (`0x02`).
-Der Controller akzeptiert beide Namen und behält die bisherigen Aliasse bei.
-Für FIR408 V0113P berechnet der Controller den angezeigten PEQ-Q-Wert
-als Näherung aus dem gelesenen Selektor. Für Schreibbefehle bleiben der
-Selektor und die bisherige Umrechnung eingegebener Q-Werte maßgeblich.
+The v1.12 form resource establishes Bartlett (`0x01`) and Hanning (`0x02`).
+The Controller accepts both names and keeps the earlier aliases. On FIR408
+V0113P it estimates the displayed PEQ Q from the read selector. Writes use
+the selector and the existing conversion for entered Q values.
 
-Die Katalogbelege und Firmware-Grenzen stehen im FIR408-Katalogaudit
-(`docs/FIR408-LIBRARY-AUDIT.md`) des [DSP408-Raider-Projekts](https://github.com/DoctorRemoteControl/DSP408-Raider).
+See the [FIR408 catalog audit in DSP408 Raider](https://github.com/DoctorRemoteControl/DSP408-Raider/blob/main/docs/FIR408-LIBRARY-AUDIT.md)
+for catalog evidence and firmware limits.
 
-## Phase-Verifikation
+## Phase verification
 
-Der Raider-Prüfer `Fir408PhaseReadVerifier` hat für jeden der zwölf Kanäle
-separat `0° -> 180° -> 0°` geschrieben und nach jedem Zustand alle Blöcke
-`0x00..0x1F` gelesen. Pro Kanal änderte sich genau ein Byte, die gespeicherten
-`u16le`-Werte waren jeweils `0 -> 1 -> 0`, und jeder Wiederherstellungs-Dump
-entsprach dem zugehörigen 0°-Dump bytegenau. Auch der vollständige Endzustand
-entsprach dem Ausgangsdump.
+The Raider verifier `Fir408PhaseReadVerifier` wrote `0° -> 180° -> 0°` on
+each of the twelve channels and read all blocks `0x00..0x1F` at each step.
+Exactly one byte changed per channel. The stored `u16le` values followed
+`0 -> 1 -> 0` and each restoration dump matched its 0° dump byte for byte.
+The complete final state also matched the baseline dump.
 
-Elf der zwölf aus der normalen DSP408-Library übernommenen Speicherstellen
-waren für den FIR408 falsch; nur Out2 lag zufällig an derselben Position.
-Die API gibt Phase und Delay nun zusammen mit ihren eigenen
-`ConfirmedFromDevice`-, `Dirty`- und `lastUpdateSource`-Feldern aus.
+Eleven of the twelve locations inherited from the baseline DSP408 library
+were incorrect for FIR408. Out2 happened to use the same location. The API
+reports separate `ConfirmedFromDevice`, `Dirty` and `lastUpdateSource`
+fields for phase and delay.
 
-## Gate-Verifikation
+## Gate verification
 
-Der Raider-Prüfer `Fir408GateReadVerifier` hat für InA und InD jedes der vier
-Gate-Felder einzeln auf einen weit entfernten Markerwert gesetzt und danach
-sofort das vollständige Originaltupel wiederhergestellt. Vor und nach jedem
-Schritt wurden alle Blöcke `0x00..0x1F` gelesen. Attack, Release und Hold
-änderten jeweils beide Bytes des gespeicherten `u16le`-Werts; Threshold blieb
-im gültigen Bereich unter 256 und änderte deshalb nur das Low-Byte.
+The Raider verifier `Fir408GateReadVerifier` set each of the four gate fields
+on InA and InD to a distinct marker far from the original value, one at a
+time, then immediately restored the complete original tuple. It read every
+block in `0x00..0x1F` before and after each step. Attack, release and hold
+changed both bytes of the stored `u16le`. The valid threshold range stays
+below 256, so only its low byte changed.
 
-Beobachtete Payload-Offsets:
-
-| Eingang | Block | Attack | Release | Hold | Threshold |
-|---|---:|---:|---:|---:|---:|
+| Input | Block | Attack offset | Release offset | Hold offset | Threshold offset |
+| --- | --- | ---: | ---: | ---: | ---: |
 | InA | `00` | 29 | 31 | 33 | 35 |
 | InD | `08` | 43 | 45 | 47 | 49 |
 
-Alle acht Markerläufe wurden bytegenau zurückgesetzt; auch der vollständige
-Enddump entsprach dem Ausgangsdump. Die vererbten InD-Positionen waren falsch.
-Die anschließend abgelesenen Original-GUI-Werte von InB und InC stimmen
-bytegenau mit den aus dem 138-Byte-Stride ermittelten Speicherstellen überein.
-Der Hardwaretest vom 26. November bestätigt dort zusätzlich die
-Attack-Speicherstellen mit reversiblen Markern. HTTP `state` liefert alle
-vier Eingänge als bestätigte `inputGates`.
-Shell- und Matrix-`state` verwenden dieselben Core-Zustände.
+All eight marker runs restored the exact bytes and the complete final dump
+matched the baseline. The inherited InD positions were incorrect. The
+subsequent original editor readings for InB and InC matched the locations
+calculated from a 138-byte stride. The 26 November hardware test independently
+confirmed the attack locations with reversible markers. HTTP `state` returns
+all four inputs as confirmed `inputGates`. Shell and Matrix `state` use the
+same core state.
 
-## Nächste kontrollierte Prüfungen
+## Open verification work
 
-1. Die zwölf Meter-Slots und acht Ausgangs-Limiteranzeigen einzeln mit
-   unterscheidbaren Signalen am Gerät prüfen.
-2. Input-Crossover einzeln bestätigen, bevor dessen normaler Schreibpfad
-   freigegeben wird.
-3. Weitere FIR-Uploads per Readback prüfen und den aktiven Audio-Pfad bei
-   geändertem Eingangs-Bypass messen.
-4. Bei gebypassten Crossovern prüfen, ob der Editor die erinnerte Steilheit
-   außerhalb des normalen Parameterdumps gespeichert wird.
+1. Test the twelve meter slots and eight output limiter indicators individually
+   with distinguishable signals on the DSP.
+2. Confirm each input crossover before enabling its normal write path.
+3. Verify more FIR uploads through readback and measure the active audio path
+   when input bypass changes.
+4. Check whether the editor stores a bypassed crossover's remembered slope
+   outside the ordinary settings dump.

@@ -1,132 +1,82 @@
-# open-DSP-408
+# Open DSP408 Controller
 
-Java 21 / OSGi controller for t.racks DSP 204, DSP 206, DSP 408, FIR408, 4x4 Mini
-and 4x4 Mini Pro. The Maven
-reactor is in [`dsp408-parent`](dsp408-parent/README.md); it contains the core
-protocol client, runtime service, shell, HTTP API, Matrix integration and Karaf
-features.
+Java 21 controller for t.racks DSP204, DSP206, DSP408, FIR408, 4x4 Mini and
+4x4 Mini Pro processors. It runs on Apache Karaf and provides an HTTP/JSON
+API, an optional browser interface, a Karaf shell and a Matrix integration.
+The server connects to the DSP by TCP or USB HID, depending on the firmware.
 
-Use the [headless Java server](docs/HEADLESS-SERVER.md) to register and control
-multiple DSPs through its persistent HTTP API. The server runs without a display
-or browser. The [mobile LAN controller](docs/MOBILE-LAN-APP.md) is optional.
+## Get started
 
-The server connects to processors over TCP or [USB HID](dsp408-parent/dsp408-runtime/README.md#direct-usb-on-linux-and-windows).
-On Linux and Windows, USB reads the operations listed for the connected firmware.
-On Linux, FIR408 V0113P also supports verified Out8 gain changes over USB.
-See the [hardware validation](docs/HARDWARE-VALIDATION.md#direct-usb-bench-checks-2026-11-27)
-for the scope of the physical tests.
+| If you want to… | Start here |
+| --- | --- |
+| Run a server on Linux | [Install the packaged server and configure systemd](docs/SERVER-INSTALLATION.md) |
+| Use a phone or desktop browser | [Enable the LAN controller and open `/app/`](docs/MOBILE-LAN-APP.md#install-and-connect) |
+| Use the API | [Register a TCP or USB device and connect](docs/HEADLESS-SERVER.md#register-and-operate-devices) |
+| Add the controller to an existing Karaf installation | [Install the Karaf features](dsp408-parent/README.md#quick-start-with-karaf) |
+| Build and test the source | [Build and test](#build-and-test) |
+
+Once the server is running, check its HTTP listener and list configured devices.
+These requests work before you attach or register a DSP.
+
+```sh
+api=http://localhost:8181/api/v1
+curl --fail-with-body "$api/health"
+curl --fail-with-body "$api/dsps"
+```
+
+The packaged server starts with an empty device registry. After registering and
+connecting a device, replace `main` in the example with its registered ID. Read
+its capabilities before a write and use the meters endpoint to inspect live
+values from the server cache.
+
+```sh
+curl --fail-with-body "$api/dsps/main/capabilities"
+curl --fail-with-body "$api/dsps/main/meters"
+```
 
 ## Firmware profiles
 
-| Identity | TCP | USB HID reads |
+| Device identity | TCP | USB HID |
 | --- | --- | --- |
-| `DSP408 V0104` | Live meters and firmware-gated settings reads and writes | Live meters and settings reads |
-| `FIR408 V0113P` | Live meters and firmware-gated settings reads and writes | Live meters and settings reads |
-| DSP204 and DSP206 V0104 / V0104P | Live meters and crossover reads. Checked crossover edits on independent channels. | Live meters and crossover reads |
-| `DSP408 V0104P` | Live meters and read-only crossover, dynamics and test tone | Live meters and read-only crossover, dynamics and test tone |
-| `4x4MINI V010` and `4x4MINIPRO V010` | Unavailable | Live meters and read-only channel settings |
+| `DSP408 V0104` | Live meters, settings reads, firmware-gated writes and checked link edits | Live meters, settings reads and link readback |
+| `DSP408 V0104P` | Live meters, crossover, dynamics and test-tone readback, and checked link edits | Live meters and readback for crossover, dynamics, test tone and links |
+| DSP204 and DSP206 V0104 / V0104P | Live meters, restricted settings reads and checked edits for supported controls, including channel links | Live meters and reads for crossover and channel links |
+| `FIR408 V0113P` | Live meters, settings reads, firmware-gated writes and link readback | Live meters, settings reads and link readback. Linux also supports verified Out8 gain writes. |
+| `FIR408 V0115P` | Editor-scale meters, channel link reads and checked link group edits. Link edits have their own firmware gate. | Editor-scale meters and channel link reads |
+| `4x4MINI V010` and `4x4MINIPRO V010` | Unavailable | Live meters, stored settings and link readback for four inputs and four outputs. Checked link edits require a verified Linux HID endpoint. |
 
-The controller selects its catalog from the device identity.
-[DSP408 V0104](dsp408-parent/docs/protocol-spec/DspLib-408.json) parameter
-readback uses 29 blocks through `0x1C`, ending in 48 data bytes.
-[FIR408 V0113P](dsp408-parent/docs/protocol-spec/DspLib-408-fir.json) uses
-32 blocks through `0x1F`, ending in six data bytes. The preceding blocks carry
-50 bytes on both profiles. For DSP408 V0104, a complete matrix
-gain word above 280 is unknown and unconfirmed, and the read source retains
-the raw value. Use the [capabilities API](docs/PARAMETER-API.md) to check
-which parameters can be written on the connected device.
+The cache phase is `METER_ONLY` on DSP204/206 V0104/V0104P and DSP408 V0104P.
+Supported controls remain available in this phase. The Mini and Mini Pro report
+`READ_ONLY` for their settings cache. The Controller reads stored values at
+connection and updates them after a verified link edit. To reread settings
+without editing, reconnect. USB selectors and host permissions are described in the
+[USB setup guide](dsp408-parent/dsp408-runtime/README.md#direct-usb-on-linux-and-windows).
 
-For the restricted profiles, the Controller shows the physical inputs and
-outputs and reads the model's output ratio and limiter threshold blocks on
-connection for the front-panel LIMIT indicators. On DSP204 and DSP206, the channel API includes
-the read-back high-pass and low-pass frequencies, slopes and bypass states.
-The settings cache reports `METER_ONLY` for these restricted sessions.
-On DSP204 and DSP206 over TCP, Gain, Mute and Delay are available on the
-physical channels only. Each write requires an independent target and
-verifies the stored setting and every link word in the selected bank after
-the ACK. Phase and full settings operations are unavailable on these
-profiles. Reconnect to refresh the stored values and LIMIT settings. These
-profiles have been verified offline against firmware replies.
+The operation references give the firmware, readback and editing rules for
+[gain, mute, phase and delay](docs/PARAMETER-API.md#discover-support),
+[channel links](docs/CHANNEL-LINK-EDITOR.md),
+[classic and FIR crossover](dsp408-parent/dsp408-http/README.md#dsp408-crossover-readback),
+[compact crossover](dsp408-parent/dsp408-http/README.md#compact-dsp-crossover)
+and [live meters](dsp408-parent/dsp408-http/README.md#runtime-meters).
+For compact DSPs, see also [parametric EQ](dsp408-parent/dsp408-http/README.md#compact-dsp-parametric-eq),
+[the routing matrix](dsp408-parent/dsp408-http/README.md#compact-dsp-matrix),
+[dynamics](dsp408-parent/dsp408-http/README.md#compact-dsp-dynamics) and
+[test tone](dsp408-parent/dsp408-http/README.md#dsp-test-tone).
+[Presets and channel labels](dsp408-parent/dsp408-http/README.md#json-presets)
+have separate capability flags.
 
-The 4x4 Mini and Mini Pro USB profiles expose four inputs and four outputs.
-The Controller reads gain, mute and polarity for every channel, plus output
-delay and crossover settings, on connection. Live meters use the device's
-digital editor scale and expose the shared input signal and clip indicators and
-the per-output compressor indicator. The settings cache reports `READ_ONLY`.
-Reconnect to reread stored settings. These profiles have been verified offline
-against firmware replies. [Mini USB meter and settings API](dsp408-parent/dsp408-http/README.md#runtime-meters)
-
-On DSP204 and DSP206 over TCP, the browser, shell crossover actions and
-`POST /api/v1/channels/{channelId}/crossover/hp` or `/lp` support checked
-edits. Each edit compares both stored filters with the last confirmed
-settings and checks the selected bank's link masks before sending. The target
-must be independent. The Controller checks both filters and every link mask
-again after the ACK. Set an active slope and clear bypass in one edit when
-enabling a bypassed filter. See the [HTTP request and readback](dsp408-parent/dsp408-http/README.md#compact-dsp-crossover).
-
-On DSP204 and DSP206 V0104/V0104P over TCP, the browser's **Parametric EQ**
-section and the individual PEQ HTTP and shell actions read and edit the eight
-input bands or nine output bands of each physical channel. Each edit requires
-an independent target and verifies the complete channel, bypass masks and link
-bank after the ACK. [PEQ requests and readback](dsp408-parent/dsp408-http/README.md#compact-dsp-parametric-eq)
-
-On DSP204 and DSP206 V0104/V0104P over TCP, each output card's **Routing
-matrix** section and the matrix API and shell actions read and edit its InA
-and InB routes and mix gains. The Controller verifies the full row and the output bank's
-link words after each ACK. [Matrix requests and readback](dsp408-parent/dsp408-http/README.md#compact-dsp-matrix)
-
-On DSP204 and DSP206 V0104/V0104P over TCP, the **Dynamics** section on
-each physical channel card exposes the input gate or the output compressor
-and limiter. The same controls are available through the API and shell.
-Edits require an independent channel and verified full-record readback.
-[Dynamics controls and readback](dsp408-parent/dsp408-http/README.md#compact-dsp-dynamics)
-
-Open **Crossover** on a channel to read both filters. DSP408 V0104 and
-DSP204/206 V0104 or V0104P support LAN edits on independent physical channels.
-The editor checks the current group before editing. The Controller checks both
-filters and every link word in the bank before and after the write. **Channel
-links** shows the freshly read owners and members, including on DSP408 V0104P
-and FIR408 V0113P/V0115P. USB, DSP408 V0104P and FIR408 V0113P output
-crossovers are read-only in the browser. **Compare output
-crossovers** reads the physical outputs and lets you choose the rows to display.
-[Crossover and link readback](dsp408-parent/dsp408-http/README.md#dsp408-crossover-readback)
-
-On **DSP408 V0104** and **FIR408 V0115P** over LAN, **Channel links**
-also creates and dissolves groups after a preview. Creating a group copies
-the lowest channel's processing settings to its new members, including FIR
-coefficients on the FIR408. Dissolving keeps each member's current settings.
-[Link editor and API](dsp408-parent/dsp408-http/README.md#dsp408-channel-links)
-
-On recognized DSP408 V0104 and FIR408 V0113P processors, **Presets** exports
-a JSON snapshot. Over LAN it can recall F00 or U01–U19 and store into U01–U19.
-**Channel name** reads the device label and verifies a rename over LAN.
-[Preset and channel operations](dsp408-parent/dsp408-http/README.md#json-presets)
-
-On **DSP408 V0104P**, the dynamics panel and individual API reads show the
-four input gates and eight output compressors and limiters. Individual
-dynamics queries read fresh settings. The profile keeps the `METER_ONLY`
-cache phase and rejects settings writes. The original ARM firmware
-confirmed the configuration positions and replies in emulation.
-
-The browser's **Test tone** panel reads the global source and stored sine
-frequency on DSP408 V0104 and V0104P over LAN and USB and on DSP204 and DSP206
-V0104/V0104P over LAN. On DSP408 V0104 and both compact models, a LAN change
-requires a DSP acknowledgment and readback of both stored words. **Analog
-input** switches the generator off.
-[Test-tone controls and API](dsp408-parent/dsp408-http/README.md#dsp-test-tone)
-
-## Install a server
-
-Use the [server archive and systemd instructions](docs/SERVER-INSTALLATION.md)
-for an offline-installable Java server with persistent state, updates and rollback.
-Successful CI runs provide tar.gz/ZIP build artifacts with source provenance and
-checksums. No source build or browser runtime is needed on the installed host.
+The [hardware validation log](docs/HARDWARE-VALIDATION.md) records the tested
+firmware, transport and operations. It includes physical FIR408 V0113P TCP
+tests, DSP408 V0104 and FIR408 V0113P Linux USB reads and a reversible FIR408
+V0113P Out8 gain change over Linux USB. Mini USB support was checked against
+firmware replies offline. Native Windows operation with an attached DSP
+remains unverified.
 
 ## Build and test
 
 Use Java 21, Maven, Git, Bash and Python 3. This checkout builds against the
 source commit of the companion protocol repository recorded in
-[`ci/protocol-revision`](ci/protocol-revision):
+[`ci/protocol-revision`](ci/protocol-revision).
 
 ```sh
 git clone https://github.com/DoctorRemoteControl/dsp408-protocol.git ../dsp408-protocol
@@ -156,7 +106,7 @@ not a reproducible committed snapshot.
 a read-only token, the pinned public protocol source and a fresh Maven repository.
 After unit verification it checks the read-only command guard, runs 100 loopback
 connection and fault cycles, and exercises the packaged bundles in a fresh Karaf
-with fake DSPs. To run those integration checks locally after `ci/verify.sh`:
+with fake DSPs. Run these integration checks locally after `ci/verify.sh`.
 
 ```sh
 python3 -m unittest discover -s integration -p 'test_*.py'
@@ -177,6 +127,7 @@ evidence. Maven verification and this CI integration use simulated devices.
 - [Headless server and device registry](docs/HEADLESS-SERVER.md)
 - [Optional hosted backend and outgoing bridge](docs/CLOUD-BACKEND.md)
 - [Live updates and conditional writes](docs/LIVE-UPDATES.md)
+- [Create, dissolve or resume a channel link group](docs/CHANNEL-LINK-EDITOR.md)
 - [Mobile LAN controller](docs/MOBILE-LAN-APP.md)
 - [Control latency and network-fault evidence](docs/LATENCY-VALIDATION.md)
 - [Firmware-aware parameter API](docs/PARAMETER-API.md)
@@ -187,11 +138,6 @@ evidence. Maven verification and this CI integration use simulated devices.
 - [HTTP API](dsp408-parent/dsp408-http/README.md)
 - [Runtime configuration](dsp408-parent/dsp408-runtime/README.md)
 - [Protocol evidence and field libraries](dsp408-parent/docs/protocol-spec/README.md)
-
-Managed server mode starts with no devices; static compatibility mode defaults
-to `192.168.0.166:9761`. Build artifacts are
-independent from an installed Karaf instance; a successful build does not
-identify or replace the bundles currently loaded there.
 
 ## License
 

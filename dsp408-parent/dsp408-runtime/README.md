@@ -37,9 +37,12 @@ See [headless server](../../docs/HEADLESS-SERVER.md) for the managed API and sto
 - `dsp.id` - default DSP id, default `main`.
 - `dsp.ip` - default DSP IPv4 address, default `192.168.0.166`.
 - `dsp.port` - default DSP TCP port, default `9761`.
-- `dsp.library` - protocol library selected before the startup dump: `fir408`, `dsp408` or `auto`.
-- `auto.connect` - schedule configured DSP connections after activation; activation does not wait for a device.
-- `auto.read.on.connect` - compatibility flag; every connection performs a verified full parameter dump.
+- `dsp.library` - protocol library selection: `fir408`, `dsp408` or `auto`.
+- `dsp.transport` - `tcp` or `usb` for the static default device.
+- `dsp.usb.device` - optional HID selector when `dsp.transport=usb`.
+- `auto.connect` - schedule configured DSP connections after activation. Activation returns while the device connects.
+- `auto.read.on.connect` - compatibility flag. Startup reads follow the connected firmware profile.
+- `meter.poll.interval.ms` - central meter polling interval.
 - `volume.step.db` - default grouped volume step size.
 - `dsps` - optional additional DSPs as `id=ip` or `id=ip:port`.
 
@@ -47,7 +50,7 @@ The Java configuration methods use underscores, for example `dsp_id()`. In Karaf
 
 ## Responsibilities
 
-- Open and close TCP connections.
+- Open and close TCP and USB HID connections.
 - Maintain one `DspState` per configured DSP.
 - Translate API calls into core controller calls.
 - Return DTOs and raw transmitted frame info.
@@ -113,7 +116,18 @@ property to select a single matching interface automatically.
 {"id":"fir-usb","transport":"usb","library":"fir408","usbDevice":"/dev/hidraw6"}
 ```
 
-Both platforms support identification, settings reads and meters over USB.
+The USB transport provides identification, settings reads and meters for
+supported profiles on Linux and Windows. The
+[hardware validation log](../../docs/HARDWARE-VALIDATION.md#direct-usb-bench-checks-2026-11-27)
+describes the Linux bench tests and Windows enumeration check.
+
+For 4x4 Mini and Mini Pro, use `auto` library selection. These sessions
+expose four inputs and four outputs over USB. The `READ_ONLY` cache phase
+indicates that stored channel settings are available without a full cache
+refresh. The runtime reads them at startup and republishes verified settings
+after a successful [checked link edit](../../docs/CHANNEL-LINK-EDITOR.md).
+Reconnect to reread settings without editing. See the
+[Mini USB settings and meter fields](../dsp408-http/README.md#runtime-meters).
 
 In the bundled browser UI, open **Add USB device** when the Controller uses
 the managed registry. Enter an ID and, if several devices are attached, the

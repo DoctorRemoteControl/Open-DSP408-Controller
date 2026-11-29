@@ -15,7 +15,11 @@ Core `isConnected()` requires a completed handshake and observed startup
 sequence. Runtime settings synchronization follows bootstrap and reports its
 own state through `SettingsCacheDto`; a connected transport alone does not
 mean that every parameter block is available. Check `ready` and `phase` before
-using a complete settings snapshot. Cached values retained after disconnect
+using a complete settings snapshot. Restricted classic profiles report
+`METER_ONLY` while serving selected settings reads and controls. The Mini
+USB profiles report `READ_ONLY` and serve stored settings read at startup
+or after a successful [checked link edit](../../docs/CHANNEL-LINK-EDITOR.md).
+Both phases have `ready:false`. Cached values retained after disconnect
 are historical values.
 
 Every socket reader and command-worker frame writer owns its original streams
@@ -96,7 +100,7 @@ behavior. They do not prove firmware timing on every DSP version or identify
 the exact JARs loaded during the historical incidents. Validate a coherent
 installation separately before relying on it for live operation.
 
-The command queue is bounded to64 pending requests plus its active exchange.
+The command queue is bounded to 64 pending requests plus its active exchange.
 See [overload handling](../../docs/QUEUE-OVERLOAD.md),
 [real Karaf integration](../../docs/KARAF-INTEGRATION.md) and
 [physical read-only validation](../../docs/HARDWARE-VALIDATION.md) for

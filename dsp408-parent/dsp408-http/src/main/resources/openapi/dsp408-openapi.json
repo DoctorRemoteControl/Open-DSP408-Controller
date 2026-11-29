@@ -387,7 +387,19 @@
       }
     },
     "/api/v1/traffic": {"get": {"tags": ["debug"], "summary": "Get command queue, central meter poller and ACK retry diagnostics", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
-    "/api/v1/settings-cache": {"get": {"tags": ["device", "blocks"], "summary": "Get server-side DSP settings cache status", "description": "READY means normal settings reads are served completely from RAM without DSP parameter requests.", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/settings-cache": {"get": {"tags": ["device", "blocks"], "summary": "Get server-side DSP settings cache status", "description": "Reads the cache state from RAM. READY indicates a complete parameter snapshot. METER_ONLY indicates a restricted classic profile. READ_ONLY identifies the Mini USB settings snapshot. Checked channel link editing has separate firmware and transport requirements.", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/dsps/{dspId}/settings-cache": {
+      "get": {
+        "tags": ["device", "blocks"],
+        "summary": "Get settings cache status for a named DSP",
+        "description": "Reads the selected DSP's cache state from RAM. READY indicates a complete parameter snapshot. METER_ONLY indicates a restricted classic profile. READ_ONLY identifies the Mini USB settings snapshot. Checked channel link editing has separate firmware and transport requirements.",
+        "parameters": [{"$ref": "#/components/parameters/dspId"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/ObjectResponse"},
+          "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}
+        }
+      }
+    },
     "/api/v1/preset/export": {"get": {"tags": ["preset", "blocks"], "summary": "Read all active parameter blocks and export the complete DSP state as JSON", "description": "The response contains all authoritative raw blocks (29 for DSP408 V0104 or 32 for FIR408 V0113P), their SHA-256 digest, and the decoded controller view. Exact restore is performed with a native U01..U19 DSP slot because FIR408 has no raw block-write command.", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
     "/api/v1/auto-limit/lock": {
       "get": {"tags": ["dynamics"], "summary": "Get the current Auto-Limit lease", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}},

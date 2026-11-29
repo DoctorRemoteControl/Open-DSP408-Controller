@@ -5,12 +5,10 @@ It installs the wire protocol and the USB HID bundle before building this
 reactor.
 
 DSP408Controller is a Java 21 multi-module project for controlling and inspecting
-**t.racks / Thomann DSP 408** and **FIR408** devices over TCP and
-[USB HID](dsp408-runtime/README.md#direct-usb-on-linux-and-windows).
-The controls below describe the TCP feature set for DSP408 V0104 and FIR408
-V0113P. The [firmware support table](../README.md#firmware-profiles) gives the
-operation scope for DSP204, DSP206 and DSP408 V0104P. The runtime guide covers
-USB access by platform.
+t.racks DSPs over TCP and [USB HID](dsp408-runtime/README.md#direct-usb-on-linux-and-windows).
+The control examples below focus on the TCP feature sets of DSP408 V0104
+and FIR408 V0113P. See the [firmware support table](../README.md#firmware-profiles)
+for other models, firmware and transports.
 
 The project is built around an **Apache Karaf / OSGi** runtime and currently includes:
 
@@ -44,8 +42,12 @@ The current codebase is focused on **practical control + reverse engineering sup
 
 Automatic startup runs outside the OSGi activation callback. `isConnected()`
 means handshake and startup completed; the settings cache separately reports
-`SYNCHRONIZING`, `READY`, `DEGRADED`, `STALE` or `DISCONNECTED`. Status reads
-remain available during bootstrap.
+`SYNCHRONIZING`, `READY`, `DEGRADED`, `STALE` or `DISCONNECTED` for a full
+settings snapshot. Restricted classic profiles report `METER_ONLY` and
+Mini USB profiles report `READ_ONLY`. Their separately gated
+[channel link edits](../docs/CHANNEL-LINK-EDITOR.md) can update stored
+values through verified readback. Status reads remain available during
+bootstrap.
 
 Commands use a single response-correlated queue. A missing generic ACK closes
 the session without repeating the write, so a delayed ACK cannot confirm a
@@ -89,7 +91,7 @@ Runtime copies are bundled in `dsp408-core/src/main/resources/dsp/`. The Java lo
 
 Default DSP target from the runtime config:
 
-* IP: `192.168.0.166`
+* IP: `192.168.0.166` in static mode. The managed server starts without a default DSP.
 * Port: `9761`
 
 Default HTTP endpoint in Karaf:
@@ -400,7 +402,7 @@ de.drremote.dsp408controller
 | `dsp.port`             | default DSP TCP port                            |
 | `dsp.library`          | protocol library: `fir408`, `dsp408` or `auto` |
 | `auto.connect`         | connect automatically when the component starts |
-| `auto.read.on.connect` | compatibility flag; the verified startup dump is always performed |
+| `auto.read.on.connect` | compatibility flag. Startup reads follow the connected firmware profile. |
 | `meter.poll.interval.ms` | central DSP meter polling interval; clients read the cache |
 | `volume.step.db`       | default step for grouped volume up/down         |
 | `dsps`                 | optional additional DSPs as `id=ip[:port]`      |
@@ -410,9 +412,9 @@ de.drremote.dsp408controller
 * If `auto.connect=true`, activation schedules connection work on the lifecycle worker and returns without waiting for the device.
 * If the configured DSP IP or port changes while connected, the component reconnects automatically.
 * `connect()` always uses the current OSGi configuration and is idempotent while a DSP session already exists; only explicit `reconnect()` replaces that session.
-* A new connection reads the complete parameter dump. Required reads use one 1000 ms response window without retransmission; an unanswered read closes the session. Cache readiness is reported separately through `SettingsCacheDto`.
+* A new connection reads the settings allowed by its firmware profile. Full settings profiles read the complete parameter dump. Required reads use one 1000 ms response window without retransmission. An unanswered required read closes the session. Cache readiness is reported separately through `SettingsCacheDto`.
 * The runtime is the only active meter poller. HTTP, Android, ESP and Matrix clients read the shared cache.
-* Normal settings reads are RAM-only. `POST /refresh` explicitly rebuilds the complete cache from the DSP.
+* State and meter GETs use cached data. On profiles with a full settings cache, `POST /refresh` rebuilds it from the DSP. Supported operations such as on-demand crossover and link GETs can read their addressed blocks separately.
 * Normal writes are sent once and wait for the DSP ACK before updating cached state. A missing ACK closes the session and reports uncertain completion; it does not optimistically update cached state. Legacy writes do not trigger a parameter-block readback; reconnect or explicit `POST /refresh` provides authoritative device state. The additive [`POST /parameters/write`](../docs/PARAMETER-API.md) route can verify gain, mute, phase and delay against a fresh block where the firmware catalog confirms its mapping. It reports ACK, verified, rejected and uncertain outcomes separately; a single verified parameter still leaves the full settings snapshot stale.
 * Pausing meter polling removes pending and selected-but-unsent samples. A sample whose transmission has started completes before the next serialized command. Polling resumes one interval after a control transaction. An unanswered meter sample gets a short recovery pause; verified responses govern keepalive health probes.
 * Static mode retains the default DSP. Managed mode has no default and uses `/api/v1/devices` to register definitions; select a device through `/api/v1/dsps/{id}/...`.

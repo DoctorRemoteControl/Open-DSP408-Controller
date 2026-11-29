@@ -1,24 +1,26 @@
 # Firmware-aware parameter API
 
-Use `GET /api/v1/capabilities` before the additive
-`POST /api/v1/parameters/write` endpoint. Both also support the existing
-`/api/v1/dsps/{dspId}/...` device selector. These routes cover gain, mute, phase
-and delay; other typed controls keep their existing endpoints. Existing v1
-paths and response shapes remain compatible.
+Read capabilities before writing gain, mute, phase or delay. For a registered
+device, use `GET /api/v1/dsps/{dspId}/capabilities` and
+`POST /api/v1/dsps/{dspId}/parameters/write`. Static mode also supports the
+unqualified `/api/v1/capabilities` and `/api/v1/parameters/write` routes
+for its default DSP. Other controls have their own endpoints.
 
 ## Discover support
 
 ```sh
-curl http://localhost:8181/api/v1/capabilities
+curl --fail-with-body http://localhost:8181/api/v1/dsps/main/capabilities
 ```
 
-The response contains `dspId`, connection and firmware identity, the active
+Replace `main` with the registered device ID. The response contains `dspId`,
+connection and firmware identity, the active
 library type, and the physical channels with four parameter descriptors each. Each
 descriptor provides value type, unit, range, resolution, `writable`,
 `readbackSupported`, write/read evidence and an unavailability reason where
 applicable. This request uses memory only: it never connects or reads the DSP.
-Disconnected devices and unknown firmware advertise no writable parameters.
-An older Java provider can return an empty, unavailable catalog.
+Disconnected devices and firmware without a supported parameter write
+profile advertise no writable parameters. An older Java provider can return
+an empty, unavailable catalog.
 
 These exact identity/library pairs use the ordinary parameter capabilities:
 
@@ -28,20 +30,33 @@ These exact identity/library pairs use the ordinary parameter capabilities:
 | `FIR408 V0113P` | `dsp408_fir_field_library` |
 
 `DSP204 V0104`, `DSP204 V0104P`, `DSP206 V0104`, and `DSP206 V0104P`
-use a restricted profile over TCP. Only Gain, Mute and Delay on the physical
-channels support writes. Each write requires an independent channel and
+use a restricted profile over TCP. Of the four parameters covered here,
+gain, mute and delay support writes on the physical channels. Each write
+requires an independent channel and
 checks the selected setting and all link words in the bank after the ACK.
 Mute readback verifies the entire selected bank's stored mute word.
 Writes always return verified readback on success, including requests with
 `verify=false`. Delay on these profiles truncates to the original editor's
-96 ticks per millisecond. Phase remains unavailable. USB behavior is unchanged.
+96 ticks per millisecond. Phase writes and these scalar edits over USB
+remain unavailable.
+
+Over USB, `4x4MINI V010` and `4x4MINIPRO V010` expose four inputs and four
+outputs. Gain, mute and phase/polarity are readable on all eight channels.
+Delay is readable on outputs. Each parameter has `writable:false`. Use the
+channel GETs for confirmed values. The settings cache reports `READ_ONLY`
+with `ready:false`. Reconnect to reread the stored values, or read them
+after a successful checked link edit.
+See the [USB meters and channel readback](../dsp408-parent/dsp408-http/README.md#runtime-meters).
+
+The device-level `channelLinksWritable` flag governs the separate
+[channel link editor](CHANNEL-LINK-EDITOR.md), including FIR408 V0115P
+over TCP and Mini USB with a verified Linux HID endpoint.
 
 The bundled FIR408 V0113P catalog confirms mute readback for all twelve
 channels. On DSP408 V0104, the InB and InC delay locations are inferred;
 the API leaves them unconfirmed and omits verified readback for those two
 parameters. Use the current capability flags to choose a supported operation
-when using an older or custom catalog. On TCP, ACK-only writes remain
-available where the catalog reports `writable=true`.
+when using an older or custom catalog.
 
 ## Write and verify
 
@@ -71,9 +86,10 @@ Unknown fields, string-to-number coercion, null and duplicate keys are rejected.
 Out-of-range requests fail before a write; in-range values are quantized by the
 device codec. Results expose both `requestedValue` and `normalizedValue`.
 For example, -12.34 dB normalizes to -12.3 dB. With verification enabled, an
-unsupported readback fails before sending. On TCP, set `verify=false` to request
-an ACK-only operation on a writable parameter. USB writes require `verify=true`.
-The USB write capability is limited to Out8 gain on FIR408 V0113P on Linux.
+unsupported readback fails before sending. On DSP408 V0104 and FIR408 V0113P
+over TCP, set `verify=false` for an ACK-only operation on a writable parameter.
+The compact DSP profiles always check readback. USB writes require
+`verify=true` and are available for FIR408 V0113P Out8 gain on Linux.
 
 Every runtime outcome contains `requestId`, `dspId`, channel and parameter,
 requested/normalized values, `status`, `acknowledged`, `transmitted`, optional
@@ -118,10 +134,12 @@ connection after reconnect. Existing concurrent controls or linked device
 behavior can still change a parameter between write and readback; this API does
 not promise a multi-parameter transaction or a lasting value.
 
-A potentially transmitted write invalidates the full settings snapshot and any
-AutoLimit undo snapshot. Even `VERIFIED` certifies only that one received value;
-`GET /settings-cache` remains `STALE`. Use `POST /refresh` to read all blocks and
-restore `READY`. Definite rejections preserve cache status.
+On profiles with a full settings cache, a potentially transmitted write
+invalidates the full snapshot and any AutoLimit undo snapshot. `VERIFIED`
+certifies the single value and `GET /settings-cache` remains `STALE`. Use
+`POST /refresh` to read all blocks and restore `READY`. Restricted compact
+sessions keep their `METER_ONLY` phase. Definite rejections preserve cache
+status.
 
 There is no automatic write retry or rollback. `requestId` is a correlation ID,
 not an idempotency key. After an uncertain result, inspect/refresh the device

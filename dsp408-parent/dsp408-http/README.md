@@ -23,6 +23,12 @@ is needed. See [headless server](../../docs/HEADLESS-SERVER.md) for managed setu
 - Class: `DspApiServlet`
 - Pattern: `/api/v1/*`
 
+In managed mode, prefix device operations with `/api/v1/dsps/{dspId}`, for
+example `GET /api/v1/dsps/main/meters`. Unqualified device operations use the
+default DSP in static mode and return HTTP 409 in managed mode. Health,
+OpenAPI, device listing and the registry retain their server-wide paths.
+See the [device registry examples](../../docs/HEADLESS-SERVER.md#register-and-operate-devices).
+
 ## Useful Endpoints
 
 - `GET /api/v1/health`
@@ -34,6 +40,9 @@ is needed. See [headless server](../../docs/HEADLESS-SERVER.md) for managed setu
 - `GET /api/v1/devices/{id}` / `DELETE /api/v1/devices/{id}`
 - `GET /api/v1/dsps`
 - `GET /api/v1/dsps/{dspId}/state`
+- `GET /api/v1/dsps/{dspId}/settings-cache`
+- `GET /api/v1/dsps/{dspId}/control-state`
+- `GET /api/v1/events?dspId={dspId}` ([cached state and meter stream](../../docs/LIVE-UPDATES.md#subscribe))
 - `POST /api/v1/dsps/{dspId}/connection/connect`
 - `POST /api/v1/dsps/{dspId}/channels/{channelId}/gain`
 - `GET /api/v1/state`
@@ -50,6 +59,9 @@ is needed. See [headless server](../../docs/HEADLESS-SERVER.md) for managed setu
 - `POST /api/v1/preset/apply`
 - `GET /api/v1/channels`
 - `GET /api/v1/channels/{channelId}`
+- `GET /api/v1/channels/{channelId}/crossover`
+- `GET /api/v1/links`
+- `POST /api/v1/links/plan` / `POST /api/v1/links/apply`
 - `GET /api/v1/matrix`
 - `GET /api/v1/matrix/{outputId}`
 - `GET /api/v1/channels/{channelId}/gate`
@@ -212,46 +224,11 @@ on these models.
 
 ## DSP408 channel links
 
-On DSP204, DSP206 and DSP408 V0104/V0104P or FIR408 V0113P/V0115P over
-LAN or USB HID, open **Channel links** to read both banks or press **Read link groups** to refresh.
-`GET /api/v1/links` and `GET /api/v1/dsps/{dspId}/links` return
-`channels` in physical order. A single-member group is independent.
-A linked row gives its group owner and the complete member list even
-when its own `storedMask` is zero. A bank with invalid or contradictory
-masks returns `ownerId: null` and an empty `memberIds` for its rows.
-The read requires complete replies for the addressed link-word blocks. Block
-`0x1C` is 48 bytes on DSP408 V0104/V0104P and 50 bytes on both FIR versions.
-
-On **DSP408 V0104** and **FIR408 V0115P** over LAN, choose **Create group**
-and select at least two independent channels from the same bank. The lowest
-physical channel becomes the leader. After confirmation, the device copies
-its processing settings to the other members, including FIR coefficients on
-FIR408. To dissolve a group, select any of its members under **Dissolve group**.
-The entire group becomes independent and keeps its current processing settings.
-The FIR408 checks the projected total against the original editor's 4096-tap limit.
-
-After a connection loss the browser shows a saved-change notice for the selected
-device address, including when reopened with the same browser profile. Reconnect to
-the same DSP, open **Channel links** and use **Resume saved link change**. While
-the leader and followers still claim the same channel, the affected bank shows
-**Unknown**. Reopening the browser or connecting the DSP sends no link writes.
-The Controller checks the active preset, stable parts of its configuration and
-both banks' raw masks against the saved plan. It starts at the first unfinished
-row and verifies the completed banks. The firmware writes rows one at a time.
-Recovery was checked for interrupted connections in firmware emulation.
-Power loss during a firmware write and physical flash timing remain unverified.
-
-For API clients, send `{"operation":"create","channels":["out2","out8"]}` to
-`POST /api/v1/dsps/{dspId}/links/plan`. For dissolution, use `"dissolve"`
-and a single member in `channels`. The response contains the full group
-(`memberIds`) and the settings evidence for the edit. Send that response as
-the body of `POST /api/v1/dsps/{dspId}/links/apply` with an `Idempotency-Key`
-of 16–128 letters, digits or `._~-`. A successful apply returns freshly
-read `channels`. Within the two-minute cache window, a repeated delivery of
-the same key returns the original outcome. If the connection is interrupted
-or the server returns `link_edit_readback_required`, reconnect, read the
-groups and explicitly submit the same plan with a new key.
-A conflicting preset or mask pattern requires a fresh review before proceeding.
+Use `GET /api/v1/dsps/{dspId}/links` to read the physical link banks.
+`GET /api/v1/dsps/{dspId}/capabilities` exposes `channelLinksWritable` for
+the selected connection. See the [channel link guide](../../docs/CHANNEL-LINK-EDITOR.md)
+for supported firmware and transports, plan and apply requests, and
+recovery after an interrupted edit.
 
 ## DSP408 crossover readback
 
@@ -305,7 +282,9 @@ The LAN endpoint `POST /api/v1/channels/{channelId}/crossover/hp` takes
 `{"hz":1000,"slope":"LR24","bypass":false}` to make one complete high-pass
 edit on an independent channel. Use `lp` for the low-pass filter. The
 controller re-reads both passes and the selected bank's link words after
-the DSP ACK. Over USB the crossover values are read-only.
+the DSP ACK. To enable a bypassed filter, supply an active slope and
+`"bypass":false` in the same request. Over USB the crossover values are
+read-only.
 
 ## OpenAPI
 
@@ -313,9 +292,7 @@ The bundled API description is available at:
 
 `GET /api/v1/openapi.json`
 
-Source file:
-
-`src/main/resources/openapi/dsp408-openapi.json`
+[OpenAPI source](src/main/resources/openapi/dsp408-openapi.json)
 
 ## Example
 
@@ -325,7 +302,7 @@ curl -X POST http://localhost:8181/api/v1/channels/ina/gain \
   -d "{\"db\": -6.0}"
 ```
 
-Multi-DSP endpoints use the same paths with a `/dsps/{dspId}` prefix:
+Use a registered ID for the equivalent request in managed mode:
 
 ```bash
 curl -X POST http://localhost:8181/api/v1/dsps/main/channels/out2/gain \
@@ -456,9 +433,12 @@ mantissa byte of the v1.05 editor's Float32 amplitude. `levelDb` and
 `editorLevelDb` follow the editor's `20 × log10(amplitude)` formula and use
 `-140 dB` for zero amplitude.
 Invalid amplitudes produce a null level. Physical calibration on this model
-remains open. On FIR408, the conversion is empirically calibrated against
-the internal 1 kHz sine and uses a `-60 dB` floor. Server Auto-Limit requires
-a profile with confirmed physical meter calibration.
+remains open. FIR408 V0113P `levelDb` is calibrated against the internal
+1 kHz sine with a `-60 dB` floor. Its `editorLevelDb` reports the original
+editor scale. FIR408 V0115P uses the editor scale for both fields, with
+`-140 dB` for zero or the silence marker. Its clip boundaries come from
+firmware emulation. Server Auto-Limit requires a profile with confirmed
+physical meter calibration.
 
 For both classic firmware identities, `clipActive` follows the firmware's CLIP boundaries. The
 wire slots `35 3F 3B` on inputs and `B4 3F CE` on outputs contain possible
@@ -483,10 +463,13 @@ scale. The `FF FF FF` silence marker and a zero word report approximately
 `-282.56 dB`. `globalInputSignal` and `globalInputClip` are shared across the
 four inputs. The output compressor indicator requires a nonzero stored ratio
 when its raw bit is active. Per-channel clipping and separate limiter activity
-are unavailable. The settings cache reports `READ_ONLY` and channel GETs
-include the confirmed gain, mute, polarity and output delay values. Output
-crossover GETs use the confirmed USB startup readback. Reconnect to reread the
-stored settings.
+are unavailable. The settings cache reports `READ_ONLY` with `ready:false`.
+Channel GETs include confirmed gain, mute and polarity on all eight channels
+and delay on the four outputs. Output crossover GETs use the confirmed USB
+startup or successful link-edit readback. Full cache refresh, raw commands and
+presets are unavailable. Reconnect to reread settings without editing.
+Use the [channel link guide](../../docs/CHANNEL-LINK-EDITOR.md) for the
+checked USB operation supported independently of the settings cache.
 
 Channel responses also expose `phaseInverted` and `delayMs` together with
 independent `phaseConfirmedFromDevice`, `delayConfirmedFromDevice`, dirty-state
@@ -514,12 +497,12 @@ sends the supplied selector within the supported range.
 
 ## Parameter capabilities and write outcomes
 
-`GET /api/v1/capabilities` returns the RAM-only firmware catalog for gain, mute,
-phase and delay on all twelve channels. It does not query or synchronize the
-device. The exact recognized profiles are `DSP408 V0104` and `FIR408 V0113P`;
-disconnected or unknown identities never advertise `writable: true`. Each
-parameter lists its value type, unit, limits, quantization, mapping evidence and
-readback support. An older service provider returns unavailable capabilities.
+`GET /api/v1/capabilities` returns the RAM-only catalog for gain, mute,
+phase and delay on the selected device's physical channels. Each parameter
+lists its value type, unit, limits, quantization, mapping evidence and
+readback support. The [parameter API guide](../../docs/PARAMETER-API.md#discover-support)
+lists which firmware and transport combinations expose these controls. An older
+service provider returns unavailable capabilities.
 
 `POST /api/v1/parameters/write` accepts one strict JSON object:
 
@@ -538,10 +521,11 @@ duplicate keys and trailing JSON values return HTTP 400.
 With verification enabled, unsupported readback is rejected before sending.
 The bundled FIR408 V0113P catalog confirms mute readback for all twelve
 channels. DSP408 V0104 still uses inferred delay locations for InB and InC.
-Use `verify: false` for ACK-only writes on a writable TCP parameter. On USB,
-the Controller requires verification and supports Out8 gain changes on
-FIR408 V0113P on Linux. Both endpoints also accept the `/api/v1/dsps/{dspId}`
-prefix to address a specific DSP.
+Use `verify:false` for ACK-only writes on supported DSP408 V0104 and FIR408
+V0113P TCP parameters. Compact DSP writes always verify the setting and
+link bank. On USB, the Controller requires verification and supports Out8
+gain changes on FIR408 V0113P on Linux. Both endpoints also accept the
+`/api/v1/dsps/{dspId}` prefix to address a specific DSP.
 
 | Result | HTTP | Meaning |
 | --- | --- | --- |

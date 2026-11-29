@@ -12,20 +12,26 @@ languages preserves the selected device, open editors and unsent values.
 
 ## Install and connect
 
-Build/install the coherent Controller and pinned protocol source using
-[`ci/verify.sh`](../ci/verify.sh). In a new or deliberately managed Karaf instance:
+For the packaged Linux server, set `webEnabled:true` in
+[the persistent server configuration](SERVER-INSTALLATION.md#install-as-an-unprivileged-service-user).
+For an existing Karaf installation, build the Controller and pinned protocol
+source with [`ci/verify.sh`](../ci/verify.sh), then install the web feature:
 
 ```text
 feature:repo-add mvn:de.drremote/dsp408-features/0.0.1-SNAPSHOT/xml/features
 feature:install dsp408-web
 ```
 
-`dsp408-all` includes the same browser interface. Install API/core/runtime/HTTP
-from the same revision; an older mixed SNAPSHOT installation is not upgraded by
-building new source. This change does not deploy to the historical local runtime.
+`dsp408-all` includes the same browser interface. Install the API, core,
+runtime and HTTP bundles from the same build. Add `dsp408-server` for
+a fresh managed device registry. Existing Karaf runtime configuration
+takes precedence over the feature defaults.
 
-Configure DSP addresses using the [runtime configuration](../dsp408-parent/dsp408-runtime/README.md).
-The default device is `main`, `192.168.0.166:9761`. Configure the HTTP listener
+The packaged server starts with an empty registry. Register a processor
+through the browser or the [device registry API](HEADLESS-SERVER.md#register-and-operate-devices).
+In static Karaf mode, the default is `main` at `192.168.0.166:9761`.
+See the [runtime configuration](../dsp408-parent/dsp408-runtime/README.md).
+For an existing Karaf instance, configure the HTTP listener
 (`org.ops4j.pax.web`, `org.ops4j.pax.web.listening.addresses`) for the intended LAN
 interface and choose its HTTP port (`org.osgi.service.http.port`). A loopback-only
 listener works on the server itself, not on a phone. The phone needs the server's
@@ -35,18 +41,24 @@ Internet-access service. Explicit foreign-Origin browser POSTs are rejected;
 that supplements same-origin delivery and does not authenticate LAN clients.
 
 Loading the page only reads cached server data. Select a configured processor
-and press **Connect** if needed. There are input/output filters and twelve
-channel cards, with gain, mute, phase, delay and level displays. Loading, device
-selection and monitoring never send an audio control or an implicit full refresh.
+and press **Connect** if needed. The channel cards follow the connected
+processor's physical input/output count. Each card shows the controls and
+meter data its profile supplies. Loading, device selection and monitoring use
+cached data.
 
 In managed mode, **Add USB device** registers a processor on the server host.
 Enter the device ID and its Linux path or Windows HID selector. Leave the
-selector blank for a single attached device. Then select **Connect** to open
-the connection.
+selector blank for a single matching device attached to the server.
+Then select **Connect** to open the connection. Mini and Mini Pro sessions
+show live meters and stored settings in the `READ_ONLY` cache phase.
+On supported Linux HID connections, open **Channel links** to review,
+apply or resume a checked edit. A successful link edit updates the stored
+settings shown in the browser. To reread settings without editing, disconnect
+and connect again. See the [channel link guide](CHANNEL-LINK-EDITOR.md).
 
 ## Fast normal controls
 
-TCP controls default to `verify:false` and wait for the device ACK. Gain previews
+The browser sends `verify:false` for TCP parameter writes by default. Gain previews
 locally while dragging and sends on release or keyboard change.
 Delay sends through Apply. No device-wide synchronization is required after a
 change. The app admits one write at a time and never builds an offline queue.
@@ -54,9 +66,10 @@ change. The app admits one write at a time and never builds an offline queue.
 **ACK received** confirms that the device acknowledged the request; it is not a
 measured readback. The normalized codec value is displayed with its evidence.
 Enable **Read back after every change** in verification settings for optional
-per-parameter checking; unsupported readback mappings are then disabled. On USB,
-the browser always requests readback. The server exposes verified Out8 gain
-on FIR408 V0113P on Linux and monitoring over USB on Windows.
+per-parameter checking. The app disables controls with unsupported readback
+mappings in this mode. Checked compact DSP edits always verify readback.
+On USB, the browser requires readback for the supported Linux FIR408 V0113P
+Out8 gain write. See the [firmware and transport table](../README.md#firmware-profiles).
 An initially unknown mute can explicitly be set to muted without inventing an
 unmuted initial state. It cannot implicitly unmute an unknown channel.
 
