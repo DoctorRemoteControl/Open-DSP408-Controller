@@ -197,6 +197,8 @@ const german=new Map([
   ['Apply link change','Änderung anwenden'],
   ['Cancel','Abbrechen'],
   ['Saved change','Gespeicherte Änderung'],
+  ['A link change is saved for this address. Reconnect the processor to check its progress.','Für diese Geräteadresse ist eine Änderung der Kanalgruppe gespeichert. Den Prozessor erneut verbinden, um den Fortschritt zu prüfen.'],
+  ['Channel link editing is available for this firmware over LAN.','Bei dieser Firmware lassen sich Kanalgruppen über LAN bearbeiten.'],
   ['Resume saved link change','Gespeicherte Änderung fortsetzen'],
   ['Forget saved plan','Gespeicherten Plan verwerfen'],
   ['A link change is saved in this browser. Read the group membership and review the change before resuming.','Eine Änderung der Kanalgruppe ist in diesem Browser gespeichert. Vor dem Fortsetzen die Gruppenzugehörigkeit und die Änderung prüfen.'],

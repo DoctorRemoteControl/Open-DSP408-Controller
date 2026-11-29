@@ -326,8 +326,25 @@ const openLinks=async page=>{
  return panel;
 };
 
+test('opening channel links during a refresh reads the rows once the processor is ready',async()=>visit(async(page,api)=>{
+ const {promise:gate,resolve:release}=Promise.withResolvers();
+ await page.route('**/main/refresh',async route=>{await gate;await route.continue();});
+ const refresh=page.waitForRequest(request=>request.url().endsWith('/main/refresh'));
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await refresh;
+ const panel=page.locator('#channel-links');
+ try {
+  await panel.locator('summary').click();
+  assert.ok(await panel.locator('.link-read').isDisabled());
+ } finally {release();}
+ await panel.getByRole('table').waitFor({timeout:3000});
+ assert.equal(api.requests.filter(r=>r.path.endsWith('/links')).length,1);
+},{setup:api=>classicOutputs(api)}));
+
 test('link editing reviews the owner and FIR copy before submitting the original plan',async()=>visit(async(page,api)=>{
  const panel=await openLinks(page);
+ assert.ok(await page.locator(card('out8')+' .gain-slider').isDisabled());
+ assert.match(await page.locator('#notice').textContent(),/Channel link editing is available/);
  const direction=panel.getByLabel('Channel bank');
  await direction.waitFor({timeout:2000});
  await direction.selectOption('out');
@@ -350,7 +367,7 @@ test('link editing reviews the owner and FIR copy before submitting the original
  assert.deepEqual(await panel.getByRole('row').filter({hasText:/^Out7/}).getByRole('cell').allTextContents(),
   ['Out7','Out2','Out2, Out7']);
  assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(key=>key.startsWith('dsp408.link-plan.'))),false);
-},{setup:api=>classicOutputs(api,'FIR408 V0115P')}));
+},{ready:false,setup:api=>classicOutputs(api,'FIR408 V0115P')}));
 
 test('creating a link group invalidates the copied crossover readbacks',async()=>visit(async(page,api)=>{
  const crossover=page.locator(card('out8')+' .crossover-readback');
@@ -411,6 +428,16 @@ test('a lost link reply survives reload and device changes and resumes only afte
  await panel.getByRole('button',{name:'Resume saved link change'}).waitFor();
  assert.equal(linkPosts(api).length,2);
  await page.getByRole('button',{name:'Disconnect',exact:true}).click();
+ const offline=page.getByText('A link change is saved for this address. Reconnect the processor to check its progress.',{exact:true});
+ await offline.waitFor({timeout:2000});
+ await page.reload();
+ await offline.waitFor({timeout:2000});
+ assert.ok(await panel.isHidden());
+ await page.locator('#device-select').selectOption('second');
+ await offline.waitFor({state:'hidden'});
+ await page.locator('#device-select').selectOption('main');
+ await offline.waitFor();
+ assert.equal(linkPosts(api).length,2);
  await page.getByRole('button',{name:'Connect',exact:true}).click();
  panel=await openLinks(page);
  await panel.getByRole('button',{name:'Resume saved link change'}).waitFor();

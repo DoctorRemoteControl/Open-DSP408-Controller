@@ -133,11 +133,17 @@ export class DspSession {
   get linkReadSupported() {
     return this.classicCrossovers || /^FIR408 V011[35]P$/.test(this.capabilities?.deviceVersion??'');
   }
+  get linkPlanKeys() {
+    const device=this.selectedDevice;
+    if((device?.transport??'tcp')!=='tcp'||!device?.ip||!(device.port>0))return {};
+    return Object.fromEntries(['DSP408 V0104','FIR408 V0115P'].map(firmware=>
+      [firmware,'dsp408.link-plan.1:'+JSON.stringify([device.id,device.ip,device.port,firmware])]));
+  }
   get linkPlanStorageKey() {
-    const device=this.selectedDevice,firmware=this.capabilities?.deviceVersion;
-    if(!['DSP408 V0104','FIR408 V0115P'].includes(firmware)||!this.capabilities?.firmwareRecognized
-      ||(device?.transport??'tcp')!=='tcp'||!device?.ip||!(device.port>0))return null;
-    return 'dsp408.link-plan.1:'+JSON.stringify([device.id,device.ip,device.port,firmware]);
+    const firmware=this.capabilities?.deviceVersion;
+    // V0115P link commands have their own verified profile, independent of generic parameter writes.
+    if(!this.capabilities?.firmwareRecognized&&firmware!=='FIR408 V0115P')return null;
+    return this.linkPlanKeys[firmware]??null;
   }
   get canEditChannelLinks() {
     return !!(this.linkPlanStorageKey&&this.settingsContext&&!this.pending&&!this.actionBusy&&!this.uncertain);

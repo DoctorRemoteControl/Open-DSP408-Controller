@@ -230,8 +230,11 @@ FIR408. To dissolve a group, select any of its members under **Dissolve group**.
 The entire group becomes independent and keeps its current processing settings.
 The FIR408 checks the projected total against the original editor's 4096-tap limit.
 
-The browser retains a pending edit after a connection loss. Reconnect to the
-same DSP and use **Resume saved link change** after reading the current groups.
+After a connection loss the browser shows a saved-change notice for the selected
+device address, including when reopened with the same browser profile. Reconnect to
+the same DSP, open **Channel links** and use **Resume saved link change**. While
+the leader and followers still claim the same channel, the affected bank shows
+**Unknown**. Reopening the browser or connecting the DSP sends no link writes.
 The Controller checks the active preset, stable parts of its configuration and
 both banks' raw masks against the saved plan. It starts at the first unfinished
 row and verifies the completed banks. The firmware writes rows one at a time.

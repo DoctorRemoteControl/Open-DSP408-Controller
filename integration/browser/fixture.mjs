@@ -20,7 +20,7 @@ export async function fixture() {
   defaultDevice:state.registryMode==='static'&&id==='main',connected:d.connected}))});
  const firmwareVersion=d=>d.firmware??(state.unknownFirmware?'FIR408 unknown':'FIR408 V0113P');
  const capabilities=(id,d)=>{
-  const recognized=!state.unknownFirmware&&d.cache!=='METER_ONLY';
+  const recognized=!state.unknownFirmware&&d.cache!=='METER_ONLY'&&firmwareVersion(d)!=='FIR408 V0115P';
   const compact=name=>d.compactScalars&&d.transport!=='usb'&&name!=='phase';
   return {dspId:id,connected:d.connected,firmwareRecognized:recognized,
    deviceVersion:firmwareVersion(d),

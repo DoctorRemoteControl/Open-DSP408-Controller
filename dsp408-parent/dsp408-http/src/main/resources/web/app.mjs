@@ -12,7 +12,7 @@ const cards=new Map(), drafts=new Map(), baselines=new Map();
 let structure='',filter='all',restoreFocus=null;
 const updates=new LiveUpdates(session);
 const renderTestTone=installTestTonePanel($('test-tone'),session);
-const renderLinkGroups=installLinkGroups($('channel-links'),session);
+const renderLinkGroups=installLinkGroups($('channel-links'),session,$('offline-link-plan'));
 const renderComparison=installOutputComparison($('output-comparison'),session);
 const renderPresets=installPresets($('presets'),session);
 const names={gain:'Gain',mute:'Mute',phase:'Phase',delay:'Delay'};
@@ -420,7 +420,7 @@ function render() {
   let notice=session.error?{tone:'error',message:session.error}:session.notice;
   if(session.uncertain)notice={tone:'error',message:session.compactLanProfile?'Write outcome uncertain. Reconnect before another edit.':'Write outcome uncertain. Reconnect if disconnected, then Refresh before changing another value.'};
   if(!notice&&meterOnly)notice={tone:'notice',message:session.compactControls?'Gain, mute and delay changes are verified by the DSP.':classicReadback?'Live meters and stored settings are available in read-only mode.':'Live meters in read-only mode.'};
-  if(!notice&&session.connected&&session.capabilities&&!session.capabilities.firmwareRecognized)notice={tone:'notice',message:'This firmware profile is not recognized. Monitoring is available; controls are disabled.'};
+  if(!notice&&session.connected&&session.capabilities&&!session.capabilities.firmwareRecognized)notice={tone:'notice',message:session.linkPlanStorageKey?'Channel link editing is available for this firmware over LAN.':'This firmware profile is not recognized. Monitoring is available; controls are disabled.'};
   $('notice').hidden=!notice;if(notice){text($('notice'),diagnostic(notice.message));$('notice').className=`notice ${notice.tone}`;}
   $('cache-note').hidden=session.cache.phase!=='STALE';
   text($('cache-note'),'Changes do not wait for a full synchronization. Refresh reads all device settings only when you request it.');

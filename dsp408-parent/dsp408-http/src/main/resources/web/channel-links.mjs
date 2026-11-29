@@ -8,7 +8,7 @@ const validPlan=(plan,firmware)=>plan?.firmware===firmware
   && (plan.operation==='create'?plan.channels.join()===plan.memberIds.join()
     :plan.operation==='dissolve'&&plan.channels.length===1&&plan.memberIds.includes(plan.channels[0]));
 
-export function installLinkGroups(panel,session) {
+export function installLinkGroups(panel,session,offlineNotice) {
   const query=selector=>panel.querySelector(selector);
   const readButton=query('.link-read'),status=query('[role="status"]'),errorDetail=query('.link-error'),table=query('table');
   const readonly=query('.link-readonly'),editor=query('.link-editor'),choices=query('.link-choices');
@@ -17,7 +17,7 @@ export function installLinkGroups(panel,session) {
   const review=query('.link-review'),savedLabel=query('.link-saved'),pendingLabel=query('.link-pending'),summary=query('#link-review-summary'),impact=query('.link-impact');
   const applyButton=query('.link-apply'),cancelButton=query('.link-cancel'),resumeButton=query('.link-resume'),forgetButton=query('.link-forget');
   let context=null,attempt=0,busy=false,plan=null,saved=null,storageError=false;
-  let shown=null,choicesKey=null,selected=new Set();
+  let shown=null,choicesKey=null,selected=new Set(),readWhenReady=false;
   const firmware=()=>session.capabilities?.deviceVersion;
   const name=id=>session.channel(id)?.displayName??id;
   const names=(ids,label=name)=>ids.map(label).join(', ');
@@ -28,6 +28,13 @@ export function installLinkGroups(panel,session) {
   const showStatus=(message,detail='')=>{text(status,message);text(errorDetail,detail);};
   const live=token=>token===attempt&&panel.open&&!panel.hidden;
   const canRequest=()=>panel.open&&!panel.hidden&&!busy&&!storageError&&session.canEditChannelLinks;
+
+  function showOfflineNotice() {
+    offlineNotice.hidden=session.connected||!Object.entries(session.linkPlanKeys).some(([version,key])=>{
+      try {return validPlan(JSON.parse(localStorage.getItem(key)),version);}
+      catch {return false;}
+    });
+  }
 
   function loadSaved() {
     const key=session.linkPlanStorageKey;
@@ -121,6 +128,7 @@ export function installLinkGroups(panel,session) {
   }
 
   function reset() {
+    readWhenReady=false;
     attempt++;
     busy=false;
     plan=null;
@@ -231,7 +239,11 @@ export function installLinkGroups(panel,session) {
   }
 
   readButton.addEventListener('click',read);
-  panel.addEventListener('toggle',()=>{if(panel.open)void read();else reset();});
+  panel.addEventListener('toggle',()=>{
+    if(!panel.open){reset();return;}
+    if(session.actionBusy)readWhenReady=true;
+    else void read();
+  });
   applyButton.addEventListener('click',()=>void apply(false));
   resumeButton.addEventListener('click',()=>void apply(true));
   cancelButton.addEventListener('click',()=>{plan=null;controls();reviewButton.focus();});
@@ -251,6 +263,7 @@ export function installLinkGroups(panel,session) {
     void read();
   });
   window.addEventListener('storage',event=>{
+    showOfflineNotice();
     if(event.key===session.linkPlanStorageKey||event.key===null){
       loadSaved();
       if(saved)plan=null;
@@ -259,6 +272,7 @@ export function installLinkGroups(panel,session) {
   });
 
   return ()=>{
+    showOfflineNotice();
     const available=!!session.settingsContext&&session.linkReadSupported;
     const current=available&&JSON.stringify([session.settingsContext,session.linkPlanStorageKey]);
     panel.hidden=!available;
@@ -270,5 +284,9 @@ export function installLinkGroups(panel,session) {
     }
     if(panel.open)showRows(session.linkGroups);
     controls();
+    if(readWhenReady&&panel.open&&!readButton.disabled){
+      readWhenReady=false;
+      void read();
+    }
   };
 }
