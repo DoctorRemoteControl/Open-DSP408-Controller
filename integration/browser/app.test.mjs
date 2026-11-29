@@ -520,6 +520,45 @@ test('a late link review is discarded when a different DSP is selected',async()=
  api.devices.second.links=structuredClone(api.devices.main.links);
 }}));
 
+for(const firmware of ['4x4MINI V010','4x4MINIPRO V010']){
+ test(`${firmware} USB offers link review on its eight channels and can resume the intent after reconnect`,async()=>visit(async(page,api)=>{
+  let panel=await openLinks(page);
+  assert.equal(await panel.getByRole('row').count(),9);
+  assert.ok(await page.locator(card('out4')+' .gain-slider').isDisabled());
+  await panel.getByLabel('Channel bank').selectOption('out');
+  assert.equal(await panel.getByRole('checkbox').count(),4);
+  await panel.getByRole('checkbox',{name:'Out1',exact:true}).check();
+  await panel.getByRole('checkbox',{name:'Out4',exact:true}).check();
+  await panel.getByRole('button',{name:'Review link change'}).click();
+  await panel.getByText('Out1 will lead the group Out1, Out4.',{exact:true}).waitFor();
+  await panel.getByText(/Each channel keeps its name. Outputs keep their routing./).waitFor();
+  api.devices.main.loseLinkReply='after-apply';
+  await panel.getByRole('button',{name:'Apply link change'}).click();
+  await panel.getByText('Link change could not be verified. The plan is saved.',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Disconnect',exact:true}).click();
+  await page.getByText('A link change is saved for this address. Reconnect the processor to check its progress.',{exact:true}).waitFor();
+  assert.equal(linkPosts(api).length,2);
+  api.devices.main.usbDevice='/dev/hidraw5';
+  await page.getByRole('button',{name:'Connect',exact:true}).click();
+  panel=await openLinks(page);
+  assert.equal(linkPosts(api).length,2);
+  await panel.getByRole('button',{name:'Resume saved link change'}).click();
+  await panel.getByText('Link groups verified on the DSP.',{exact:true}).waitFor();
+  assert.deepEqual(linkPosts(api)[2].body,linkPosts(api)[1].body);
+  assert.equal(await panel.getByRole('row').count(),9);
+ },{ready:false,setup:api=>{
+  const device=api.devices.main;
+  device.firmware=firmware;
+  device.transport='usb';
+  device.usbDevice='/dev/hidraw4';
+  device.cache='READ_ONLY';
+  device.miniLinkWrites=true;
+  device.channels=device.channels.slice(0,8);
+  device.links=device.channels.map(channel=>({channelId:channel.id,ownerId:channel.id,memberIds:[channel.id],
+   storedMask:1<<(channel.index%4)}));
+ }}));
+}
+
 for(const [firmware,transport] of [['DSP408 V0104','usb'],['FIR408 V0115P','usb'],['DSP204 V0104P','usb'],['FIR408 V0113P','tcp']]){
  test(firmware+' '+transport+' shows read-only link groups',async()=>visit(async(page,api)=>{
   const panel=await openLinks(page);

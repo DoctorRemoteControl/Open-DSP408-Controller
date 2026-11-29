@@ -18,13 +18,13 @@ for the scope of the physical tests.
 
 ## Firmware profiles
 
-| Identity | TCP | USB HID reads |
+| Identity | TCP | USB HID |
 | --- | --- | --- |
 | `DSP408 V0104` | Live meters and firmware-gated settings reads and writes | Live meters and settings reads |
 | `FIR408 V0113P` | Live meters and firmware-gated settings reads and writes | Live meters and settings reads |
 | DSP204 and DSP206 V0104 / V0104P | Live meters and crossover reads. Checked crossover edits on independent channels. | Live meters and crossover reads |
 | `DSP408 V0104P` | Live meters and read-only crossover, dynamics and test tone | Live meters and read-only crossover, dynamics and test tone |
-| `4x4MINI V010` and `4x4MINIPRO V010` | Unavailable | Live meters and read-only channel settings |
+| `4x4MINI V010` and `4x4MINIPRO V010` | Unavailable | Live meters, stored channel settings and checked link edits |
 
 The controller selects its catalog from the device identity.
 [DSP408 V0104](dsp408-parent/docs/protocol-spec/DspLib-408.json) parameter
@@ -53,8 +53,10 @@ The Controller reads gain, mute and polarity for every channel, plus output
 delay and crossover settings, on connection. Live meters use the device's
 digital editor scale and expose the shared input signal and clip indicators and
 the per-output compressor indicator. The settings cache reports `READ_ONLY`.
-Reconnect to reread stored settings. These profiles have been verified offline
-against firmware replies. [Mini USB meter and settings API](dsp408-parent/dsp408-http/README.md#runtime-meters)
+Open **Channel links** in the browser to review, apply or resume a checked
+link edit. These profiles have been verified offline against firmware replies.
+[Mini USB meter and settings API](dsp408-parent/dsp408-http/README.md#runtime-meters) ·
+[Link editing](dsp408-parent/dsp408-http/README.md#dsp408-channel-links)
 
 On DSP204 and DSP206 over TCP, the browser, shell crossover actions and
 `POST /api/v1/channels/{channelId}/crossover/hp` or `/lp` support checked

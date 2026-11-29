@@ -145,11 +145,16 @@ export class DspSession {
   get classicCrossovers() {
     return /^DSP(?:204|206|408) V0104P?$/.test(this.capabilities?.deviceVersion??'');
   }
+  get miniUsbProfile() {
+    return this.selectedDevice?.transport==='usb' && ['4x4MINI V010','4x4MINIPRO V010'].includes(this.capabilities?.deviceVersion);
+  }
   get linkReadSupported() {
-    return this.classicCrossovers || /^FIR408 V011[35]P$/.test(this.capabilities?.deviceVersion??'');
+    return this.miniUsbProfile || this.classicCrossovers || /^FIR408 V011[35]P$/.test(this.capabilities?.deviceVersion??'');
   }
   get linkPlanKeys() {
     const device=this.selectedDevice;
+    if(device?.transport==='usb')return Object.fromEntries(['4x4MINI V010','4x4MINIPRO V010'].map(firmware=>
+      [firmware,'dsp408.link-plan.1:'+JSON.stringify([device.id,'usb',firmware])]));
     if((device?.transport??'tcp')!=='tcp'||!device?.ip||!(device.port>0))return {};
     return Object.fromEntries(['DSP204','DSP206','DSP408'].flatMap(model=>[model+' V0104',model+' V0104P'])
       .concat('FIR408 V0115P').map(firmware=>

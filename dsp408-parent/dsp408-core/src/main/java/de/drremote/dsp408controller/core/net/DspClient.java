@@ -251,7 +251,7 @@ public final class DspClient implements Closeable {
 
     private boolean validLinkEditRequest(byte[] payload) {
         String firmware = handshakeDeviceVersion;
-        if (usesUsb() || !supportsChannelLinkWrite(firmware) || payload == null || payload.length < 4
+        if (!canEditChannelLinks(firmware) || payload == null || payload.length < 4
                 || payload[0] != 0 || payload[1] != 1 || Byte.toUnsignedInt(payload[2]) != payload.length - 3) {
             return false;
         }
@@ -270,7 +270,7 @@ public final class DspClient implements Closeable {
             return false;
         }
         return switch (Byte.toUnsignedInt(payload[3])) {
-            case 0x12, 0x2C, 0x40 -> payload.length == 4;
+            case 0x2C, 0x40 -> payload.length == 4;
             case 0x27 -> payload.length == 5 && Byte.toUnsignedInt(payload[4]) < MiniUsbProfile.BLOCK_COUNT;
             default -> false;
         };
@@ -278,6 +278,20 @@ public final class DspClient implements Closeable {
 
     public String miniUsbVersion() {
         return miniUsbVersion;
+    }
+
+    public boolean supportsMiniUsbLinkWrite() {
+        return MiniUsbProfile.matches(miniUsbVersion) && session.miniLinkEndpoint().isPresent();
+    }
+
+    private boolean canEditChannelLinks(String firmware) {
+        return usesUsb() ? MiniUsbProfile.matches(firmware) && firmware.equals(miniUsbVersion) && supportsMiniUsbLinkWrite()
+                : supportsChannelLinkWrite(firmware);
+    }
+
+    private String linkEditEndpoint() {
+        return usesUsb() ? session.miniLinkEndpoint().orElseThrow(() ->
+                new IllegalStateException("The verified Mini USB endpoint is unavailable")) : config.endpointDescription();
     }
 
     private boolean validCompactWrite(ClassicMeterOnlyProfile profile, int command, byte[] payload) {
@@ -765,6 +779,8 @@ public final class DspClient implements Closeable {
                                List<Integer> beforeMasks, String configHash, String presetSignature,
                                int activeSlot, List<String> memberIds) { }
 
+    public record LinkEditReadback(List<StoredChannelLink> links, Map<Integer, byte[]> blocks) { }
+
     private record LinkEditSnapshot(int slot, byte[] configuration, Map<Integer, byte[]> blocks) { }
 
     public LinkEditPlan planChannelLinkEdit(String operation, List<String> ids, BooleanSupplier sessionCurrent)
@@ -780,7 +796,7 @@ public final class DspClient implements Closeable {
             var edit = DspChannelLinkEdit.plan(operation, channels, masks, layout);
             if (fir) edit.verifyFirBudget(snapshot.configuration());
             return new LinkEditPlan(operation, channelIds(edit.create() ? edit.members() : channels), firmware,
-                    config.endpointDescription(), masks,
+                    linkEditEndpoint(), masks,
                     DspChannelLinkEdit.hash(snapshot.configuration()), edit.recoverySignature(snapshot.configuration()),
                     snapshot.slot(), channelIds(edit.members()));
         }
@@ -788,9 +804,14 @@ public final class DspClient implements Closeable {
 
     public List<StoredChannelLink> applyChannelLinkEdit(LinkEditPlan plan, BooleanSupplier sessionCurrent)
             throws IOException {
+        return applyChannelLinkEditWithReadback(plan, sessionCurrent).links();
+    }
+
+    public LinkEditReadback applyChannelLinkEditWithReadback(LinkEditPlan plan, BooleanSupplier sessionCurrent)
+            throws IOException {
         synchronized (compactWriteLock) {
             String firmware = requireLinkEditFirmware();
-            if (!firmware.equals(plan.firmware()) || !config.endpointDescription().equals(plan.endpoint())) {
+            if (!firmware.equals(plan.firmware()) || !linkEditEndpoint().equals(plan.endpoint())) {
                 throw new IllegalStateException("The saved link plan belongs to a different DSP endpoint");
             }
             var layout = DspChannelLinkLayout.forVersion(firmware);
@@ -821,7 +842,9 @@ public final class DspClient implements Closeable {
                         throw new IOException("The DSP did not confirm the expected link edit step");
                     }
                 }
-                // The explicit 0x12 completion uses the same strict ACK path as FIR preset completion.
+                if (readLinkEditSlot(layout, current) != plan.activeSlot()) {
+                    throw new IOException("The active preset changed during the link edit");
+                }
                 commandDispatcher.requestLinkEdit(DspProtocol.keepAlive(), current);
                 snapshot = readLinkEditSnapshot(layout, current);
                 if (!edit.masksAfter(step).equals(DspChannelLinkEdit.masks(snapshot.configuration(), layout))) {
@@ -831,7 +854,7 @@ public final class DspClient implements Closeable {
                         || !edit.recoverySignature(snapshot.configuration()).equals(expectedSignature)) {
                     throw new IOException("Unrelated settings or the active preset changed during the link edit");
                 }
-                return describeDsp408Links(layout.channels(), snapshot.blocks(), layout);
+                return new LinkEditReadback(describeDsp408Links(layout.channels(), snapshot.blocks(), layout), snapshot.blocks());
             } catch (IOException | RuntimeException failure) {
                 invalidateCompactWriteSession(generation);
                 throw new IOException("Link edit needs readback. Reconnect and apply the saved plan to continue.", failure);
@@ -841,8 +864,8 @@ public final class DspClient implements Closeable {
 
     private String requireLinkEditFirmware() {
         String firmware = handshakeDeviceVersion;
-        if (usesUsb() || !supportsChannelLinkWrite(firmware)) {
-            throw new UnsupportedDspOperationException("Link edits require a supported classic DSP or FIR408 V0115P LAN connection");
+        if (!canEditChannelLinks(firmware)) {
+            throw new UnsupportedDspOperationException("Link edits require a supported LAN profile or a verified Mini USB endpoint");
         }
         return firmware;
     }
@@ -876,7 +899,7 @@ public final class DspClient implements Closeable {
     private int readLinkEditSlot(DspChannelLinkLayout layout, BooleanSupplier current) throws IOException {
         var reply = commandDispatcher.requestLinkEdit(DspProtocol.startupStatusRequest(), current);
         int slot = Byte.toUnsignedInt(reply[4]);
-        if (slot > (layout == DspChannelLinkLayout.FIR ? 19 : 20)) {
+        if (slot > layout.maximumPresetSlot()) {
             throw new IOException("Invalid active preset selector for link editing");
         }
         return slot;
@@ -888,19 +911,20 @@ public final class DspClient implements Closeable {
 
     public static boolean supportsChannelLinkWrite(String firmware) {
         var layout = DspChannelLinkLayout.forVersion(firmware);
-        return layout != null && (layout != DspChannelLinkLayout.FIR || "FIR408 V0115P".equals(firmware));
+        return layout != null && layout != DspChannelLinkLayout.MINI
+                && (layout != DspChannelLinkLayout.FIR || "FIR408 V0115P".equals(firmware));
     }
 
     public static boolean supportsChannelLinkReadback(String firmware, boolean fir) {
         var layout = DspChannelLinkLayout.forVersion(firmware);
-        return layout != null && fir == (layout == DspChannelLinkLayout.FIR);
+        return layout != null && layout != DspChannelLinkLayout.MINI && fir == (layout == DspChannelLinkLayout.FIR);
     }
 
     public List<StoredChannelLink> readDsp408ChannelLinks(BooleanSupplier sessionCurrent) throws IOException {
         synchronized (compactWriteLock) {
             String firmware = handshakeDeviceVersion;
             var layout = DspChannelLinkLayout.forVersion(firmware);
-            if (layout == null) {
+            if (layout == null || layout == DspChannelLinkLayout.MINI && !firmware.equals(miniUsbVersion)) {
                 throw new UnsupportedDspOperationException("Channel link readback unavailable on this firmware");
             }
             var channels = layout.channels();

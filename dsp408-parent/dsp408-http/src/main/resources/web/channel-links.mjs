@@ -102,7 +102,9 @@ export function installLinkGroups(panel,session,offlineNotice) {
       text(summary,msg`${owner} will lead the group ${members}.`);
       text(impact,value.firmware==='FIR408 V0115P'
         ?'The leader’s processing settings and stored FIR coefficients will overwrite those of the other channels. This includes gain, delay, mute, polarity, EQ, dynamics and crossover.'
-        :'The leader’s processing settings, including gain, delay, mute, polarity, EQ, dynamics and crossover, will overwrite those of the other channels.');
+        : session.miniUsbProfile
+          ?'The leader’s processing settings will overwrite those of the other channels. Each channel keeps its name. Outputs keep their routing.'
+          :'The leader’s processing settings, including gain, delay, mute, polarity, EQ, dynamics and crossover, will overwrite those of the other channels.');
     }
   }
 

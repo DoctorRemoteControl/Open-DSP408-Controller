@@ -421,7 +421,9 @@ function render() {
   let notice=session.error?{tone:'error',message:session.error}:session.notice;
   if(session.uncertain)notice={tone:'error',message:session.compactLanProfile?'Write outcome uncertain. Reconnect before another edit.':'Write outcome uncertain. Reconnect if disconnected, then Refresh before changing another value.'};
   if(!notice&&meterOnly)notice={tone:'notice',message:session.compactControls?'Gain, mute and delay changes are verified by the DSP.':classicReadback?'Live meters and stored settings are available in read-only mode.':'Live meters in read-only mode.'};
-  if(!notice&&session.readOnlySettings)notice={tone:'notice',message:'Live meters and stored settings are available in read-only mode.'};
+  if(!notice&&session.readOnlySettings)notice={tone:'notice',message:session.miniUsbProfile&&session.linkPlanStorageKey
+    ?'Live meters, stored settings and checked USB link edits are available.'
+    :'Live meters and stored settings are available in read-only mode.'};
   if(!notice&&session.connected&&session.capabilities&&!session.capabilities.firmwareRecognized)notice={tone:'notice',message:session.linkPlanStorageKey?'Channel link editing is available for this firmware over LAN.':'This firmware profile is not recognized. Monitoring is available; controls are disabled.'};
   $('notice').hidden=!notice;if(notice){text($('notice'),diagnostic(notice.message));$('notice').className=`notice ${notice.tone}`;}
   const input=globalInputIndicators(session.meters?{...session.meters,

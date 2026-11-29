@@ -18,10 +18,18 @@ public final class MiniUsbFixture implements DspUsbTransport {
     private final String firmware;
     private final byte[] config;
     private final int tailSize;
+    private final String endpoint;
+    private final List<List<Integer>> linkWrites = new ArrayList<>();
+    private boolean loseNextLinkAck;
     private final List<Integer> commands = new ArrayList<>();
     private final LinkedBlockingQueue<DecodedFrame> replies = new LinkedBlockingQueue<>();
 
     public MiniUsbFixture(String firmware, byte[] config, int tailSize) {
+        this(firmware, config, tailSize, null);
+    }
+
+    public MiniUsbFixture(String firmware, byte[] config, int tailSize, String endpoint) {
+        this.endpoint = endpoint;
         this.firmware = firmware;
         this.config = config.clone();
         this.tailSize = tailSize;
@@ -46,6 +54,7 @@ public final class MiniUsbFixture implements DspUsbTransport {
         byte[] reply = switch (command) {
             case 0x10 -> new byte[]{1, 0, 2, 0x10, 0x1e};
             case 0x13 -> identity();
+            case 0x14 -> new byte[]{1, 0, 2, 0x14, 30};
             case 0x27 -> block(Byte.toUnsignedInt(payload[4]));
             case 0x2c -> new byte[]{1, 0, 8, 0x2c, 0, 0, 0, 0, 0, 0, 1};
             case 0x40 -> meter();
@@ -53,6 +62,45 @@ public final class MiniUsbFixture implements DspUsbTransport {
         };
         replies.add(DspFrameCodec.decode(DspFrameCodec.encode(reply)));
         return DspFrameCodec.encode(payload);
+    }
+
+    public synchronized List<List<Integer>> linkWrites() { return List.copyOf(linkWrites); }
+
+    public synchronized byte[] configuration() { return config.clone(); }
+
+    public synchronized void loseNextLinkAck() { loseNextLinkAck = true; }
+
+    @Override
+    public Optional<String> miniLinkEndpoint() { return Optional.ofNullable(endpoint); }
+
+    @Override
+    public synchronized byte[] writeMiniLinkRow(int selector, int mask) {
+        var addresses = new int[]{38, 62, 86, 110, 184, 258, 332, 406};
+        int start = selector < 4 ? 0 : 4;
+        int end = addresses[selector];
+        int added = mask & ~Byte.toUnsignedInt(config[end]);
+        for (int follower = selector + 1; follower < start + 4; follower++) {
+            if ((added & (1 << (follower - start))) == 0) continue;
+            int size = start == 0 ? 14 : 62;
+            System.arraycopy(config, end - size, config, addresses[follower] - size, size);
+        }
+        config[end] = (byte) mask;
+        config[end + 1] = 0;
+        linkWrites.add(List.of(0x3B, selector, mask));
+        if (!loseNextLinkAck) reply(new byte[]{1, 0, 1, 1});
+        loseNextLinkAck = false;
+        return DspFrameCodec.encode(new byte[]{0, 1, 3, 0x3B, (byte) selector, (byte) mask});
+    }
+
+    @Override
+    public synchronized byte[] finishMiniLinkEdit() {
+        linkWrites.add(List.of(0x12));
+        reply(new byte[]{1, 0, 1, 1});
+        return DspFrameCodec.encode(new byte[]{0, 1, 1, 0x12});
+    }
+
+    private void reply(byte[] payload) {
+        replies.add(DspFrameCodec.decode(DspFrameCodec.encode(payload)));
     }
 
     private byte[] identity() {

@@ -213,7 +213,8 @@ on these models.
 ## DSP408 channel links
 
 On DSP204, DSP206 and DSP408 V0104/V0104P or FIR408 V0113P/V0115P over
-LAN or USB HID, open **Channel links** to read both banks or press **Read link groups** to refresh.
+LAN or USB HID, and Mini/Mini Pro V010 over USB HID, open **Channel links**
+to read both banks or press **Read link groups** to refresh.
 `GET /api/v1/links` and `GET /api/v1/dsps/{dspId}/links` return
 `channels` in physical order. A single-member group is independent.
 A linked row gives its group owner and the complete member list even
@@ -222,17 +223,20 @@ masks returns `ownerId: null` and an empty `memberIds` for its rows.
 The read requires complete replies for the addressed link-word blocks. Block
 `0x1C` is 48 bytes on DSP408 V0104/V0104P and 50 bytes on both FIR versions.
 
-On **DSP204, DSP206 and DSP408 V0104/V0104P** and **FIR408 V0115P** over LAN, choose **Create group**
+On **DSP204, DSP206 and DSP408 V0104/V0104P** and **FIR408 V0115P** over LAN,
+or **4x4MINI V010** and **4x4MINIPRO V010** over USB, choose **Create group**
 and select at least two independent channels from the same bank. The lowest
 physical channel becomes the leader. After confirmation, the device copies
 its processing settings to the other members, including FIR coefficients on
-FIR408. To dissolve a group, select any of its members under **Dissolve group**.
+FIR408. Mini members keep their own names and output routing. To dissolve a
+group, select any of its members under **Dissolve group**.
 The entire group becomes independent and keeps its current processing settings.
 The FIR408 checks the projected total against the original editor's 4096-tap limit.
 
 After a connection loss the browser shows a saved-change notice for the selected
 device address, including when reopened with the same browser profile. Reconnect to
-the same DSP, open **Channel links** and use **Resume saved link change**. While
+the same DSP, open **Channel links** and use **Resume saved link change**.
+Mini USB plans bind to the verified HID endpoint. While
 the leader and followers still claim the same channel, the affected bank shows
 **Unknown**. Reopening the browser or connecting the DSP sends no link writes.
 The Controller checks the active preset, stable parts of its configuration and
@@ -245,7 +249,7 @@ For API clients, send `{"operation":"create","channels":["out2","out8"]}` to
 `POST /api/v1/dsps/{dspId}/links/plan`. For dissolution, use `"dissolve"`
 and a single member in `channels`. The response contains the full group
 (`memberIds`) and the settings evidence for the edit. The raw mask list has
-six rows on DSP204, eight on DSP206 and twelve on either 408. Send that response as
+six rows on DSP204, eight on DSP206 and Mini USB models, and twelve on either 408. Send that response as
 the body of `POST /api/v1/dsps/{dspId}/links/apply` with an `Idempotency-Key`
 of 16–128 letters, digits or `._~-`. A successful apply returns freshly
 read `channels`. Within the two-minute cache window, a repeated delivery of

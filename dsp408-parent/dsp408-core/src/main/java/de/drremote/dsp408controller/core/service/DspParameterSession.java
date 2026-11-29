@@ -10,6 +10,7 @@ import java.util.function.UnaryOperator;
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
 import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
 import de.drremote.dsp408controller.core.library.MiniUsbProfile;
+import de.drremote.dsp408controller.core.decode.MiniUsbReadback;
 import de.drremote.dsp408controller.core.library.CompactCrossoverRecord;
 import de.drremote.dsp408controller.core.library.CompactScalar;
 import de.drremote.dsp408controller.core.library.DspFieldLocation;
@@ -472,20 +473,27 @@ public final class DspParameterSession {
         synchronized (firWriteLock) {
             requireConnectedSession();
             requireLinkEditLibrary();
-            return client.applyChannelLinkEdit(plan, this::isCurrent);
+            var readback = client.applyChannelLinkEditWithReadback(plan, this::isCurrent);
+            if (catalog.miniUsbProfile() && !guard.run(() -> {
+                if (!MiniUsbReadback.publishConfiguration(state, readback.blocks())) {
+                    throw new IllegalStateException("Invalid verified Mini configuration");
+                }
+            })) throw stale();
+            return readback.links();
         }
     }
 
     private void requireLinkEditLibrary() {
         if (!catalog.channelLinksWritable()) {
-            throw new UnsupportedDspOperationException("Link edits require a supported LAN profile and matching library");
+            throw new UnsupportedDspOperationException("Link edits require a supported LAN profile or a verified Mini USB endpoint");
         }
     }
 
     List<DspClient.StoredChannelLink> readDsp408ChannelLinks() throws IOException {
         synchronized (firWriteLock) {
             requireConnectedSession();
-            if (!DspClient.supportsChannelLinkReadback(catalog.deviceVersion(), catalog.library().hasFirFeatures())) {
+            if (!catalog.miniUsbProfile()
+                    && !DspClient.supportsChannelLinkReadback(catalog.deviceVersion(), catalog.library().hasFirFeatures())) {
                 throw new UnsupportedDspOperationException("Channel link readback unavailable for this firmware and library");
             }
             return client.readDsp408ChannelLinks(this::isCurrent);

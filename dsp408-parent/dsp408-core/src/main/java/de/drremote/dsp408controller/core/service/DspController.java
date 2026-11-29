@@ -18,6 +18,7 @@ import de.drremote.dsp408controller.core.codec.DspCodecRegistry.FilterCodecs;
 import de.drremote.dsp408controller.core.decode.CrossoverBlockDecoder;
 import de.drremote.dsp408controller.core.decode.DspPayloadRouter;
 import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
+import de.drremote.dsp408.usb.hid.DspUsbTransport;
 import de.drremote.dsp408controller.core.library.MiniUsbProfile;
 import de.drremote.dsp408controller.core.decode.MiniUsbReadback;
 import de.drremote.dsp408controller.core.library.CompactCrossoverRecord;
@@ -125,8 +126,7 @@ public final class DspController {
     /** Reads cached identity and bundled mappings only; does not contact the DSP. */
     public DspParameterCatalog parameterCatalog() {
         synchronized (lifecycleLock) {
-            return new DspParameterCatalog(library, deviceVersion, isConnected(),
-                    miniUsbProfile || client != null && client.usesUsb());
+            return captureParameterCatalog(client);
         }
     }
 
@@ -135,8 +135,7 @@ public final class DspController {
             DspClient capturedClient = client;
             DspLibrary capturedLibrary = library;
             String capturedVersion = deviceVersion;
-            DspParameterCatalog catalog = new DspParameterCatalog(capturedLibrary, capturedVersion, isConnected(),
-                    miniUsbProfile || capturedClient != null && capturedClient.usesUsb());
+            DspParameterCatalog catalog = captureParameterCatalog(capturedClient);
             return new DspParameterSession(capturedClient, catalog, state, firWriteLock, action -> {
                 synchronized (lifecycleLock) {
                     if (capturedClient == null || client != capturedClient || library != capturedLibrary
@@ -146,6 +145,13 @@ public final class DspController {
                 }
             });
         }
+    }
+
+    private DspParameterCatalog captureParameterCatalog(DspClient capturedClient) {
+        boolean usb = miniUsbProfile || capturedClient != null && capturedClient.usesUsb();
+        return new DspParameterCatalog(library, deviceVersion, isConnected(), usb,
+                usb && DspUsbTransport.supportsOut8GainOnHost(),
+                capturedClient != null && capturedClient.supportsMiniUsbLinkWrite());
     }
 
 	public String deviceVersion() {

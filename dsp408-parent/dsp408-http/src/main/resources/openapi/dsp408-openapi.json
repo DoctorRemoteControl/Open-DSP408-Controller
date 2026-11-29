@@ -346,15 +346,15 @@
     "/api/v1/dsps/{dspId}/links/plan": {
       "post": {
         "tags": ["dsps", "channels"],
-        "summary": "Preview a group edit on DSP204/206/408 V0104/V0104P or FIR408 V0115P over LAN",
-        "description": "Reads the active configuration and both channel banks. Creating requires independent channels in one bank and copies the lowest channel's processing settings when applied. Dissolving by any member retains the group's current settings. The FIR408 verifies the projected 4096-tap limit.",
+        "summary": "Preview a group edit on the supported LAN and Mini USB profiles",
+        "description": "Reads the active configuration and both channel banks. Creating requires independent channels in one bank and copies the lowest channel's processing settings when applied. Dissolving by any member retains the group's current settings. The FIR408 verifies the projected 4096-tap limit. Mini USB plans bind to the verified HID endpoint.",
         "parameters": [{"$ref": "#/components/parameters/dspId"}],
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChannelLinkIntent"}}}
         },
         "responses": {
-          "200": {"description": "The complete edit plan.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChannelLinkEditPlan"}}}},
+          "200": {"description": "The complete edit plan, including the LAN address or verified Mini USB endpoint.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChannelLinkEditPlan"}}}},
           "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"},
           "409": {"description": "Disconnected or unsupported DSP, changed preset during planning, or projected FIR budget exceeded."},
           "422": {"description": "Invalid operation, channel selection or stored link banks."},
@@ -1487,12 +1487,12 @@
             "type": "object",
             "required": ["firmware", "endpoint", "beforeMasks", "configHash", "presetSignature", "activeSlot", "memberIds"],
             "properties": {
-              "firmware": {"type": "string", "enum": ["DSP204 V0104", "DSP204 V0104P", "DSP206 V0104", "DSP206 V0104P", "DSP408 V0104", "DSP408 V0104P", "FIR408 V0115P"]},
+              "firmware": {"type": "string", "enum": ["DSP204 V0104", "DSP204 V0104P", "DSP206 V0104", "DSP206 V0104P", "DSP408 V0104", "DSP408 V0104P", "FIR408 V0115P", "4x4MINI V010", "4x4MINIPRO V010"]},
               "endpoint": {"type": "string"},
-              "beforeMasks": {"type": "array", "minItems": 6, "maxItems": 12, "items": {"type": "integer", "minimum": 0, "maximum": 255}, "description": "Six rows for DSP204, eight for DSP206, or twelve for DSP408 and FIR408, in physical order."},
+              "beforeMasks": {"type": "array", "minItems": 6, "maxItems": 12, "items": {"type": "integer", "minimum": 0, "maximum": 255}, "description": "Six rows for DSP204, eight for DSP206 and Mini USB models, or twelve for DSP408 and FIR408, in physical order."},
               "configHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
               "presetSignature": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-              "activeSlot": {"type": "integer", "minimum": 0, "maximum": 20},
+              "activeSlot": {"type": "integer", "minimum": 0, "maximum": 30},
               "memberIds": {"type": "array", "minItems": 2, "maxItems": 8, "uniqueItems": true, "items": {"type": "string"}, "description": "Full group in physical order, with the leader first."}
             }
           }
@@ -1614,7 +1614,7 @@
           },
           "nativePresetWritable": {"type":"boolean","description":"Checked native preset recall and store are available over LAN."},
           "channelNameWritable": {"type":"boolean","description":"Channel names support checked rename over LAN."},
-          "channelLinksWritable": {"type":"boolean","description":"This connected LAN profile can create and dissolve checked channel link groups."},
+          "channelLinksWritable": {"type":"boolean","description":"This connected LAN or Mini USB profile can create and dissolve checked channel link groups."},
           "presetExportSupported": {"type":"boolean","description":"The full settings snapshot can be read."},
           "unavailableReason": {
             "type": [

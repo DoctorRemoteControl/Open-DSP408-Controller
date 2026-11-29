@@ -22,11 +22,12 @@ export async function fixture() {
  const capabilities=(id,d)=>{
   const recognized=!state.unknownFirmware&&d.cache!=='METER_ONLY'&&firmwareVersion(d)!=='FIR408 V0115P';
   const compact=name=>d.compactScalars&&d.transport!=='usb'&&name!=='phase';
+  const mini=d.transport==='usb'&&['4x4MINI V010','4x4MINIPRO V010'].includes(firmwareVersion(d));
   return {dspId:id,connected:d.connected,firmwareRecognized:recognized,
    deviceVersion:firmwareVersion(d),
-   channelLinksWritable:!state.unknownFirmware&&d.connected&&d.transport!=='usb'
-    &&/^(DSP(?:204|206|408) V0104P?|FIR408 V0115P)$/.test(firmwareVersion(d)),
-   presetExportSupported:d.connected&&recognized,nativePresetWritable:d.connected&&recognized&&d.transport!=='usb',
+   channelLinksWritable:!state.unknownFirmware&&d.connected&&(mini?d.miniLinkWrites===true:d.transport!=='usb'
+    &&/^(DSP(?:204|206|408) V0104P?|FIR408 V0115P)$/.test(firmwareVersion(d))),
+   presetExportSupported:d.connected&&recognized&&!mini,nativePresetWritable:d.connected&&recognized&&d.transport!=='usb',
    channelNameWritable:d.connected&&recognized&&d.transport!=='usb',
    channels:d.channels.map(c=>({...c,parameters:Object.keys(fields).map(name=>({
     name,valueType:name==='gain'||name==='delay'?'number':'boolean',

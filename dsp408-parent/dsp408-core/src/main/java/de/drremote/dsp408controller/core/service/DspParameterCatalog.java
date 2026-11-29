@@ -22,6 +22,7 @@ public final class DspParameterCatalog {
     private final boolean connected;
     private final boolean recognized;
     private final boolean usb;
+    private final boolean miniLinksWritable;
     private final List<DspParameterCapability> parameters;
 
     DspParameterCatalog(DspLibrary library, String deviceVersion, boolean connected) {
@@ -34,6 +35,12 @@ public final class DspParameterCatalog {
 
     DspParameterCatalog(DspLibrary library, String deviceVersion, boolean connected, boolean usb,
                         boolean usbGainWritesSupported) {
+        this(library, deviceVersion, connected, usb, usbGainWritesSupported, false);
+    }
+
+    DspParameterCatalog(DspLibrary library, String deviceVersion, boolean connected, boolean usb,
+                        boolean usbGainWritesSupported, boolean miniLinksWritable) {
+        this.miniLinksWritable = miniLinksWritable;
         this.library = Objects.requireNonNull(library);
         this.usb = usb;
         this.deviceVersion = deviceVersion;
@@ -59,6 +66,7 @@ public final class DspParameterCatalog {
     public boolean miniUsbProfile() { return usb && MiniUsbProfile.matches(deviceVersion); }
 
     public boolean channelLinksWritable() {
+        if (miniUsbProfile()) return connected && miniLinksWritable;
         return connected && !usb && DspClient.supportsChannelLinkWrite(deviceVersion)
                 && DspClient.supportsChannelLinkReadback(deviceVersion, library.hasFirFeatures());
     }
