@@ -129,7 +129,7 @@ after a successful [checked link edit](../../docs/CHANNEL-LINK-EDITOR.md).
 Reconnect to reread settings without editing. See the
 [Mini USB settings and meter fields](../dsp408-http/README.md#runtime-meters).
 
-In the bundled browser UI, open **Add USB device** when the Controller uses
+In the bundled browser UI, open **Device connection → Manage devices** and choose USB when the Controller uses
 the managed registry. Enter an ID and, if several devices are attached, the
 selector. Use **Register USB device** to add it to the processor list, then
 **Connect** to open its session. The UI requires readback for USB controls

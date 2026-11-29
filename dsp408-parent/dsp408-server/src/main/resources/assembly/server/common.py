@@ -317,6 +317,7 @@ def load_settings(state):
             ipaddress.ip_address(address)
     except ValueError as exc:
         raise DeploymentError('Settings listenAddresses must contain literal IP addresses') from exc
-    if type(settings.get('webEnabled', False)) is not bool:
-        raise DeploymentError('Settings webEnabled must be a JSON boolean')
+    for name in ('webEnabled', 'httpReadOnly'):
+        if type(settings.get(name, False)) is not bool:
+            raise DeploymentError(f'Settings {name} must be a JSON boolean')
     return settings

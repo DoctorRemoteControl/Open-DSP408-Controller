@@ -45,10 +45,7 @@ public final class DspParameterCatalog {
         this.usb = usb;
         this.deviceVersion = deviceVersion;
         this.connected = connected;
-        recognized = miniUsbProfile() || ("DSP408 V0104".equals(deviceVersion)
-                && "dsp408_field_library".equals(library.libraryType()))
-                || ("FIR408 V0113P".equals(deviceVersion)
-                && "dsp408_fir_field_library".equals(library.libraryType()));
+        recognized = miniUsbProfile() || recognizedLibrary(deviceVersion, library);
         List<DspParameterCapability> entries = new ArrayList<>();
         for (DspChannel channel : DspChannel.values()) {
             for (DspParameter parameter : DspParameter.values()) {
@@ -56,6 +53,11 @@ public final class DspParameterCatalog {
             }
         }
         parameters = List.copyOf(entries);
+    }
+
+    static boolean recognizedLibrary(String version, DspLibrary library) {
+        return ("DSP408 V0104".equals(version) && "dsp408_field_library".equals(library.libraryType()))
+                || ("FIR408 V0113P".equals(version) && "dsp408_fir_field_library".equals(library.libraryType()));
     }
 
     public String deviceVersion() { return deviceVersion; }

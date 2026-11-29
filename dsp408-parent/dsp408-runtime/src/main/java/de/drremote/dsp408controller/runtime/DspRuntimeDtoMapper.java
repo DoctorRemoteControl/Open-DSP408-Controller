@@ -100,7 +100,8 @@ final class DspRuntimeDtoMapper {
                 compactCrossover(channel),
                 controller.supportsCompactPeqLan(channel),
                 controller.supportsCompactMatrixLan(channel),
-                controller.hasDsp408V0104pReadback() || controller.supportsCompactDynamicsLan(channel)
+                controller.hasDsp408V0104pReadback() || controller.supportsCompactDynamicsLan(channel),
+                controller.cachedChannelName(channel)
         );
     }
 

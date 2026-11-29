@@ -28,12 +28,17 @@ class DspWebAppServletTest {
     void unknownOrTraversingPathsNeverExposeResources(String path) throws Exception {
         Capture capture=new Capture();new DspWebAppServlet().doGet(request(path,null),capture.response());assertEquals(404,capture.status);
     }
-    @Test void servesBundledTestToneModule() throws Exception {
+    @Test void applicationEntryLoadsSharedConsoleAndLocalAdapter() throws Exception {
         Capture capture = new Capture();
-        new DspWebAppServlet().doGet(request("/test-tone.mjs", null), capture.response());
+        new DspWebAppServlet().doGet(request("/", null), capture.response());
+        String html = capture.output.toString(StandardCharsets.UTF_8);
+        assertTrue(html.contains("data-console-host=\"true\""));
+        assertTrue(html.contains("id=\"nav-crossover\""));
+        assertTrue(html.contains("<base href=\"./console/\""));
+        capture = new Capture();
+        new DspWebAppServlet().doGet(request("/console/console-adapter.js", null), capture.response());
         assertEquals(200, capture.status);
         assertEquals("text/javascript", capture.type);
-        assertTrue(capture.output.toString(StandardCharsets.UTF_8).contains("export function installTestTonePanel"));
     }
 
     @Test void bareAliasRedirectsToTrailingSlashForRelativeModules() throws Exception {
@@ -78,6 +83,15 @@ class DspWebAppServletTest {
         Capture capture=new Capture();new DspApiServlet().doPost(request("/parameters/write",origin),capture.response());
         assertEquals(403,capture.status);assertTrue(capture.output.toString(StandardCharsets.UTF_8).contains("cross_origin_request"));
     }
+    @Test void monitoringProfileRejectsEvenSameOriginWritesBeforeResolvingADevice() throws Exception {
+        DspApiServlet servlet=new DspApiServlet();
+        servlet.configure(Map.of("readOnly",true));
+        Capture capture=new Capture();
+        servlet.doPost(request("/connection/connect","http://dsp.local:8181"),capture.response());
+        assertEquals(403,capture.status);
+        assertTrue(capture.output.toString(StandardCharsets.UTF_8).contains("read_only"));
+    }
+
     @Test void directSameOriginAndNativeCallersRemainSupported() {
         assertTrue(DspBrowserOriginPolicy.allowed(request("/",null)));
         assertTrue(DspBrowserOriginPolicy.allowed(request("/","http://dsp.local:8181")));

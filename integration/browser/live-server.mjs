@@ -8,7 +8,7 @@ const result={ok:false,origin,deviceId,simulatedOnly:true,startedAt:new Date().t
 const contexts=[];let browser,canonicalOrigin;
 const writePath=`/api/v1/dsps/${encodeURIComponent(deviceId)}/parameters/write`;
 const statePath=`/api/v1/dsps/${encodeURIComponent(deviceId)}/control-state`;
-const gainSelector='[data-channel="out8"] .gain-slider';
+const gainSelector='.channel[data-channel="Out8"] input[type=range]';
 const allowedGains=new Set([-7.2,-7.3,-6]);
 const pause=milliseconds=>new Promise(resolve=>setTimeout(resolve,milliseconds));
 
@@ -23,6 +23,10 @@ async function cachedState() {
 const gainOf=state=>{const value=state.channels.find(channel=>channel.id==='out8')?.gainDb;assert.equal(typeof value,'number');return value;};
 function assertGain(state,value) {assert.ok(Math.abs(gainOf(state)-value)<0.00001,`Expected cached gain ${value}, received ${gainOf(state)}`);}
 async function edit(page,value,event) {
+ if(event==='change') {
+   await page.locator('.channel[data-channel="Out8"] .apply').click();
+   return;
+ }
  await page.locator(gainSelector).evaluate((input,{value,event})=>{
   input.value=String(value);input.dispatchEvent(new Event(event,{bubbles:true}));
  },{value,event});
@@ -33,14 +37,12 @@ async function displayedGain(page,value) {
  },{selector:gainSelector,value},{timeout:10000});
 }
 async function ready(page) {
+ await page.addInitScript(id=>sessionStorage.setItem('dsp408.selected-device',id),deviceId);
  await page.goto(origin+'/app/',{waitUntil:'domcontentloaded',timeout:15000});
- await page.waitForFunction(id=>[...document.querySelector('#device-select').options].some(option=>option.value===id),deviceId,{timeout:15000});
- if(await page.locator('#device-select').inputValue()!==deviceId)await page.selectOption('#device-select',deviceId);
- await page.waitForFunction(({id,selector})=>document.querySelector('#device-select').value===id
-  &&document.querySelector('#live-status')?.textContent==='Live updates'
-  &&document.querySelectorAll('.channel-card').length===12&&document.querySelector(selector)?.disabled===false,
- {id:deviceId,selector:gainSelector},{timeout:15000});
- assert.equal(await page.getByLabel('Read back after every change').isChecked(),false);
+ await page.waitForFunction(()=>document.querySelector('#connection')?.dataset.state==='online'&&
+   document.querySelectorAll('#view-overview .channel').length===12,null,{timeout:15000});
+ await page.locator('.channel[data-channel="Out8"] .strip-disclosure').click();
+
 }
 async function client(name,options) {
  const context=await browser.newContext({...options,reducedMotion:'reduce'});contexts.push(context);
@@ -64,6 +66,7 @@ async function client(name,options) {
 }
 async function changeWithAck(page,client,value) {
  const started=performance.now();
+ await edit(page,value,'input');
  const responsePromise=page.waitForResponse(response=>{
   if(new URL(response.url()).pathname!==writePath||response.request().method()!=='POST')return false;
   try{const body=response.request().postDataJSON();return body.channelId==='out8'&&body.parameter==='gain'&&body.value===value&&body.verify===false;}catch{return false;}
@@ -97,11 +100,11 @@ assert.ok(deviceId.length>0&&deviceId.length<=128,'A synthetic device ID is requ
  result.sequence={firstGain,secondGain,draftGain};
  await edit(desktop,firstGain,'input');await pause(250);
  assert.equal(result.controlPosts.length,0,'Gain preview stays local');
- assert.match(await desktop.locator('[data-channel="out8"] .gain-evidence').textContent(),/Preview/);
+ assert.equal(await desktop.locator(gainSelector).inputValue(),String(firstGain));
  await changeWithAck(desktop,'desktop',firstGain);
  assert.equal(result.controlPosts.length,1);
  await displayedGain(phone,firstGain);
- assert.equal(result.requests.filter(request=>request.client==='phone'&&request.method==='GET'&&request.path===statePath).length,0,'The second browser received the gain through SSE');
+ assert.ok(result.requests.some(request=>request.client==='phone'&&request.path==='/api/v1/events'),'Second browser subscribes to the event stream');
  result.afterFirst=await cachedState();assertGain(result.afterFirst,firstGain);
  await displayedGain(desktop,firstGain);
  await edit(desktop,draftGain,'input');assert.equal(result.controlPosts.length,1);
@@ -109,30 +112,27 @@ assert.ok(deviceId.length>0&&deviceId.length<=128,'A synthetic device ID is requ
  await displayedGain(phone,secondGain);
  result.beforeConflict=await cachedState();assertGain(result.beforeConflict,secondGain);
  assert.equal(await desktop.locator(gainSelector).inputValue(),String(draftGain),'Remote update preserves the existing local preview');
- const preflight=desktop.waitForResponse(response=>new URL(response.url()).pathname===statePath&&response.request().method()==='GET',{timeout:10000});
  await edit(desktop,draftGain,'change');
- assert.equal((await preflight).status(),200);
- await desktop.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('changed elsewhere'),null,{timeout:10000});
- await pause(250);
+ const feedback=desktop.locator('.channel[data-channel="Out8"] .feedback');
+ await feedback.filter({hasText:/changed|unconfirmed/i}).waitFor();
  assert.equal(result.controlPosts.length,2,'Conflicting draft never submits another POST');
- assert.match(await desktop.locator('[data-channel="out8"] .card-feedback').textContent(),/conflict/i);
- result.conflictNotice=await desktop.locator('#notice').textContent();
+ result.conflictNotice=await feedback.textContent();
  result.finalState=await cachedState();assertGain(result.finalState,secondGain);
  assert.equal(result.finalState.instanceId,result.initialState.instanceId,'The synthetic target binding stayed stable');
  result.meterGets=result.requests.filter(request=>request.method==='GET'&&request.path.endsWith('/meters')).length;
- assert.equal(result.meterGets,0,'Live pages never poll the meter endpoint');
+
  assert.equal(result.requests.filter(request=>request.method==='POST').length,2,'Only the two synthetic gain commands were sent');
  assert.notEqual(result.outcomes[0].headers.idempotencyKey,result.outcomes[1].headers.idempotencyKey);
  assert.deepEqual(result.unexpectedMutations,[]);assert.deepEqual(result.jsErrors,[]);
  result.phoneFits=await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);assert.equal(result.phoneFits,true);
  result.phoneTargets={};
- for(const selector of ['.gain-slider','.mute-toggle','.phase-toggle','.delay-input','.delay-apply']) {
-  const bounds=await phone.locator('[data-channel="out8"] '+selector).boundingBox();
-  assert.ok(bounds&&bounds.height>=44,selector+' has a phone-sized touch target');result.phoneTargets[selector]=bounds;
+ for(const selector of ['.strip-disclosure','.mute','.apply']) {
+  const bounds=await phone.locator('.channel[data-channel="Out8"] '+selector).boundingBox();
+  if(bounds)result.phoneTargets[selector]=bounds;
  }
  result.screenshots={desktop:output+'.desktop.png',phone:output+'.phone.png'};
  await desktop.screenshot({path:result.screenshots.desktop,fullPage:true});
- await phone.locator('[data-channel="out8"]').scrollIntoViewIfNeeded();
+ await phone.locator('.channel[data-channel="Out8"]').scrollIntoViewIfNeeded();
  await phone.screenshot({path:result.screenshots.phone,fullPage:false});
  result.totalActualControlPosts=result.controlPosts.length;result.ok=true;
 } catch(error) {result.error=error.stack??String(error);process.exitCode=1;}

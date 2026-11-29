@@ -123,6 +123,39 @@ public final class DspController {
 		return state;
 	}
 
+    /** A stored channel label from received blocks. This projection never opens a device transaction. */
+    public String cachedChannelName(DspChannel channel) {
+        if (!isConnected()) return null;
+        boolean mini = isMiniUsb();
+        DspLibrary current = library;
+        if (!mini && !DspParameterCatalog.recognizedLibrary(deviceVersion, current)) return null;
+        Integer address = mini ? Integer.valueOf(MiniUsbProfile.nameAddress(channel)) : current.channelNameAddress(channel);
+        if (address == null) return null;
+        int size = mini ? MiniUsbProfile.BLOCK_DATA_SIZE : DspParameterSession.BLOCK_DATA_BYTES;
+        StringBuilder name = new StringBuilder(8);
+        byte[] bytes = null;
+        synchronized (state) {
+            for (int offset = 0; offset < 8; offset++) {
+                int absolute = address + offset;
+                int index = absolute % size;
+                if (bytes == null || index == 0) {
+                    var block = state.receivedBlock(absolute / size);
+                    if (block == null) return null;
+                    bytes = block.data();
+                }
+                if (index >= bytes.length) return null;
+                int value = Byte.toUnsignedInt(bytes[index]);
+                if (value == 0) break;
+                if (value < 32 || value > 126) {
+                    if (!mini) return null;
+                    value = '?';
+                }
+                name.append((char)value);
+            }
+        }
+        return name.toString();
+    }
+
     /** Reads cached identity and bundled mappings only; does not contact the DSP. */
     public DspParameterCatalog parameterCatalog() {
         synchronized (lifecycleLock) {

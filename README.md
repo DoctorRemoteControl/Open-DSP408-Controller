@@ -39,7 +39,7 @@ curl --fail-with-body "$api/dsps/main/meters"
 ### Connect a 4x4 Mini or Mini Pro
 
 Plug the processor into the Controller host. In the managed browser interface,
-choose **Add USB device**, register it and select **Connect**. For API setup,
+open **Device connection → Manage devices**, register the USB target, then select **Connect**. For API setup,
 register it with `transport: "usb"` and leave the library on `auto`.
 See [USB host setup and selectors](dsp408-parent/dsp408-runtime/README.md#direct-usb-on-linux-and-windows)
 and [API registration](docs/HEADLESS-SERVER.md#register-and-operate-devices).

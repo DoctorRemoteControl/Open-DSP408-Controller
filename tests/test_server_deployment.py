@@ -396,13 +396,14 @@ class DeploymentTests(unittest.TestCase):
         settings = self.state / 'config/server.json'
         value = json.loads(settings.read_text())
         value['webEnabled'] = True
+        value['httpReadOnly'] = True
         configured = json.dumps(value, indent=2) + '\n'
         settings.write_text(configured)
         result = self.run_launch()
         self.assertEqual(0, result[0], result[2])
         capture = json.loads((self.root / 'capture.json').read_text())
         etc = Path(capture['env']['KARAF_ETC'])
-        self.assertEqual('enabled=true\n', (etc / 'de.drremote.dsp408.web.cfg').read_text())
+        self.assertEqual('enabled=true\nreadOnly=true\n', (etc / 'de.drremote.dsp408.web.cfg').read_text())
         self.assertEqual(configured, settings.read_text())
 
     def test_web_setting_requires_a_json_boolean_before_startup(self):

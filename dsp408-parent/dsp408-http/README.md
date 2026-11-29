@@ -175,8 +175,7 @@ both crossover filters read when the connection opened, with
 
 ## Compact DSP matrix
 
-Open **Routing matrix** on a physical output card in the browser to read
-that output's assignments and mix gains.
+Open **Routing** and select a physical crosspoint to read the output's assignments and mix gains.
 
 On DSP204 and DSP206 V0104/V0104P LAN connections, `GET /api/v1/matrix`
 reads all physical output rows and `GET /api/v1/matrix/{outputId}` reads one.
@@ -234,8 +233,8 @@ recovery after an interrupted edit.
 
 On DSP408 and DSP204/206 V0104 or V0104P, open **Crossover** on a physical
 channel or press **Read crossover** to read both stored passes. The browser
-also reads the output filters of FIR408 V0113P. **Compare output crossovers**
-reads every physical output and provides a checkbox for each row. Unsupported
+also reads the output filters of FIR408 V0113P. **Crossovers**
+reads the physical outputs and lets you select a row. Unsupported
 or failed reads show the unavailable values.
 
 LAN edits are offered on DSP408 V0104 and both compact models after both
@@ -312,8 +311,8 @@ curl -X POST http://localhost:8181/api/v1/dsps/main/channels/out2/gain \
 
 ## JSON Presets
 
-In the LAN browser, **Presets** exports the full parameter-block snapshot on
-DSP408 V0104 or FIR408 V0113P. LAN connections also support native recall
+In the LAN browser, **Diagnostics → Configuration** exports the full parameter-block snapshot on
+DSP408 V0104 or FIR408 V0113P. Under **Diagnostics → Presets**, LAN connections also support native recall
 (F00 or U01–U19) and storage (U01–U19, printable ASCII name up to 14 bytes).
 Loading and overwriting require confirmation. The browser sends the reviewed
 control-state ETag with each operation. A stale revision returns HTTP 412.

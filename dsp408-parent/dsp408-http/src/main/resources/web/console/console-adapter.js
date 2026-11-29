@@ -1,0 +1,261 @@
+// The browser selects one persistent Java registry entry. Every device request uses its explicit ID.
+import { DspSession, LiveUpdates, freshMeterSample, globalInputIndicators, fieldView, meterReading } from '../model.mjs';
+import { createProcessing, physical } from '../processing.mjs';
+import { createLinks } from '../links.mjs';
+
+const scalars = {gain:'gain_db', mute:'muted', phase:'phase', delay:'delay_ms'};
+const slots = ['F00', ...Array.from({length:19}, (_,i)=>'U'+String(i+1).padStart(2,'0'))];
+const toneSources = ['analog','pink','white','sine'];
+const javaSources = ['analoginput','pinknoise','whitenoise','sine'];
+const conflict = message => Object.assign(new Error(message), {httpStatus:409});
+const selectionKey = 'dsp408.selected-device';
+const unknown = value => value === undefined ? null : value;
+
+export function createHost({session=new DspSession(), storage=globalThis.localStorage,
+    preferences=globalThis.sessionStorage, readOnly=globalThis.document?.body.dataset.readOnly==='true'}={}) {
+  let loaded=false, epoch=0, identity, writing=false, reviewedRevision, lastNames=new Map();
+  let updates;
+  function watch() {
+    if(updates||!globalThis.window||!globalThis.EventSource)return;
+    updates=new LiveUpdates(session);
+    const resume=()=>document.hidden?updates.stop():updates.start();
+    document.addEventListener('visibilitychange',resume);
+    window.addEventListener('pagehide',()=>updates.stop());
+    window.addEventListener('pageshow',resume);
+    resume();
+  }
+  const getFirmware=()=>session.capabilities?.deviceVersion;
+  const scope=()=>JSON.stringify([session.deviceId,session.instanceId,getFirmware(),session.selectedDevice?.ip,
+    session.selectedDevice?.port,session.selectedDevice?.usbDevice]);
+  const version=()=>Number.isSafeInteger(session.revision)?String(session.revision+1):undefined;
+  const inputs=()=>session.channels.filter(c=>c.id.startsWith('in')).map(c=>physical(c.id));
+  const outputs=()=>session.channels.filter(c=>c.id.startsWith('out')).map(c=>physical(c.id));
+  function current() {
+    if(!session.connected||!session.settingsContext||scope()!==identity)throw conflict('Processor changed. Select the device again.');
+  }
+  const processing=createProcessing(session,current);
+  const links=createLinks(session,storage,current);
+  const recoveryKey=()=>'dsp408.uncertain:'+scope();
+  function bind() {
+    identity=scope();reviewedRevision=undefined;lastNames=new Map();
+    if(session.connected&&preferences?.getItem(recoveryKey()))session.uncertain=true;
+    processing.clear();epoch++;
+  }
+  async function init() {
+    await session.loadDevices();
+    if(!loaded) {
+      const selected=preferences?.getItem(selectionKey);
+      if(selected===''||session.devices.some(d=>d.id===selected))session.selectDevice(selected||null);
+      await session.loadRegistry();
+      loaded=true;
+    }
+    if(session.deviceId)await session.pollSnapshot();
+  }
+  function targets() {
+    return session.devices.map(d=>({id:d.id,label:d.id+' · '+(d.transport==='usb'?'USB':d.ip+':'+d.port)}));
+  }
+  const toneReadable=()=>session.compactLanProfile||/^DSP408 V0104P?$/.test(getFirmware());
+  const toneWritable=()=>session.compactLanProfile||(getFirmware()==='DSP408 V0104'&&session.selectedDevice?.transport!=='usb');
+  function operations() {
+    const readChannels=processing.readChannels();
+    const reads=['meters','capabilities','status','channels','clip',...Object.keys(readChannels).filter(k=>readChannels[k].length)];
+    if(session.capabilities?.firmwareRecognized||session.readOnlySettings)reads.push('names');
+    if(session.linkReadSupported)reads.push('links-json','link-edit-capabilities');
+    if(session.capabilities?.presetExportSupported)reads.push('dump');
+    if(toneReadable())reads.push('test-tone');
+    const writes=[];
+    if(!readOnly) {
+      if(session.cache.phase!=='METER_ONLY'&&!session.readOnlySettings)writes.push('refresh-settings');
+      if(session.capabilities?.nativePresetWritable)writes.push('preset-recall','preset-store');
+      if(session.linkPlanStorageKey)writes.push('link-edit-preview','link-edit-apply','link-edit-discard');
+      if(toneWritable())writes.push('test-tone-source','test-tone-sine');
+    }
+    return {reads,readChannels,writes};
+  }
+  async function describe() {
+    await init();
+    if(identity!==scope())bind();
+    const description={connected:session.connected, label:session.deviceId||'Java', target:{id:session.deviceId,transport:'registered'},
+      transports:['registered'], targets:targets(), inputs:inputs(),outputs:outputs(),readOnly,
+      ...operations()};
+    if(!readOnly)host.manage=()=>globalThis.location.assign(new URL('../registry.html',import.meta.url));
+    else delete host.manage;
+    watch();
+    if(session.connected&&!session.snapshotHealthy)await session.pollSnapshot();
+    return description;
+  }
+  async function connect({id,transport}) {
+    if(writing||transport!=='registered')throw new Error('Select a registered processor.');
+    await session.loadDevices();
+    if(!session.devices.some(d=>d.id===id))throw new Error('Unknown processor.');
+    session.selectDevice(id);
+    await session.pollSnapshot();
+    const opening=!session.connected;
+    if(opening){
+      if(readOnly)throw new Error('The selected processor is disconnected.');
+      await session.connection('connect');
+    }
+    preferences?.setItem(selectionKey,id);bind();
+    if(opening&&session.compactControls){preferences?.removeItem(recoveryKey());session.uncertain=false;}
+  }
+  async function disconnect() {
+    if(writing)throw new Error('An operation is in progress.');
+    if(session.connected&&!readOnly)await session.connection('disconnect');
+    session.selectDevice(null);preferences?.setItem(selectionKey,'');bind();
+  }
+  function capabilities() {
+    const write_channels={};
+    for(const op of Object.keys(scalars)){
+      write_channels['--set-'+op]=readOnly?[]:session.channels.filter(c=>{
+        const cap=session.capability(c.id,op);
+        return cap?.writable&&session.recognizedControl(op)&&(!(session.requiresVerification||preferences?.getItem('dsp408.verify')==='on')||cap.readbackSupported);
+      }).map(c=>physical(c.id));
+    }
+    write_channels['--set-name']=!readOnly&&session.capabilities?.channelNameWritable?[...inputs(),...outputs()]:[];
+    for(const [op,ids] of Object.entries(processing.writeChannels()))write_channels['--set-'+op]=readOnly?[]:ids;
+    return {firmware:getFirmware(),write_channels, preset_write:!readOnly&&session.capabilities?.nativePresetWritable===true,
+      preset_slots:slots, ...operations()};
+  }
+  function statusRow(c) {
+    const phase=fieldView(c,'phase').value;
+    return {id:physical(c.id),name:lastNames.get(c.id)??c.storedName??c.displayName,
+      gain_db:fieldView(c,'gain').value, muted:fieldView(c,'mute').value,delay_ms:fieldView(c,'delay').value,
+      phase:phase===null?null:phase?'inverted':'normal',
+      evidence:Object.fromEntries(Object.keys(scalars).map(op=>[op,fieldView(c,op).confirmed?'verified':fieldView(c,op).dirty?'acknowledged':'cached']))};
+  }
+  async function meters() {
+    if(session.streamStatus!=='live'||!session.meters)await session.pollMeters();
+    current();
+    // The target-bound SSE frame follows its control-state frame. Older servers omit firmware on SSE.
+    const envelope={...session.meters,deviceVersion:session.meters?.deviceVersion??getFirmware()};
+    if(envelope?.deviceVersion!==getFirmware())throw conflict('The DSP firmware has changed.');
+    const now=Date.now();
+    const channels=session.channels.map(c=>{
+      const reading=meterReading(envelope,c.id,now);
+      const raw=envelope.meters?.channels?.find(row=>row.id===c.id);
+      return {id:physical(c.id),level_db:reading.fresh&&!reading.editorScale?reading.value:null,
+        editor_level_db:reading.editorScale?(reading.fresh?reading.value:null):undefined,
+        clip:reading.fresh?unknown(raw?.clipActive):null,
+        limiter_active:reading.fresh&&raw?.limiterMappingConfirmed&&raw?.limiterConfirmedFromDevice?unknown(raw.limiterActive):null,
+        output_dynamics:raw?.outputDynamics?{overview_indicator:reading.fresh?unknown(raw.outputDynamics.overviewIndicatorActive):null}:undefined};
+    });
+    return {firmware:getFirmware(),channels,mini_input:globalInputIndicators(envelope,now),settings_version:version(),
+      meter_fresh:freshMeterSample(envelope,now),recorded_at:envelope.meters?.observedAtEpochMs?new Date(envelope.meters.observedAtEpochMs).toISOString():null};
+  }
+  async function readTone(){
+    const raw=await session.readTestTone();current();
+    return {firmware:getFirmware(),source_raw:raw.sourceRaw,source:toneSources[raw.sourceRaw]??null,
+      sine_selector_raw:raw.sineSelectorRaw,sine_frequency_hz:raw.sineFrequenciesHz?.[raw.sineSelectorRaw]??null,
+      writable:!readOnly&&toneWritable()&&raw.writable!==false};
+  }
+  async function read(operation,query) {
+    if(operation==='meters')return meters();
+    if(session.streamStatus!=='live')await session.pollSnapshot();
+    current();
+    if(operation==='capabilities')return capabilities();
+    if(!operations().reads.includes(operation))throw new Error('This operation is unavailable on the selected processor.');
+    if(operation==='status') {
+      reviewedRevision=session.revision;
+      return {firmware:getFirmware(),settings_version:version(),preset_name:session.activePresetName,channels:session.channels.map(statusRow),cache_phase:session.cache.phase};
+    }
+    if(operation==='links-json'||operation==='link-edit-capabilities')return links.read();
+    if(operation==='test-tone')return readTone();
+    if(operation==='dump'){
+      const data=await session.settingsRequest('/preset/export',{timeout:90000});
+      if(data.dspId!==session.deviceId||!data.blocks?.length)throw new Error('Preset snapshot unavailable.');
+      return data;
+    }
+    if(operation==='names'){
+      for(const c of session.channels){
+        const {name}=await session.settingsRequest('/channels/'+c.id+'/name');current();
+        if(typeof name==='string')lastNames.set(c.id,name);
+      }
+      return {text:session.channels.map(c=>physical(c.id)+' '+(lastNames.get(c.id)??'—')).join('\n')+'\n'};
+    }
+    if(operation==='channels'||operation==='clip')return {text:JSON.stringify(operation==='clip'?await meters():session.channels.map(statusRow),null,2)+'\n'};
+    return {...await processing.read(operation,query),settings_version:version()};
+  }
+  async function write(op,b,signal) {
+    if(readOnly)throw Object.assign(new Error('Monitoring is read-only.'),{httpStatus:403});
+    current();
+    const supported=operations().writes.includes(op);
+    if(op==='refresh-settings'&&supported){await session.refreshDevice();preferences?.removeItem(recoveryKey());return {ok:true};}
+    if(session.uncertain)throw new Error('Write outcome uncertain. Refresh or reconnect before editing.');
+    const captured=reviewedRevision;
+    await session.pollSnapshot();current();
+    if(b.settings_version&&b.settings_version!==version())throw conflict('Settings changed. Read the current values before editing.');
+    signal?.throwIfAborted();
+    const id=b.channel?.toLowerCase();
+    const writable=id&&capabilities().write_channels['--set-'+op]?.includes(physical(id));
+    if(!supported&&!writable)throw new Error('This operation is unavailable on the selected processor.');
+    if(Object.hasOwn(scalars,op)){
+      if(captured===undefined||captured!==session.revision)throw conflict('Settings changed. Read channel status again.');
+      let value;
+      if(op==='mute'||op==='phase'){
+        const choices=op==='mute'?['off','on']:['normal','inverted'];
+        if(!choices.includes(b.value))throw new Error('Invalid channel value.');
+        value=b.value===choices[1];
+      }else value=Number(b.value);
+      const verify=session.requiresVerification||preferences?.getItem('dsp408.verify')==='on';
+      session.setVerification(verify);
+      let result;
+      try {result=await session.write(id,op,value,fieldView(session.channel(id),op).value,captured);}
+      finally {if(session.uncertain)preferences?.setItem(recoveryKey(),'1');}
+      if(!result||!['ACKNOWLEDGED','VERIFIED'].includes(result.status))throw new Error(result?.message||'The write outcome is uncertain.');
+      const reply={ok:true,outcome:result.status.toLowerCase()};
+      if(result.status==='VERIFIED')reply.readback=statusRow(session.channel(id));
+      return reply;
+    }
+    if(op==='name'){
+      if(captured!==session.revision)throw conflict('Settings changed. Review the channel name.');
+      const path='/channels/'+id+'/name';
+      const {name}=await session.settingsRequest(path);current();
+      const displayed=lastNames.get(id)??session.channel(id)?.storedName;
+      if(displayed!==undefined&&name!==displayed)throw conflict('The stored channel name has changed.');
+      await session.conditionalEdit(path,{name:b.value,previousName:name},captured);
+      const confirmed=await session.settingsRequest(path);
+      if(confirmed.name!==b.value)throw new Error('Channel name readback mismatch.');
+      lastNames.set(id,confirmed.name);
+      return {ok:true,outcome:'verified',readback:statusRow(session.channel(id))};
+    }
+    if(op.startsWith('link-edit-'))return links.write(op,b);
+    if(op.startsWith('test-tone-')){
+      const before=await readTone();
+      if(!before.writable)throw new Error('Test tone is read-only.');
+      const source=op==='test-tone-sine'?'sine':b.value;
+      if(!toneSources.includes(source))throw new Error('Unknown test-tone source.');
+      const raw=op==='test-tone-sine'?Number(b.value):before.sine_selector_raw;
+      await session.writeTestTone(javaSources[toneSources.indexOf(source)],raw);
+      const after=await readTone();
+      if(after.source!==source||(source==='sine'&&after.sine_selector_raw!==raw))throw new Error('Test tone readback mismatch.');
+      return {ok:true,outcome:'verified',readback:after};
+    }
+    if(op==='preset-recall'||op==='preset-store'){
+      const store=op==='preset-store';
+      if(!slots.includes(b.value)||(store&&b.value==='F00'))throw new Error('Invalid preset slot.');
+      const args=store?{slot:b.value,name:b.arg1}:{slot:b.value};
+      const reply=await session.conditionalEdit('/preset/'+(store?'store':'load'),args,captured);
+      if(store?reply.confirmedFromDevice!==true||reply.slot!==b.value||reply.confirmedName!==b.arg1:!(reply.payloadLength>0))throw new Error('Preset command could not be confirmed.');
+      processing.clear();lastNames.clear();
+      return {ok:true,outcome:store?'verified':'acknowledged'};
+    }
+    return processing.write(op,id,b);
+  }
+  const host={describe,listTargets:async()=>{await session.loadDevices();return targets();},connect,disconnect,
+    async request(operation,{method='GET',query={},body={},signal}={}) {
+      signal?.throwIfAborted();current();
+      const generation=epoch;
+      if(!['GET','POST'].includes(method))throw new Error('Unsupported request method.');
+      if(method==='POST'&&writing)throw new Error('Another operation is in progress.');
+      if(method==='POST')writing=true;
+      try{
+        const reply=await (method==='POST'?write(operation,body,signal):read(operation,query));
+        if(epoch!==generation)throw conflict('Processor changed during the request.');
+        return reply;
+      }catch(error){
+        if(error.status&&!error.httpStatus)error.httpStatus=error.status===412?409:error.status;
+        throw error;
+      }finally{if(method==='POST')writing=false;}
+    }};
+  return host;
+}

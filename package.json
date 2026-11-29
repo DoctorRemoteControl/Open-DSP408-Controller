@@ -2,6 +2,7 @@
   "name": "dsp408-browser-tests",
   "version": "0.0.1",
   "private": true,
+  "type": "module",
   "description": "Development-only checks for the bundled LAN browser controller",
   "engines": { "node": ">=22" },
   "scripts": {

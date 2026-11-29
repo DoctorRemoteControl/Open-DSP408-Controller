@@ -21,7 +21,7 @@ class DspApiServletRegistrationTest {
         RecordingHttpService http = new RecordingHttpService();
 
         servlet.bindHttpService(http);
-        servlet.activate();
+        servlet.activate(java.util.Map.of());
 
         assertEquals("/api/v1", http.registeredAlias);
         assertSame(servlet, http.registeredServlet);
