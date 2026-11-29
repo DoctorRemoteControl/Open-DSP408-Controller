@@ -436,3 +436,14 @@ test('HTTP transport passes the exact strong conditional tag unchanged',async()=
  await api.request('/parameters/write',{method:'POST',body:{},expectedEtag:'"runtime-a.4"'});
  assert.equal(options.headers['If-Match'],'"runtime-a.4"');
 });
+
+test('an older crossover read cannot repopulate the cache after a newer failure',async()=>{
+ const {session,api}=await ready(),hold=deferred();
+ api.request=()=>hold.promise;
+ const older=session.readCrossover('out8');
+ api.request=async()=>{throw new Error('Crossover readback failed');};
+ await assert.rejects(session.readCrossover('out8'),/readback failed/);
+ hold.resolve({highPass:{frequencyHz:32},lowPass:{frequencyHz:300}});
+ await assert.rejects(older,/superseded/);
+ assert.equal(session.crossoverRecords.has('out8'),false);
+});

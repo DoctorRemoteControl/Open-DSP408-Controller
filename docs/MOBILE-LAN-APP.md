@@ -6,6 +6,9 @@ Open `http://<server-LAN-address>:8181/app/` on a phone in the server's reachabl
 local network, using the HTTP port configured for that Karaf instance. The server
 connects to the DSP; browser clients share its device state and connections.
 There is no Node runtime, CDN or build step required on the installed server.
+Use the EN/DE selector in the header to switch between English and German. The
+browser remembers the language for this server and defaults to English. Switching
+languages preserves the selected device, open editors and unsent values.
 
 ## Install and connect
 

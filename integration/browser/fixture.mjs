@@ -207,7 +207,7 @@ export async function fixture() {
    }
    if(path==='/app'){res.writeHead(302,{Location:'/app/'});res.end();return;}
    const asset=path==='/app/'?'index.html':path.startsWith('/app/')?path.slice(5):'';
-   if(!['index.html','styles.css','app.mjs','model.mjs','test-tone.mjs','settings.mjs','icon.svg'].includes(asset)){res.writeHead(404);res.end();return;}
+   if(!['index.html','styles.css','app.mjs','model.mjs','test-tone.mjs','settings.mjs','i18n.mjs','icon.svg'].includes(asset)){res.writeHead(404);res.end();return;}
    const bytes=await readFile(new URL(asset,root));
    res.writeHead(200,{'Content-Type':mime[asset.slice(asset.lastIndexOf('.'))]+'; charset=utf-8','Cache-Control':'no-store',
     'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"});res.end(bytes);

@@ -1,17 +1,18 @@
+import { msg, word, text as show, option, translate, diagnostic, validationHint } from './i18n.mjs';
+
 const slopes=['BW -6','BS -6','BW -12','BS -12','LR -12','BW -18','BS -18','BW -24','BS -24','LR -24',
   'BW -30','BS -30','BW -36','BS -36','LR -36','BW -42','BS -42','BW -48','BS -48','LR -48'];
 const minHz=1000/1.023373891996775**170;
 const describe=pass=>pass&&Number.isFinite(pass.frequencyHz)
   ?`${pass.frequencyHz.toFixed(1)} Hz · ${pass.bypass?'Bypass':pass.slope}`:'Unknown';
 const version=record=>JSON.stringify([record?.highPass,record?.lowPass]);
-const show=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
 
 export function describeLink(session,id) {
   const row=session.linkFor(id);
-  if(!row?.ownerId||!row.memberIds?.length)return 'Link membership unknown';
-  if(session.independent(id))return 'Independent';
+  if(!row?.ownerId||!row.memberIds?.length)return word('Link membership unknown');
+  if(session.independent(id))return word('Independent');
   const label=channel=>session.channel(channel)?.displayName??channel;
-  return `Linked · owner ${label(row.ownerId)} · ${row.memberIds.map(label).join(', ')}`;
+  return msg`Linked · owner ${label(row.ownerId)} · ${row.memberIds.map(label).join(', ')}`;
 }
 
 export function installCrossover(card,id,session) {
@@ -20,7 +21,7 @@ export function installCrossover(card,id,session) {
   const fields=form.querySelector('fieldset'),refresh=panel.querySelector('.crossover-refresh');
   const status=panel.querySelector('.crossover-status'),lock=panel.querySelector('.crossover-lock');
   const summary=panel.querySelector('.crossover-heading');
-  slope.replaceChildren(new Option('Select slope',''),...slopes.map(value=>new Option(value,value)));
+  slope.replaceChildren(option('Select slope',''),...slopes.map(value=>new Option(value,value)));
   hz.min=String(minHz);
   let record=null,busy=false,context=null,operation=0;
   const live=token=>token===operation && context===session.settingsContext && card.isConnected && panel.open && !panel.hidden;
@@ -34,7 +35,7 @@ export function installCrossover(card,id,session) {
     slope.disabled=bypass.checked;slope.required=!bypass.checked;
     const readonly=!session.classicCrossoverEditsSupported||record&&!editable;
     show(summary,readonly?'Crossover (read-only)':'Crossover');
-    show(lock,editable&&!session.independent(id)?`${describeLink(session,id)} · edits locked`:'');
+    show(lock,editable&&!session.independent(id)?msg`${describeLink(session,id)} · edits locked`:'');
   };
   const selectPass=()=>{
     const filter=record?.[pass.value==='hp'?'highPass':'lowPass'];
@@ -54,7 +55,7 @@ export function installCrossover(card,id,session) {
       if(!live(token))return;
       display(data);
       if(canEdit())await session.readChannelLinks();
-    } catch(error) {if(live(token))show(status,error.message);}
+    } catch(error) {if(live(token))show(status,diagnostic(error.message));}
     finally {if(token===operation){busy=false;controls();}}
   };
   panel.addEventListener('toggle',()=>{if(panel.open)void read();else {operation++;busy=false;display(null);}});
@@ -80,7 +81,7 @@ export function installCrossover(card,id,session) {
       if(!live(token))return;
       display(after,'Crossover read back from DSP');
       await session.readChannelLinks(device);
-    } catch(error) {if(live(token))display(null,`Confirmation unavailable. ${error.message}`);}
+    } catch(error) {if(live(token))display(null,msg`Confirmation unavailable. ${diagnostic(error.message)}`);}
     finally {if(token===operation){busy=false;controls();}}
   });
   return ()=>{
@@ -94,9 +95,10 @@ export function installCrossover(card,id,session) {
 export function installOutputComparison(panel,session) {
   const picker=panel.querySelector('fieldset'),table=panel.querySelector('tbody'),button=panel.querySelector('button');
   const status=panel.querySelector('[role="status"]');
-  let context=null,operation=0,outputs=[],selected=new Set(),busy=false,lastRows='';
+  let context=null,operation=0,outputs=[],selected=new Set(),waiting=new Set(),busy=false,lastRows='';
   const rows=()=>{
     const values=outputs.filter(c=>selected.has(c.id)).map(c=>{
+      if(waiting.has(c.id))return [c.displayName,'Reading…','Reading…'];
       const record=session.crossoverRecords.get(c.id);
       return [c.displayName,record?describe(record.highPass):'Unavailable',record?describe(record.lowPass):'Unavailable'];
     });
@@ -105,19 +107,24 @@ export function installOutputComparison(panel,session) {
     lastRows=key;
     table.replaceChildren(...values.map(values=>{
       const row=document.createElement('tr');
-      for(const value of values)row.insertCell().textContent=value;
+      row.insertCell().textContent=values[0];
+      show(row.insertCell(),values[1]);
+      show(row.insertCell(),values[2]);
       return row;
     }));
   };
   const read=async()=>{
     if(!panel.open||panel.hidden||busy)return;
     const token=++operation;busy=true;button.disabled=true;show(status,'Reading output crossovers…');
+    waiting=new Set(outputs.map(channel=>channel.id));rows();
     let failed=0;
     for(const channel of outputs) {
       if(token!==operation||!panel.open||context!==session.settingsContext)return;
       try {await session.readCrossover(channel.id);}catch {failed++;}
+      if(token!==operation)return;
+      waiting.delete(channel.id);rows();
     }
-    if(token===operation){busy=false;button.disabled=false;rows();show(status,failed?`${failed} output readbacks unavailable`:'');}
+    if(token===operation){busy=false;button.disabled=false;rows();show(status,failed?msg`${failed} output readbacks unavailable`:'');}
   };
   panel.addEventListener('toggle',()=>{
     if(panel.open)void read();else{operation++;busy=false;button.disabled=false;}
@@ -127,10 +134,10 @@ export function installOutputComparison(panel,session) {
     const next=session.canReadCrossover('out1')?session.settingsContext:null;
     panel.hidden=!next;
     if(context!==next){
-      context=next;operation++;busy=false;button.disabled=false;panel.open=false;
+      context=next;operation++;waiting.clear();busy=false;button.disabled=false;panel.open=false;
       outputs=next?session.channels.filter(c=>c.index>=4):[];
       selected=new Set(outputs.map(c=>c.id));
-      const legend=document.createElement('legend');legend.textContent='Visible outputs';picker.replaceChildren(legend);
+      const legend=document.createElement('legend');show(legend,'Visible outputs');picker.replaceChildren(legend);
       for(const c of outputs){
         const label=document.createElement('label'),box=document.createElement('input');
         box.type='checkbox';box.checked=true;label.append(box,' '+c.displayName);picker.append(label);
@@ -162,10 +169,11 @@ export function installPresets(panel,session) {
   const write=async action=>{
     if(busy||panel.hidden||form.hidden||form.querySelector('fieldset').disabled)return;
     const storing=action==='store',target=slot.value,name=presetName.value.trim();
-    if(storing&&(target==='F00'||!form.reportValidity()||!name))return;
-    const prompt=storing?`Overwrite ${target} on ${session.deviceId} with the current settings as “${name}”?`
-      :`Load ${target} on ${session.deviceId} and replace the current settings?`;
-    if(!window.confirm(prompt))return;
+    if(storing&&(target==='F00'||!form.reportValidity()))return;
+    if(storing&&!name)return validationHint(presetName,'Enter a name containing at least one non-space character.');
+    const prompt=storing?msg`Overwrite ${target} on ${session.deviceId} with the current settings as “${name}”?`
+      :msg`Load ${target} on ${session.deviceId} and replace the current settings?`;
+    if(!window.confirm(translate(prompt)))return;
     const started=context;busy=true;render();show(status,storing?'Storing preset…':'Loading preset…');
     try {
       const result=await session.conditionalEdit('/preset/'+action,storing?{slot:target,name}:{slot:target},reviewed);
@@ -173,8 +181,8 @@ export function installPresets(panel,session) {
       if(storing&&(result.confirmedFromDevice!==true||result.slot!==target||result.confirmedName!==name))
         throw new Error('Stored slot and name could not be confirmed');
       if(!storing&&!(result.payloadLength>0))throw new Error('Preset recall response incomplete');
-      show(status,storing?`${target} · ${name} confirmed`:`${target} loaded · settings refreshed`);
-    } catch(error){if(started===context)show(status,error.message);}
+      show(status,storing?msg`${target} · ${msg`${name} confirmed`}`:msg`${target} loaded · settings refreshed`);
+    } catch(error){if(started===context)show(status,diagnostic(error.message));}
     finally {if(started===context){reviewed=session.revision;busy=false;render();}}
   };
   form.addEventListener('submit',event=>{event.preventDefault();void write('store');});
@@ -189,7 +197,7 @@ export function installPresets(panel,session) {
       const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
       const a=document.createElement('a');a.href=url;a.download=`${session.deviceId}-preset.json`;a.click();
       setTimeout(()=>URL.revokeObjectURL(url),1000);show(status,'Snapshot exported');
-    } catch(error){if(started===context)show(status,error.message);}
+    } catch(error){if(started===context)show(status,diagnostic(error.message));}
     finally {if(started===context){busy=false;reviewed=session.revision;render();}}
   });
   return render;
@@ -203,7 +211,7 @@ export function installChannelName(card,id,session) {
   const heading=card.querySelector('.channel-name');
   const title=name=>{
     const physical=session.channel(id)?.displayName??id;
-    show(heading,name&&name!==physical?`${physical} · ${name}`:physical);
+    heading.textContent=name&&name!==physical?`${physical} · ${name}`:physical;
   };
   const render=()=>{
     const next=session.capabilities?.channelNameWritable===true?session.settingsContext:null;
@@ -221,14 +229,15 @@ export function installChannelName(card,id,session) {
       if(token!==attempt)return;
       if(typeof result.name!=='string')throw new Error('Stored channel name unavailable');
       input.value=previous=result.name;title(result.name);reviewed=session.revision;show(status,'');
-    } catch(error){if(token===attempt)show(status,error.message);}
+    } catch(error){if(token===attempt)show(status,diagnostic(error.message));}
     finally {if(token===attempt)render();}
   };
   panel.addEventListener('toggle',()=>{if(panel.open)void read();else{attempt++;previous=null;render();}});
   form.addEventListener('submit',async event=>{
-    event.preventDefault();if(button.disabled||!form.reportValidity()||!input.value.trim())return;
+    event.preventDefault();if(button.disabled||!form.reportValidity())return;
+    if(!input.value.trim())return validationHint(input,'Enter a name containing at least one non-space character.');
     const name=input.value;
-    if(!window.confirm(`Rename ${id} on ${session.deviceId} from “${previous}” to “${name}”?`))return;
+    if(!window.confirm(translate(msg`Rename ${id} on ${session.deviceId} from “${previous}” to “${name}”?`)))return;
     const token=++attempt;busy=true;render();
     try {
       await session.conditionalEdit(path,{name,previousName:previous},reviewed);
@@ -237,8 +246,8 @@ export function installChannelName(card,id,session) {
       if(token!==attempt)return;
       if(result.name!==name)throw new Error('Channel name readback mismatch');
       input.value=previous=name;title(name);reviewed=session.revision;
-      show(status,`${name} confirmed`);
-    } catch(error){if(token===attempt){previous=null;show(status,`${error.message}. Reopen to read the name.`);}}
+      show(status,msg`${name} confirmed`);
+    } catch(error){if(token===attempt){previous=null;show(status,msg`${diagnostic(error.message)}. Reopen to read the name.`);}}
     finally {busy=false;render();}
   });
   return render;

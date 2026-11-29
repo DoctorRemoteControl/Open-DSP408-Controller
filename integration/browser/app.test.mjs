@@ -738,8 +738,16 @@ test('output comparison selects physical outputs and clears failed readbacks',as
  assert.equal(await panel.getByRole('checkbox').count(),6);
  await panel.getByRole('checkbox',{name:'Out2',exact:true}).uncheck();
  assert.equal(await panel.getByRole('cell',{name:'Out2',exact:true}).count(),0);
- api.devices.main.rejectCrossover=true;await panel.getByRole('button',{name:'Read outputs'}).click();
- await panel.getByText(/unavailable/i).first().waitFor();
+ let release;
+ const delayed=new Promise(resolve=>{release=resolve;});
+ await page.route('**/channels/out1/crossover',async route=>{await delayed;await route.continue();});
+ api.devices.main.rejectCrossover=true;
+ try {
+  await panel.getByRole('button',{name:'Read outputs'}).click();
+  assert.equal(await panel.getByRole('cell',{name:'Reading…',exact:true}).count(),10);
+  assert.equal(await panel.getByText('100.0 Hz · LR -24',{exact:true}).count(),0);
+ } finally {release();}
+ await panel.getByRole('status').getByText('6 output readbacks unavailable').waitFor();
  assert.equal(await panel.getByText('100.0 Hz · LR -24',{exact:true}).count(),0);
  assert.equal(api.posts().length,0);
 },{ready:false,setup:api=>classicOutputs(api,'DSP206 V0104P')}));
@@ -795,3 +803,66 @@ test('USB full settings offer JSON export and keep native writes and rename unav
  assert.ok(await page.locator(card('out8')+' .channel-rename').isHidden());
  assert.equal(api.posts().length,0);
 },{ready:false,setup:api=>{api.devices.main.transport='usb';}}));
+
+test('EN and DE switch in place, keep drafts and device names, and localize confirmations',async()=>visit(async(page,api)=>{
+ const language=page.getByRole('combobox',{name:'Language'});
+ assert.equal(await language.inputValue({timeout:1500}),'en');
+ const preset=page.locator('#presets'),rename=page.locator(card('out8')+' .channel-rename');
+ await preset.locator('summary').click();
+ await preset.getByLabel('Preset slot').selectOption('U19');
+ await preset.getByLabel('Preset name').fill('Mute');
+ await language.selectOption('de');
+ assert.equal(await page.locator('html').getAttribute('lang'),'de');
+ assert.equal(await preset.getByLabel('Preset-Name').inputValue(),'Mute');
+ await page.getByRole('button',{name:'Trennen',exact:true}).waitFor();
+ await page.getByLabel('Out2 Verstärkung',{exact:true}).waitFor();
+ const dialogText=[];
+ page.once('dialog',async d=>{dialogText.push(d.message());await d.accept();});
+ await preset.getByRole('button',{name:'Preset speichern'}).click();
+ await preset.getByText('U19 · Mute bestätigt').waitFor();
+ assert.equal(dialogText[0],'U19 auf main mit den aktuellen Einstellungen als „Mute“ überschreiben?');
+ const filter=page.locator(card('out2')+' .crossover-readback');
+ await filter.locator('summary').click();
+ await filter.getByLabel('Grenzfrequenz (Hz)').fill('220');
+ assert.equal(await filter.getByLabel('Flankensteilheit (dB/Oktave)').inputValue(),'LR -24');
+ await page.locator('#channel-links summary').click();
+ await page.locator('#channel-links').getByRole('cell',{name:'Unabhängig'}).first().waitFor();
+ const compare=page.locator('#output-comparison');await compare.locator('summary').click();
+ await compare.getByRole('cell',{name:'100.0 Hz · LR -24',exact:true}).first().waitFor();
+ await rename.locator('summary').click();await rename.getByLabel('Kanalname').fill('Ä');
+ await rename.getByRole('button',{name:'Namen speichern'}).click();
+ await rename.getByRole('alert').getByText('1 bis 8 druckbare ASCII-Zeichen verwenden.').waitFor();
+ await rename.getByLabel('Kanalname').fill('Gain');
+ page.once('dialog',async d=>{dialogText.push(d.message());await d.accept();});
+ await rename.getByRole('button',{name:'Namen speichern'}).click();
+ await rename.getByText('Gain bestätigt').waitFor();assert.ok(dialogText[1].includes('von „Output“ in „Gain“ umbenennen'));
+ assert.equal(await page.locator(card('out8')+' .channel-name').textContent(),'Out8 · Gain');
+ const posts=api.posts().length;
+ await page.getByLabel('Sprache',{exact:true}).selectOption('en');
+ await rename.getByText('Gain confirmed',{exact:true}).waitFor();
+ assert.equal(await filter.getByLabel('Cutoff (Hz)').inputValue(),'220');
+ await page.getByLabel('Language',{exact:true}).selectOption('de');await page.reload();
+ await page.getByRole('button',{name:'Trennen',exact:true}).waitFor();
+ assert.equal(await page.getByLabel('Sprache',{exact:true}).inputValue(),'de');
+ await page.getByLabel('Sprache',{exact:true}).selectOption('en');
+ assert.equal(await page.title(),'DSP Raider — Signal control');
+ await page.getByRole('button',{name:'Disconnect',exact:true}).waitFor();
+ assert.equal(api.posts().length,posts);
+ await page.evaluate(()=>localStorage.setItem('dsp408.language','invalid-choice'));await page.reload();
+ assert.equal(await page.getByLabel('Language',{exact:true}).inputValue(),'en');
+},{setup:api=>{classicOutputs(api);api.devices.main.channels.at(-1).storedName='Output';}}));
+
+test('German mobile test tone keeps source IDs, reports readback errors and switches the existing status',async()=>visit(async(page,api)=>{
+ await page.getByLabel('Language').selectOption('de');
+ const panel=page.locator('#test-tone');await panel.getByText('Testton',{exact:true}).click();
+ await panel.getByText('Rosa Rauschen · 25 Hz gespeichert',{exact:true}).waitFor();
+ const source=panel.getByLabel('Testtonquelle');await source.selectOption('whitenoise');
+ assert.equal(await source.locator('option:checked').textContent(),'Weißes Rauschen');
+ await panel.getByRole('button',{name:'Testton übernehmen'}).click();
+ await panel.getByText('Testton konnte nicht zurückgelesen werden',{exact:true}).waitFor();
+ assert.deepEqual(api.posts().map(r=>r.body),[{source:'whitenoise'}]);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+ await page.getByLabel('Sprache').selectOption('en');
+ await panel.getByText('Test tone readback failed',{exact:true}).waitFor();
+ assert.equal(api.posts().length,1);
+},{width:360,ready:false,setup:api=>{compactToneSetup(api);api.devices.main.rejectTone=true;}}));
