@@ -1334,7 +1334,8 @@ class DspParameterWritesTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"DSP408 V0104, false", "FIR408 V0113P, true", "FIR408 V0115P, true"})
+    @CsvSource({"DSP408 V0104, false", "DSP408 V0104P, false",
+            "FIR408 V0113P, true", "FIR408 V0115P, true"})
     void readsLinkOwnersFromBothCompleteBanksAndInvalidatesOnlyTheBadBank(String firmware, boolean fir)
             throws Exception {
         int[] addresses = fir ? new int[]{152, 290, 428, 566, 674, 782, 890, 998, 1106, 1214, 1322, 1430}

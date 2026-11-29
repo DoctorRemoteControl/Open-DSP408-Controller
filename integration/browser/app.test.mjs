@@ -287,7 +287,7 @@ for(const transport of ['tcp','usb']) {
   }}));
 }
 
-for(const firmware of ['DSP408 V0104','FIR408 V0113P','FIR408 V0115P']){
+for(const firmware of ['DSP408 V0104','DSP408 V0104P','FIR408 V0113P','FIR408 V0115P']){
  test(`${firmware} displays observed link groups and clears them when a fresh read fails`,async()=>visit(async(page,api)=>{
   const panel=page.locator('#channel-links');
   const requests=()=>api.requests.filter(request=>request.path.endsWith('/links'));

@@ -24,7 +24,7 @@ export function installCrossover(card,id,session) {
   hz.min=String(minHz);
   let record=null,busy=false,context=null,operation=0;
   const live=token=>token===operation && context===session.settingsContext && card.isConnected && panel.open && !panel.hidden;
-  const canEdit=()=>session.selectedDevice?.transport!=='usb' && session.classicCrossovers && session.linkReadSupported
+  const canEdit=()=>session.classicCrossoverEditsSupported
     && record?.lanWriteSupported===true && !!record.highPass && !!record.lowPass;
   const controls=()=>{
     const editable=canEdit();
@@ -32,7 +32,7 @@ export function installCrossover(card,id,session) {
     fields.disabled=busy||!editable||!session.independent(id)||session.uncertain||session.actionBusy||!!session.pending;
     refresh.disabled=busy;
     slope.disabled=bypass.checked;slope.required=!bypass.checked;
-    const readonly=!session.classicCrossovers||session.selectedDevice?.transport==='usb'||!session.linkReadSupported||record&&!editable;
+    const readonly=!session.classicCrossoverEditsSupported||record&&!editable;
     show(summary,readonly?'Crossover (read-only)':'Crossover');
     show(lock,editable&&!session.independent(id)?`${describeLink(session,id)} · edits locked`:'');
   };

@@ -76,13 +76,16 @@ class DspUsbClientTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"DSP408 V0104, false", "FIR408 V0113P, true", "FIR408 V0115P, true"})
+    @CsvSource({"DSP408 V0104, false", "DSP408 V0104P, false",
+            "FIR408 V0113P, true", "FIR408 V0115P, true"})
     void usbReadsAllLinkWordsWithTheProfileSpecificBlockSizes(String firmware, boolean fir) throws Exception {
         var session = new ReplyingSession();
         session.firmware = firmware;
         session.linkSettings = true;
         try (var client = new DspClient(DspConnectionConfig.usb(Optional.empty()), null, session)) {
             client.connect();
+            var restricted = ClassicMeterOnlyProfile.forVersion(firmware);
+            if (restricted != null) client.restrictToClassicMeterReads(restricted);
             var rows = client.readDsp408ChannelLinks(() -> true);
             assertEquals(12, rows.size());
             assertEquals(0, rows.getLast().storedMask());

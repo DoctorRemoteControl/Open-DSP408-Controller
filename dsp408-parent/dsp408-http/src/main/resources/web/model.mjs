@@ -130,8 +130,11 @@ export class DspSession {
     return /^DSP(?:204|206|408) V0104P?$/.test(this.capabilities?.deviceVersion??'');
   }
   get linkReadSupported() {
-    const version=this.capabilities?.deviceVersion;
-    return (this.classicCrossovers && version!=='DSP408 V0104P') || /^FIR408 V011[35]P$/.test(version??'');
+    return this.classicCrossovers || /^FIR408 V011[35]P$/.test(this.capabilities?.deviceVersion??'');
+  }
+  get classicCrossoverEditsSupported() {
+    return this.classicCrossovers && this.capabilities.deviceVersion!=='DSP408 V0104P'
+      && this.selectedDevice?.transport!=='usb';
   }
   get settingsContext() {
     return this.connected && this.serverReachable && this.snapshotHealthy

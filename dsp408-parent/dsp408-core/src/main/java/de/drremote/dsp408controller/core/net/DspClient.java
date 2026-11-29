@@ -743,7 +743,7 @@ public final class DspClient implements Closeable {
             return switch (firmware) {
                 case "DSP204 V0104", "DSP204 V0104P" -> DSP204;
                 case "DSP206 V0104", "DSP206 V0104P" -> DSP206;
-                case "DSP408 V0104" -> CLASSIC;
+                case "DSP408 V0104", "DSP408 V0104P" -> CLASSIC;
                 case "FIR408 V0113P", "FIR408 V0115P" -> FIR;
                 case null, default -> null;
             };
