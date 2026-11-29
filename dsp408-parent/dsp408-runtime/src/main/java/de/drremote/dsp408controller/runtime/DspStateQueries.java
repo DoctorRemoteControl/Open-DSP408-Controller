@@ -99,7 +99,7 @@ final class DspStateQueries {
 
     InputGateDto inputGate(String channelId) {
         var input = physicalChannel(requireInput(channelId));
-        refreshCompactDynamics(input);
+        refreshStoredDynamics(input);
         return dtoMapper.inputGate(controller.state().inputGate(input));
     }
 
@@ -109,8 +109,8 @@ final class DspStateQueries {
 
     InputCompressorDto inputCompressor(String channelId) {
         DspChannel input = requireInput(channelId);
-        if (controller.hasCompactDynamics()) {
-            throw new IllegalArgumentException("This compact DSP has no supported input compressor");
+        if (controller.hasCompactDynamics() || controller.hasDsp408V0104pReadback()) {
+            throw new IllegalArgumentException("This DSP has no supported input compressor");
         }
         return dtoMapper.inputCompressor(controller.state().compressor(input));
     }
@@ -127,7 +127,7 @@ final class DspStateQueries {
         if (!controller.supportsOutputCompressor(channel)) {
             throw new IllegalArgumentException("Output compressor is unavailable for " + channel.displayName());
         }
-        refreshCompactDynamics(channel);
+        refreshStoredDynamics(channel);
         return dtoMapper.outputCompressor(controller.state().compressor(channel));
     }
 
@@ -137,17 +137,19 @@ final class DspStateQueries {
 
     LimiterDto limiter(String channelId) {
         DspChannel output = physicalChannel(requireOutput(channelId));
-        refreshCompactDynamics(output);
+        refreshStoredDynamics(output);
         return dtoMapper.limiter(controller.state().limiter(output));
     }
 
-    private void refreshCompactDynamics(DspChannel channel) {
-        if (controller.supportsCompactDynamicsLan(channel)) {
-            try {
+    private void refreshStoredDynamics(DspChannel channel) {
+        try {
+            if (controller.isConnected() && controller.hasDsp408V0104pReadback()) {
+                controller.refreshDsp408V0104pDynamics(channel);
+            } else if (controller.supportsCompactDynamicsLan(channel)) {
                 controller.refreshCompactDynamics(channel);
-            } catch (IOException error) {
-                throw new UncheckedIOException("Compact dynamics settings could not be read", error);
             }
+        } catch (IOException error) {
+            throw new UncheckedIOException("Stored dynamics settings could not be read", error);
         }
     }
 

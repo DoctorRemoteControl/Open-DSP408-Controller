@@ -135,6 +135,14 @@ the ACK. Linked targets are read-only. A post-submit mismatch invalidates the
 connection. The panel LIMIT indicator uses the latest confirmed ratio and
 limiter threshold.
 
+### DSP408 V0104P readback
+
+The same individual GET paths read gates on InA–InD and compressors and
+limiters on Out1–Out8 over TCP and USB. The responses set
+`compactWritable` to `false`. The channel and control-state responses include
+both crossover filters read when the connection opened, with
+`lanWriteSupported` set to `false`.
+
 ## Compact DSP matrix
 
 Open **Routing matrix** on a physical output card in the browser to read

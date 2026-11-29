@@ -107,7 +107,13 @@ class DspControllerLifecycleTest {
                         block[ratioOffset + 16] = (byte) 220;
                         write(output, block);
                     }
-                    if (!fullSize) {
+                    if (fullSize) {
+                        for (int selector : new int[] {0, 2, 3, 5, 6, 8, 9, 11, 14, 16, 18, 20, 22, 24, 26}) {
+                            assertArrayEquals(new byte[]{0, 1, 2, 0x27, (byte) selector},
+                                    DspFrameCodec.readFrame(input).payload());
+                            write(output, java.util.Arrays.copyOf(new byte[]{1, 0, 52, 0x24, (byte) selector}, 55));
+                        }
+                    } else {
                         for (int index = 0; index < 2 + outputs; index++) {
                             int address = index < 2 ? 142 + 140 * index : 310 + 100 * (index - 2);
                             byte[] request = DspFrameCodec.readFrame(input).payload();
@@ -173,7 +179,16 @@ class DspControllerLifecycleTest {
                 assertTrue(controller.outputDynamicsFlags(DspChannel.OUT_1, payload).limiterActive());
                 if (!fullSize) assertNull(controller.outputDynamicsFlags(DspChannel.OUT_8, payload));
                 if (fullSize) {
-                    assertFalse(controller.state().crossover(DspChannel.IN_A).hasAnyValues());
+                    assertTrue(controller.state().crossover(DspChannel.IN_A).hasAnyValues());
+                    assertTrue(controller.state().crossover(DspChannel.IN_A).highPass().bypass());
+                    assertThrows(UnsupportedDspOperationException.class,
+                            () -> controller.setCrossoverHighPass(DspChannel.OUT_2, 1000, CrossoverSlope.fromRaw(6), false));
+                    assertThrows(UnsupportedDspOperationException.class,
+                            () -> controller.setInputGate(DspChannel.IN_D, -50, 120, 5, 100));
+                    assertThrows(UnsupportedDspOperationException.class,
+                            () -> controller.setCompressor(DspChannel.OUT_8, -10, "1:2.0", 10, 200, 3));
+                    assertThrows(UnsupportedDspOperationException.class,
+                            () -> controller.setLimiter(DspChannel.OUT_8, -5, 10, 200));
                 } else {
                     assertEquals(outputs + 2, controller.physicalChannels().size());
                     for (int index = 0; index < outputs + 2; index++) {
@@ -197,7 +212,7 @@ class DspControllerLifecycleTest {
                 assertEquals(220, controller.outputLimiterThresholdWord(DspChannel.OUT_1));
                 assertNull(controller.state().getBlock(firstBlock), "A meter setting is not a settings snapshot");
                 assertThrows(UnsupportedDspOperationException.class, () -> controller.loadPreset(1));
-                assertThrows(UnsupportedDspOperationException.class, () -> controller.readParameterBlock(0));
+                assertThrows(UnsupportedDspOperationException.class, () -> controller.readParameterBlock(fullSize ? 1 : 0));
                 assertThrows(UnsupportedDspOperationException.class,
                         () -> controller.sendRaw(new byte[]{0, 1, 2, 0x40, 0}));
                 assertTrue(controller.isConnected());

@@ -132,6 +132,34 @@ test('compact LAN edits input gates and output dynamics from confirmed settings'
  }};
 }}));
 
+test('DSP408 V0104P shows read-only crossover and dynamics settings',async()=>visit(async(page,api)=>{
+ const crossover=page.locator(card('out2')+' .crossover-readback');
+ await crossover.getByText('Crossover (read-only)',{exact:true}).click();
+ assert.match(await crossover.locator('.crossover-hp').textContent(),/1000(?:[.,]0)? Hz · BW -18/);
+ assert.match(await crossover.locator('.crossover-lp').textContent(),/2000(?:[.,]0)? Hz · Bypass/);
+ const dynamics=page.locator(card('out8')+' .dynamics-editor');
+ await dynamics.getByText('Dynamics',{exact:true}).click();
+ await dynamics.getByText('Stored dynamics settings cannot be edited.',{exact:true}).waitFor();
+ assert.equal(await dynamics.getByLabel('Dynamics threshold (dB)').inputValue(),'-6.5');
+ assert.ok(await dynamics.getByRole('button',{name:'Apply dynamics'}).isDisabled());
+ await dynamics.getByLabel('Processor',{exact:true}).selectOption('limiter');
+ await page.waitForFunction(()=>document.querySelector('[data-channel="out8"] .dynamics-form [name="thresholdDb"]').value==='3.5');
+ assert.ok(await dynamics.getByRole('button',{name:'Apply dynamics'}).isDisabled());
+ assert.equal(api.posts().length,0);
+},{ready:false,setup:api=>{
+ const device=api.devices.main;
+ device.firmware='DSP408 V0104P';device.cache='METER_ONLY';
+ device.channels.forEach(channel=>channel.compactDynamicsAvailable=true);
+ device.channels.find(channel=>channel.id==='out2').crossover={
+  highPass:{frequencyHz:1000,slope:'BW -18',bypass:false},
+  lowPass:{frequencyHz:2000,slope:null,bypass:true},lanWriteSupported:false
+ };
+ device.dynamics={out8:{
+  compressor:{ratioLabel:'1:3.5',thresholdDb:-6.5,attackMs:15,releaseMs:207,kneeDb:10,compactWritable:false},
+  limiter:{thresholdDb:3.5,attackMs:17,releaseMs:307,kneeDb:11,compactWritable:false}
+ }};
+}}));
+
 test('compact LAN matrix sends exact assignments and checked mix gains for physical outputs',async()=>visit(async(page,api)=>{
  await page.waitForFunction(()=>document.querySelector('[data-channel="out6"]'));
  const editor=page.locator(card('out6')+' .matrix-editor');

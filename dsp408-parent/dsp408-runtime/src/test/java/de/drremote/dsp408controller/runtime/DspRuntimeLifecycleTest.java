@@ -3,6 +3,7 @@ package de.drremote.dsp408controller.runtime;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -29,7 +30,7 @@ import de.drremote.dsp408controller.core.net.DspFrameCodec;
 class DspRuntimeLifecycleTest {
     @ParameterizedTest
     @CsvSource({"DSP204 V0104P, 2, 4, 7", "DSP206 V0104, 2, 6, 7", "DSP408 V0104P, 4, 8, 13"})
-    void runtimePublishesPhysicalMetersAndCompactCrossoversWithoutASettingsDump(String firmware, int inputs, int outputs,
+    void runtimePublishesPhysicalMetersAndConfirmedSettingsWithoutAFullDump(String firmware, int inputs, int outputs,
                                                                 int firstBlock) throws Exception {
         try (ServerSocket server = new ServerSocket(0)) {
             var firstMeter = new CountDownLatch(1);
@@ -61,6 +62,8 @@ class DspRuntimeLifecycleTest {
                         int ratioOffset = inputs == 4 ? 9 + 4 * i : 25;
                         block[ratioOffset] = 1;
                         block[ratioOffset + 16] = (byte) 220;
+                        if (inputs == 4 && i == 0) block[53] = (byte) 170;
+                        if (inputs == 4 && i == 7) putWords(block, 32, 8, 14, 206, 10, 167, 16, 306, 11, 187);
                         output.write(DspFrameCodec.encode(block));
                     }
                     if (inputs == 2) {
@@ -91,6 +94,19 @@ class DspRuntimeLifecycleTest {
                         block[4] = 3;
                         block[7] = 96;
                         output.write(DspFrameCodec.encode(block));
+                    } else {
+                        for (int selector : new int[] {0, 2, 3, 5, 6, 8, 9, 11, 14, 16, 18, 20, 22, 24, 26}) {
+                            assertArrayEquals(new byte[]{0, 1, 2, 0x27, (byte) selector},
+                                    DspFrameCodec.readFrame(input).payload());
+                            byte[] block = java.util.Arrays.copyOf(new byte[]{1, 0, 52, 0x24, (byte) selector}, 55);
+                            switch (selector) {
+                                case 8 -> putWords(block, 44, 4, 99, 120);
+                                case 9 -> putWords(block, 0, 80);
+                                case 14 -> putWords(block, 0, 200, 0x0F06);
+                                default -> { }
+                            }
+                            output.write(DspFrameCodec.encode(block));
+                        }
                     }
                     byte[] meter = new byte[42];
                     meter[0] = 1;
@@ -107,6 +123,16 @@ class DspRuntimeLifecycleTest {
                         if (request[3] == 0x40) {
                             output.write(DspFrameCodec.encode(meter));
                             firstMeter.countDown();
+                        } else if (inputs == 4 && request[3] == 0x27) {
+                            int selector = request[4];
+                            byte[] reply = java.util.Arrays.copyOf(new byte[]{1, 0, 52, 0x24, (byte) selector}, 55);
+                            switch (selector) {
+                                case 8 -> putWords(reply, 44, 4, 99, 120);
+                                case 9 -> putWords(reply, 0, 80);
+                                case 27 -> putWords(reply, 32, 8, 14, 206, 10, 165, 16, 306, 11, 185);
+                                default -> throw new AssertionError("Unexpected dynamics block " + selector);
+                            }
+                            output.write(DspFrameCodec.encode(reply));
                         } else if (inputs == 2 && outputs == 6 && request[3] == 0x27) {
                             assertTrue(request[4] == 3 || request[4] == 5);
                             byte[] reply = new byte[55];
@@ -171,7 +197,23 @@ class DspRuntimeLifecycleTest {
                     assertEquals(filters, runtime.requestRuntimeMeters().channels().getFirst().crossover());
                     assertThrows(IllegalArgumentException.class, () -> runtime.getChannel("inc"));
                 } else {
-                    assertNull(runtime.getChannel("ina").crossover());
+                    var crossover = runtime.getChannel("out2").crossover();
+                    assertNotNull(crossover);
+                    assertEquals(1000.0, crossover.highPass().frequencyHz(), 0.0001);
+                    assertEquals(2000.0, crossover.lowPass().frequencyHz(), 0.0001);
+                    assertFalse(crossover.lanWriteSupported());
+                    var gate = runtime.getInputGate("ind");
+                    assertEquals(-50.0, gate.thresholdDb());
+                    assertEquals(5.0, gate.attackMs());
+                    assertFalse(gate.compactWritable());
+                    assertEquals(-6.5, runtime.getOutputCompressors().getLast().thresholdDb());
+                    assertEquals(3.5, runtime.getLimiters().getLast().thresholdDb());
+                    var limiter = runtime.getLimiter("out8");
+                    assertEquals(2.5, limiter.thresholdDb());
+                    assertFalse(limiter.compactWritable());
+                    assertTrue(runtime.getChannel("out8").compactDynamicsAvailable());
+                    assertEquals(-7.5, runtime.getCompressor("out8").thresholdDb());
+                    assertTrue(runtime.getInputCompressors().isEmpty());
                 }
                 assertEquals(outputs + inputs, runtime.getCapabilities().channels().size());
                 long writable = runtime.getCapabilities().channels().stream()
@@ -293,5 +335,12 @@ class DspRuntimeLifecycleTest {
             public String[] dsps() { return devices; }
             public Class<? extends Annotation> annotationType() { return Dsp408Configuration.class; }
         };
+    }
+
+    private static void putWords(byte[] reply, int offset, int... words) {
+        for (int word : words) {
+            reply[5 + offset++] = (byte) word;
+            reply[5 + offset++] = (byte) (word >>> 8);
+        }
     }
 }

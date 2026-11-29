@@ -321,6 +321,15 @@ function renderCard(id) {
   const matrix=query('.matrix-editor');
   matrix.hidden=channel?.compactMatrixAvailable!==true||!session.connected||!session.snapshotHealthy;
   if(matrix.hidden)matrix.open=false;
+  const crossover=query('.crossover-readback');
+  const filters=channel?.crossover;
+  crossover.hidden=session.capabilities?.deviceVersion!=='DSP408 V0104P'||!filters||!session.connected||!session.snapshotHealthy;
+  if(crossover.hidden)crossover.open=false;
+  else {
+    const describe=filter=>filter?`${format(filter.frequencyHz)} Hz · ${filter.bypass?'Bypass':filter.slope??'Unknown slope'}`:'Unknown';
+    text(query('.crossover-hp'),describe(filters.highPass));
+    text(query('.crossover-lp'),describe(filters.lowPass));
+  }
   const dynamics=query('.dynamics-editor');
   dynamics.hidden=channel?.compactDynamicsAvailable!==true||!session.connected||!session.snapshotHealthy;
   if(dynamics.hidden)dynamics.open=false;
@@ -363,6 +372,7 @@ function renderCard(id) {
 
 function render() {
   const meterOnly=session.cache.phase==='METER_ONLY';
+  const classicReadback=meterOnly&&session.capabilities?.deviceVersion==='DSP408 V0104P';
   const selector=$('device-select');
   const optionsKey=JSON.stringify(session.devices.map(d=>[d.id,d.transport,d.defaultDevice]));
   if(selector.dataset.options!==optionsKey) {
@@ -382,7 +392,7 @@ function render() {
   text($('device-status'),session.actionBusy?'Working…':session.connected?'Connected':'Disconnected');
   $('device-status').className=session.connected?'ready':'';
   text($('firmware'),session.capabilities?.deviceVersion||'Not identified');
-  text($('snapshot-status'),meterOnly?(session.compactControls?'Live controls':'Read-only meters'):session.cache.phase==='READY'?'Ready':session.cache.phase==='STALE'?'Changed':session.cache.phase.toLowerCase());
+  text($('snapshot-status'),meterOnly?(session.compactControls?'Live controls':classicReadback?'Read-only settings':'Read-only meters'):session.cache.phase==='READY'?'Ready':session.cache.phase==='STALE'?'Changed':session.cache.phase.toLowerCase());
   $('snapshot-status').className=session.cache.ready?'ready':'stale';
   const connection=$('connection-button');text(connection,session.actionBusy?'Please wait…':session.connected?(session.uncertain&&session.compactLanProfile?'Reconnect':'Disconnect'):'Connect');
   connection.disabled=!device||!session.serverReachable||session.actionBusy||!!session.pending;
@@ -396,7 +406,7 @@ function render() {
     :'TCP changes can use the device ACK. Enable readback to verify each change. Controls without a confirmed mapping will be disabled.');
   let notice=session.error?{tone:'error',message:session.error}:session.notice;
   if(session.uncertain)notice={tone:'error',message:session.compactLanProfile?'Write outcome uncertain. Reconnect before another edit.':'Write outcome uncertain. Reconnect if disconnected, then Refresh before changing another value.'};
-  if(!notice&&meterOnly)notice={tone:'notice',message:session.compactControls?'Gain, mute and delay changes are verified by the DSP.':'Live meters in read-only mode.'};
+  if(!notice&&meterOnly)notice={tone:'notice',message:session.compactControls?'Gain, mute and delay changes are verified by the DSP.':classicReadback?'Live meters and stored settings are available in read-only mode.':'Live meters in read-only mode.'};
   if(!notice&&session.connected&&session.capabilities&&!session.capabilities.firmwareRecognized)notice={tone:'notice',message:'This firmware profile is not recognized. Monitoring is available; controls are disabled.'};
   $('notice').hidden=!notice;if(notice){text($('notice'),notice.message);$('notice').className=`notice ${notice.tone}`;}
   $('cache-note').hidden=session.cache.phase!=='STALE';

@@ -23,6 +23,7 @@ import de.drremote.dsp408controller.core.library.CompactDynamics.Field;
 import de.drremote.dsp408controller.core.library.CompactMatrix;
 import de.drremote.dsp408controller.core.library.CompactPeq;
 import de.drremote.dsp408controller.core.library.DspFieldLocation;
+import de.drremote.dsp408controller.core.library.Dsp408V0104pSettings;
 import de.drremote.dsp408controller.core.library.DspLibrary;
 import de.drremote.dsp408controller.core.library.DspLibraryLoader;
 import de.drremote.dsp408controller.core.library.DspWriteCapabilities.Operation;
@@ -202,6 +203,10 @@ public final class DspController {
 		return profile != null && !profile.crossoverBlocks().isEmpty();
 	}
 
+    public boolean hasDsp408V0104pReadback() {
+        return ClassicMeterOnlyProfile.forVersion(reportedDeviceVersion()) == ClassicMeterOnlyProfile.DSP408_V0104P;
+    }
+
 	public boolean supportsCompactCrossoverLanWrites() {
 		DspClient current = client;
 		return current != null && isConnected() && !current.usesUsb() && supportsCompactCrossoverReads();
@@ -224,7 +229,23 @@ public final class DspController {
             var current = requireClient();
             var firmware = reportedDeviceVersion();
             var snapshot = current.readCompactDynamics(firmware, channel, () -> isCurrentCompactSession(current, firmware));
-            publishCompactDynamics(current, firmware, channel, snapshot);
+            publishStoredDynamics(current, firmware, channel, snapshot);
+        }
+    }
+
+    public void refreshDsp408V0104pDynamics(DspChannel channel) throws IOException {
+        synchronized (compactSettingsLock) {
+            var current = requireClient();
+            var firmware = reportedDeviceVersion();
+            if (!hasDsp408V0104pReadback() || !isCurrentCompactSession(current, firmware)) {
+                throw new UnsupportedDspOperationException("DSP408 V0104P settings are unavailable");
+            }
+            Map<Integer, byte[]> blocks = new HashMap<>();
+            for (int block : Dsp408V0104pSettings.dynamicsBlocks(channel)) {
+                blocks.put(block, current.readFullParameterBlockData(block));
+            }
+            var snapshot = Dsp408V0104pSettings.dynamics(blocks, channel);
+            publishStoredDynamics(current, firmware, channel, snapshot);
         }
     }
 
@@ -235,7 +256,7 @@ public final class DspController {
             try {
                 var result = current.writeVerifiedCompactDynamics(firmware, channel, edit, state.compactDynamics(channel),
                         () -> isCurrentCompactSession(current, firmware));
-                publishCompactDynamics(current, firmware, channel, result.snapshot());
+                publishStoredDynamics(current, firmware, channel, result.snapshot());
                 return result.payload();
             } catch (IOException | RuntimeException error) {
                 synchronized (lifecycleLock) {
@@ -249,13 +270,17 @@ public final class DspController {
         }
     }
 
-    private void publishCompactDynamics(DspClient current, String firmware, DspChannel channel,
+    private void publishStoredDynamics(DspClient current, String firmware, DspChannel channel,
                                         CompactDynamics.Snapshot snapshot) throws IOException {
         synchronized (lifecycleLock) {
             if (!isCurrentCompactSession(current, firmware)) {
                 throw new IOException("DSP connection changed during dynamics readback");
             }
-            state.markCompactDynamics(channel, snapshot, library::compressorRatioName);
+            if (hasDsp408V0104pReadback()) {
+                state.markStoredDynamics(channel, snapshot, library::compressorRatioName, "DSP408 V0104P readback");
+            } else {
+                state.markCompactDynamics(channel, snapshot, library::compressorRatioName);
+            }
         }
     }
 
@@ -435,7 +460,7 @@ public final class DspController {
 			return null;
 		}
         var dynamics = state.compactDynamics(channel);
-        if (dynamics != null && profile.supportsCompactDynamics()) {
+        if (dynamics != null) {
             // The panel compares the stored words directly against its bypass values.
             return wordOffset == 0 ? dynamics.raw(Control.COMPRESSOR, Field.RATIO)
                     : dynamics.raw(Control.LIMITER, Field.THRESHOLD);
@@ -552,6 +577,13 @@ public final class DspController {
                     ensureCurrentClient(candidate);
                     meterSettings.put(block, candidate.readFullParameterBlockData(block));
                 }
+                if (meterOnly == ClassicMeterOnlyProfile.DSP408_V0104P) {
+                    for (int block : Dsp408V0104pSettings.blocks()) {
+                        if (meterSettings.containsKey(block)) continue;
+                        ensureCurrentClient(candidate);
+                        meterSettings.put(block, candidate.readFullParameterBlockData(block));
+                    }
+                }
                 if (compactScalars) {
                     ensureCurrentClient(candidate);
                     // InA's delay word follows the crossover/gain block.
@@ -565,6 +597,18 @@ public final class DspController {
                 }
                 if (meterOnly != null && !meterOnly.crossoverBlocks().isEmpty()) {
                     CrossoverBlockDecoder.decodeCompact(state, meterOnly, meterSettings);
+                }
+                if (meterOnly == ClassicMeterOnlyProfile.DSP408_V0104P) {
+                    for (DspChannel channel : meterOnly.channels()) {
+                        var crossover = Dsp408V0104pSettings.crossover(meterSettings, channel);
+                        var dynamics = Dsp408V0104pSettings.dynamics(meterSettings, channel);
+                        if (crossover != null) {
+                            CrossoverBlockDecoder.publishCompact(state, channel, crossover, "DSP408 V0104P readback");
+                        }
+                        if (dynamics != null) {
+                            state.markStoredDynamics(channel, dynamics, library::compressorRatioName, "DSP408 V0104P readback");
+                        }
+                    }
                 }
                 if (compactScalars) DspParameterSession.publishCompactScalars(state, meterOnly, meterSettings);
                 meterOnlySettings = Map.copyOf(meterSettings);
@@ -933,10 +977,9 @@ public final class DspController {
 	}
 
 	public boolean supportsOutputCompressor(DspChannel output) {
-		return output != null && output.index() >= DspChannel.OUT_1.index() && supportsCompactDynamicsLan(output)
-                || "DSP408 V0104".equals(deviceVersion)
-				&& output != null && output.index() >= DspChannel.OUT_1.index()
-				&& library.compressorReadLocation(output) != null;
+        return output != null && output.index() >= DspChannel.OUT_1.index()
+                && (supportsCompactDynamicsLan(output) || hasDsp408V0104pReadback()
+                    || "DSP408 V0104".equals(deviceVersion) && library.compressorReadLocation(output) != null);
 	}
 
 	public void setCompressor(DspChannel channel, double thresholdDb, String ratioLabel, double attackMs,

@@ -94,12 +94,12 @@ final class DspRuntimeDtoMapper {
                 compactCrossover(channel),
                 controller.supportsCompactPeqLan(channel),
                 controller.supportsCompactMatrixLan(channel),
-                controller.supportsCompactDynamicsLan(channel)
+                controller.hasDsp408V0104pReadback() || controller.supportsCompactDynamicsLan(channel)
         );
     }
 
     private CrossoverDto compactCrossover(DspChannel channel) {
-        if (!controller.supportsCompactCrossoverReads()) return null;
+        if (!controller.supportsCompactCrossoverReads() && !controller.hasDsp408V0104pReadback()) return null;
         var crossover = controller.state().crossover(channel);
         if (!crossover.hasAnyValues()) return null;
         var highPass = crossoverFilter(crossover.highPass());
@@ -291,7 +291,7 @@ final class DspRuntimeDtoMapper {
     }
 
     List<InputCompressorDto> inputCompressors() {
-        if (controller.hasCompactDynamics()) return List.of();
+        if (controller.hasCompactDynamics() || controller.hasDsp408V0104pReadback()) return List.of();
         return INPUTS.stream()
                 .map(channel -> inputCompressor(controller.state().compressor(channel)))
                 .toList();
@@ -389,6 +389,7 @@ final class DspRuntimeDtoMapper {
     }
 
     private Boolean compactDynamicsWritable(DspChannel channel) {
+        if (controller.hasDsp408V0104pReadback()) return false;
         if (!controller.hasCompactDynamics()) return null;
         var settings = controller.state().compactDynamics(channel);
         return settings != null && settings.writable() && controller.supportsCompactDynamicsLan(channel);

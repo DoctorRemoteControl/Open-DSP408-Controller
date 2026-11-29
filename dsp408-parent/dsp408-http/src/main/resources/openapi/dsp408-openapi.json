@@ -1261,7 +1261,7 @@
           },
           "compactDynamicsAvailable": {
             "type": "boolean",
-            "description": "The connected compact LAN profile can explicitly read dynamics for this physical channel."
+            "description": "The connected compact LAN or DSP408 V0104P profile can read dynamics for this physical channel. DSP408 V0104P settings are read-only."
           },
           "gainDb": {
             "type": [
@@ -1336,7 +1336,7 @@
             ]
           },
           "crossover": {
-            "description": "Confirmed DSP204/206 V0104 and V0104P crossover settings read at session startup.",
+            "description": "Confirmed crossover settings read at session startup for DSP204/206 V0104 and V0104P and DSP408 V0104P. DSP408 V0104P has no crossover write capability.",
             "oneOf": [{"$ref": "#/components/schemas/CrossoverDto"}, {"type": "null"}]
           }
         }

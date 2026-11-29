@@ -1533,6 +1533,10 @@ class DspParameterWritesTest {
                     gate[ratioOffset + 16] = (byte) (index == 2 ? 219 : 220);
                     send(output, gate);
                 }
+                for (int selector : new int[] {0, 2, 3, 5, 6, 8, 9, 11, 14, 16, 18, 20, 22, 24, 26}) {
+                    assertArrayEquals(new byte[]{0, 1, 2, 0x27, (byte) selector}, read(input).payload());
+                    send(output, java.util.Arrays.copyOf(new byte[]{1, 0, 52, 0x24, (byte) selector}, 55));
+                }
                 return;
             }
             for (int command : new int[]{0x22, 0x14}) {

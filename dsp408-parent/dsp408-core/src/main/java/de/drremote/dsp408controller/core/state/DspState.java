@@ -319,9 +319,13 @@ public final class DspState {
         }
     }
 
-    public synchronized void markCompactDynamics(DspChannel channel, CompactDynamics.Snapshot snapshot,
-                                                 IntFunction<String> ratioName) {
-        String source = "compact-dynamics-readback";
+    public void markCompactDynamics(DspChannel channel, CompactDynamics.Snapshot snapshot,
+                                    IntFunction<String> ratioName) {
+        markStoredDynamics(channel, snapshot, ratioName, "compact-dynamics-readback");
+    }
+
+    public synchronized void markStoredDynamics(DspChannel channel, CompactDynamics.Snapshot snapshot,
+                                                IntFunction<String> ratioName, String source) {
         if (snapshot.input()) {
             var gate = inputGates.get(channel);
             var control = Control.GATE;

@@ -1,6 +1,10 @@
 package de.drremote.dsp408controller.core.net;
 
 import de.drremote.dsp408.protocol.DecodedFrame;
+import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
+import de.drremote.dsp408controller.core.library.Dsp408V0104pSettings;
+import de.drremote.dsp408controller.core.service.UnsupportedDspOperationException;
+import java.nio.charset.StandardCharsets;
 import de.drremote.dsp408.usb.hid.DspUsbTransport;
 import java.io.IOException;
 import java.time.Duration;
@@ -29,6 +33,23 @@ class DspUsbClientTest {
             assertEquals(List.of(0x10, 0x13, 0x2C), session.sent);
         }
         assertFalse(session.running);
+    }
+
+    @Test
+    void restrictedDsp408V0104pUsbReadsSettingsButRejectsDedicatedGainWriter() throws Exception {
+        var session = new ReplyingSession();
+        session.firmware = "DSP408 V0104P";
+        try (var client = new DspClient(DspConnectionConfig.usb(Optional.empty()), null, session)) {
+            client.connect(true);
+            client.restrictToClassicMeterReads(ClassicMeterOnlyProfile.forVersion(session.firmware));
+            for (int block : Dsp408V0104pSettings.blocks()) {
+                assertEquals(50, client.readFullParameterBlockData(block).length);
+            }
+            assertThrows(UnsupportedDspOperationException.class, () -> client.readFullParameterBlockData(28));
+            assertThrows(UnsupportedDspOperationException.class, () -> client.writeUsbOut8GainForReadback(-4, false));
+            assertEquals(26, session.sent.size()); // Three handshake requests and 23 setting blocks.
+            assertTrue(session.sent.subList(3, session.sent.size()).stream().allMatch(opcode -> opcode == 0x27));
+        }
     }
 
     @Test
@@ -134,6 +155,7 @@ class DspUsbClientTest {
         final List<Integer> sent = new ArrayList<>();
         boolean running;
         boolean failHandshake;
+        String firmware;
         BiConsumer<Object, byte[]> responses;
 
         @Override public boolean isRunning() { return running; }
@@ -145,7 +167,16 @@ class DspUsbClientTest {
         @Override public byte[] writeFrame(byte[] payload) throws IOException {
             sent.add(payload[3] & 0xff);
             if (failHandshake) throw new IOException("USB disconnected");
-            responses.accept(this, new byte[]{1, 0, 1, payload[3]});
+            byte[] reply = {1, 0, 1, payload[3]};
+            if (payload[3] == 0x13 && firmware != null) {
+                byte[] name = firmware.getBytes(StandardCharsets.US_ASCII);
+                reply = java.util.Arrays.copyOf(reply, name.length + 4);
+                reply[2] = (byte) (name.length + 1);
+                System.arraycopy(name, 0, reply, 4, name.length);
+            } else if (payload[3] == 0x27) {
+                reply = java.util.Arrays.copyOf(new byte[]{1, 0, 52, 0x24, payload[4]}, 55);
+            }
+            responses.accept(this, reply);
             return DspFrameCodec.encode(payload);
         }
         @Override public boolean awaitSessionReadyMarker() { throw new AssertionError("TCP-ready marker wait"); }

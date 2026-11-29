@@ -921,7 +921,9 @@ footer {
 .live-status.reconnecting, .live-status.paused { color: var(--amber); }
 .channel-card:has(.card-feedback.error) { border-color: #75473f; }
 
-.peq-editor summary, .matrix-editor summary, .dynamics-editor summary { cursor: pointer; }
+.peq-editor summary, .matrix-editor summary, .dynamics-editor summary, .crossover-readback summary { cursor: pointer; }
+.crossover-readback dl { display: grid; grid-template-columns: auto 1fr; gap: .35rem .8rem; margin: .65rem 0; }
+.crossover-readback dd { margin: 0; }
 .peq-editor p, .matrix-editor p, .dynamics-editor p { margin: .6rem 0; }
 .peq-band-picker, .dynamics-picker { display: flex; align-items: end; gap: .5rem; flex-wrap: wrap; }
 .peq-form, .matrix-editor form, .dynamics-form { margin-top: .75rem; }

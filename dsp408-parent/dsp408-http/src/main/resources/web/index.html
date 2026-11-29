@@ -57,6 +57,11 @@
       <div class="gain-section"><div class="control-heading"><label class="gain-label">Gain</label><output class="gain-value mono">— dB</output></div><input class="gain-slider" type="range" min="-60" max="12" step="any" value="-60" disabled><div class="gain-meta"><span>−60 dB</span><span class="gain-evidence">Unknown</span><span>+12 dB</span></div></div>
       <div class="switches"><button type="button" class="mute-toggle" aria-pressed="false" disabled>Mute</button><button type="button" class="phase-toggle" aria-pressed="false" disabled>Phase 0°</button></div>
       <form class="delay-form"><label class="delay-label">Delay <span>ms</span><input class="delay-input mono" type="number" inputmode="decimal" min="0" max="680" step="any" placeholder="—" disabled></label><button type="submit" class="delay-apply" disabled>Apply</button></form>
+      <details class="crossover-readback" hidden>
+        <summary>Crossover (read-only)</summary>
+        <dl><dt>High-pass</dt><dd class="crossover-hp"></dd>
+        <dt>Low-pass</dt><dd class="crossover-lp"></dd></dl>
+      </details>
       <details class="dynamics-editor" hidden>
         <summary>Dynamics</summary>
         <div class="dynamics-picker">

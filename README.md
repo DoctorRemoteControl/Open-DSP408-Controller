@@ -22,7 +22,7 @@ for the scope of the physical tests.
 | `DSP408 V0104` | Live meters and firmware-gated settings reads and writes | Live meters and settings reads |
 | `FIR408 V0113P` | Live meters and firmware-gated settings reads and writes | Live meters and settings reads |
 | DSP204 and DSP206 V0104 / V0104P | Live meters and crossover reads. Checked crossover edits on independent channels. | Live meters and crossover reads |
-| `DSP408 V0104P` | Live meters | Live meters |
+| `DSP408 V0104P` | Live meters and read-only crossover and dynamics | Live meters and read-only crossover and dynamics |
 
 The controller selects its catalog from the device identity.
 [DSP408 V0104](dsp408-parent/docs/protocol-spec/DspLib-408.json) parameter
@@ -70,6 +70,14 @@ each physical channel card exposes the input gate or the output compressor
 and limiter. The same controls are available through the API and shell.
 Edits require an independent channel and verified full-record readback.
 [Dynamics controls and readback](dsp408-parent/dsp408-http/README.md#compact-dsp-dynamics)
+
+On **DSP408 V0104P**, the browser and channel API expose read-only high-pass
+and low-pass settings for all twelve channels over TCP and USB. The dynamics
+panel and individual API reads show the four input gates and eight output
+compressors and limiters. Crossover values are read at connection time, and
+individual dynamics queries read fresh settings. The profile keeps the
+`METER_ONLY` cache phase and rejects settings writes. The original ARM
+firmware confirmed the configuration positions and replies in emulation.
 
 ## Install a server
 
