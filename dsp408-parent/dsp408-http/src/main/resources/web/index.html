@@ -45,6 +45,27 @@
       <div class="view-tabs" role="group" aria-label="Channel group"><button data-filter="all" aria-pressed="true">All channels</button><button data-filter="inputs" aria-pressed="false">Inputs</button><button data-filter="outputs" aria-pressed="false">Outputs</button></div>
       <details class="verification"><summary>Verification settings</summary><label><input type="checkbox" id="verify-changes"> Read back after every change</label><p id="verification-description"></p></details>
     </section>
+    <details id="test-tone" hidden>
+      <summary>Test tone</summary>
+      <p id="test-tone-current"></p>
+      <div class="test-tone-actions">
+        <button id="test-tone-read" class="button secondary" type="button">Read test tone</button>
+        <form id="test-tone-form" hidden>
+          <label>Test tone source
+            <select name="source">
+              <option value="">Choose source</option>
+              <option value="analoginput">Analog input</option>
+              <option value="pinknoise">Pink noise</option>
+              <option value="whitenoise">White noise</option>
+              <option value="sine">Sine</option>
+            </select>
+          </label>
+          <label>Sine frequency <select name="frequency"></select></label>
+          <button id="test-tone-apply" class="button secondary" type="submit" disabled>Apply test tone</button>
+        </form>
+      </div>
+      <p id="test-tone-status" role="status"></p>
+    </details>
     <div id="empty-state" class="empty-state"><span class="empty-mark" aria-hidden="true">≋</span><h2 id="empty-title">Finding your processors</h2><p id="empty-description">Connecting to the DSP server. No device settings are changed.</p><button id="retry-button" class="button secondary" hidden>Retry server</button></div>
     <div id="channels" class="channel-groups" aria-label="DSP channels"></div>
     <footer><span class="footer-mark" aria-hidden="true">●</span><span id="footer-status">Local network control</span><span id="timing-status" class="footer-timing mono"></span><span class="footer-note">Changes are sent only when you use a control.</span></footer>

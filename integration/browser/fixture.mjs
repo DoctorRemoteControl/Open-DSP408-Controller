@@ -108,6 +108,18 @@ export async function fixture() {
     if(suffix==='/refresh'){d.cache='READY';return send({ok:true});}
     if(suffix==='/connection/connect'||suffix==='/connection/reconnect'){d.connected=true;d.cache='READY';return send({ok:true});}
     if(suffix==='/connection/disconnect'){d.connected=false;return send({ok:true});}
+    if(d.testTone&&suffix.startsWith('/test-tone')) {
+     const tone=d.testTone;
+     if(req.method==='GET'&&suffix==='/test-tone')return send(tone);
+     if(req.method==='POST') {
+      if(d.rejectTone)return send({message:'Test tone readback failed'},500);
+      if(suffix==='/test-tone/sine'){tone.sourceRaw=3;tone.sineSelectorRaw=body.raw;}
+      else if(suffix==='/test-tone/off'){tone.sourceRaw=0;if(tone.sineFrequenciesHz[tone.sineSelectorRaw]===undefined)tone.sineSelectorRaw=0;}
+      else if(suffix==='/test-tone/source')tone.sourceRaw={pinknoise:1,whitenoise:2}[body.source];
+      else return send({message:'Unknown test tone command'},404);
+      return send({connected:true});
+     }
+    }
     const dynamics=suffix.match(/^\/channels\/([^/]+)\/(gate|compressor|limiter)$/);
     if(dynamics&&d.dynamics) {
      const [,channel,mode]=dynamics;
@@ -165,7 +177,7 @@ export async function fixture() {
    }
    if(path==='/app'){res.writeHead(302,{Location:'/app/'});res.end();return;}
    const asset=path==='/app/'?'index.html':path.startsWith('/app/')?path.slice(5):'';
-   if(!['index.html','styles.css','app.mjs','model.mjs','icon.svg'].includes(asset)){res.writeHead(404);res.end();return;}
+   if(!['index.html','styles.css','app.mjs','model.mjs','test-tone.mjs','icon.svg'].includes(asset)){res.writeHead(404);res.end();return;}
    const bytes=await readFile(new URL(asset,root));
    res.writeHead(200,{'Content-Type':mime[asset.slice(asset.lastIndexOf('.'))]+'; charset=utf-8','Cache-Control':'no-store',
     'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"});res.end(bytes);

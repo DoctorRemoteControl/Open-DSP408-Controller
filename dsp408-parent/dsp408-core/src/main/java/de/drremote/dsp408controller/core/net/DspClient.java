@@ -290,24 +290,46 @@ public final class DspClient implements Closeable {
         return DspProtocol.blockResponseData(response);
     }
 
+    public record CompactTestToneSettings(int sourceRaw, int sineSelectorRaw) { }
+
+    public CompactTestToneSettings readCompactTestTone(String firmware, BooleanSupplier sessionCurrent) throws IOException {
+        synchronized (compactWriteLock) {
+            var profile = requireCompactTestToneProfile(firmware);
+            long generation = connectionGeneration;
+            BooleanSupplier current = () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
+                    && sessionCurrent.getAsBoolean();
+            return readCompactTestTone(profile, current);
+        }
+    }
+
+    private ClassicMeterOnlyProfile requireCompactTestToneProfile(String firmware) {
+        var profile = ClassicMeterOnlyProfile.forScalarVersion(firmware);
+        if (usesUsb() || profile == null || profile != meterOnlyProfile || !firmware.equals(handshakeDeviceVersion)) {
+            throw new UnsupportedDspOperationException("Compact test-tone control requires a supported LAN connection");
+        }
+        return profile;
+    }
+
+    private CompactTestToneSettings readCompactTestTone(ClassicMeterOnlyProfile profile, BooleanSupplier current)
+            throws IOException {
+        int block = profile.peqTailBlock(); // The generator words precede the compact PEQ masks.
+        int sourceAt = profile.peqTailSize() - 12;
+        byte[] data = readCompactBlocks(profile, Set.of(block), current).get(block);
+        return new CompactTestToneSettings(CompactCrossoverRecord.readWord(data, sourceAt),
+                CompactCrossoverRecord.readWord(data, sourceAt + 2));
+    }
+
     /** Writes the compact generator pair and confirms it in the short final configuration block. */
     public byte[] writeVerifiedCompactTestTone(String firmware, int source, Integer newSelector,
                                                BooleanSupplier sessionCurrent) throws IOException {
         synchronized (compactWriteLock) {
-            var profile = ClassicMeterOnlyProfile.forScalarVersion(firmware);
-            if (usesUsb() || profile == null || profile != meterOnlyProfile || !firmware.equals(handshakeDeviceVersion)) {
-                throw new UnsupportedDspOperationException("Compact test-tone control requires a supported LAN connection");
-            }
+            var profile = requireCompactTestToneProfile(firmware);
             long generation = connectionGeneration;
             BooleanSupplier current = () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
                     && sessionCurrent.getAsBoolean();
-            int block = profile.peqTailBlock(); // The generator words follow the compact PEQ masks.
-            int sourceAt = profile.peqTailSize() - 12;
-            int selectorAt = sourceAt + 2;
             int selector;
             if (newSelector == null) {
-                byte[] before = readCompactBlocks(profile, Set.of(block), current).get(block);
-                selector = CompactCrossoverRecord.readWord(before, selectorAt);
+                selector = readCompactTestTone(profile, current).sineSelectorRaw();
                 if (!DspProtocol.isTestToneSineSelector(selector)) {
                     if (source != 0) throw new IOException("Stored test-tone sine selector is outside the known range");
                     selector = 0; // Allow returning to analog even when the inactive selector is corrupt.
@@ -318,9 +340,8 @@ public final class DspClient implements Closeable {
             byte[] payload = DspProtocol.buildTestToneSource(source, selector);
             try {
                 commandDispatcher.requestVerifiedCompactWrite(payload, current);
-                byte[] after = readCompactBlocks(profile, Set.of(block), current).get(block);
-                if (CompactCrossoverRecord.readWord(after, sourceAt) != source
-                        || CompactCrossoverRecord.readWord(after, selectorAt) != selector) {
+                var after = readCompactTestTone(profile, current);
+                if (after.sourceRaw() != source || after.sineSelectorRaw() != selector) {
                     throw new IOException("Compact test-tone readback differs from the expected source or sine selector");
                 }
                 return payload;

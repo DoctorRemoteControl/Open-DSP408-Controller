@@ -105,6 +105,16 @@ export class DspSession {
   _emit() {for(const listener of this.listeners)listener(this);}
   _path(suffix, id=this.deviceId) {if(!id)throw new Error('Select a device first.');return `/api/v1/dsps/${encodeURIComponent(id)}${suffix}`;}
   _current(generation) {return generation===this.generation;}
+  readTestTone(device=this.deviceId) {
+    return this.api.request(this._path('/test-tone',device),{timeout:15000});
+  }
+
+  writeTestTone(source,raw,device=this.deviceId) {
+    const command=source==='analoginput'?'off':source==='sine'?'sine':'source';
+    const body=command==='off'?undefined:command==='sine'?{raw}:{source};
+    return this.api.request(this._path(`/test-tone/${command}`,device),{method:'POST',body,timeout:20000});
+  }
+
   readDynamics(channel,processor,device=this.deviceId) {
     return this.api.request(this._path(`/channels/${encodeURIComponent(channel)}/${processor}`,device),{timeout:15000});
   }

@@ -931,3 +931,10 @@ footer {
 .peq-form label, .dynamics-form label { display: grid; gap: .25rem; }
 .peq-form label.peq-bypass { display: flex; align-items: center; }
 .peq-form input:not([type="checkbox"]), .peq-form select, .matrix-gain input, .matrix-gain select, .dynamics-form input, .dynamics-form select { width: 100%; min-width: 0; }
+
+#test-tone { margin: .85rem 0; }
+#test-tone summary { cursor: pointer; }
+.test-tone-actions, #test-tone-form { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
+#test-tone-form[hidden] { display: none; }
+#test-tone-form label { display: grid; gap: .3rem; }
+#test-tone-status:empty, #test-tone-current:empty { display: none; }

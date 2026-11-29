@@ -393,6 +393,21 @@
       "get": {"tags": ["dynamics"], "summary": "Get output limiter state", "description": "Reads fresh limiter and compressor settings on DSP204 and DSP206 V0104/V0104P LAN sessions.", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}},
       "post": {"tags": ["dynamics"], "summary": "Set output limiter", "description": "While Auto-Limit is active the request body must include its leaseToken. DSP204 and DSP206 V0104/V0104P LAN edits also accept an optional kneeDb from 0 to 12. Omit it to preserve the stored knee. The independent output and full dynamics pair are verified.", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}
     },
+    "/api/v1/test-tone": {
+      "get": {
+        "tags": ["test-tone"],
+        "summary": "Read the stored global test tone settings",
+        "description": "Fresh, request-matched readback for DSP204 and DSP206 V0104 and V0104P over LAN. Unrecognized words are returned as raw values.",
+        "responses": {
+          "200": {
+            "description": "Stored source and sine selector, with supported frequencies indexed by selector.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TestToneDto"}}}
+          },
+          "409": {"description": "The firmware or transport is unsupported, a DSP target is required, or the DSP is disconnected."},
+          "503": {"$ref": "#/components/responses/DspOverloadedResponse"}
+        }
+      }
+    },
     "/api/v1/test-tone/source": {"post": {"tags": ["test-tone"], "summary": "Set test tone source", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/test-tone/sine": {"post": {"tags": ["test-tone"], "summary": "Set test tone sine frequency by hz or raw selector", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/test-tone/off": {"post": {"tags": ["test-tone"], "summary": "Disable test tone", "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
@@ -1237,6 +1252,15 @@
           "settingsCache": {
             "$ref": "#/components/schemas/SettingsCacheDto"
           }
+        }
+      },
+      "TestToneDto": {
+        "type": "object",
+        "required": ["sourceRaw", "sineSelectorRaw", "sineFrequenciesHz"],
+        "properties": {
+          "sourceRaw": {"type": "integer", "minimum": 0, "maximum": 65535, "description": "Stored source; 0 analog, 1 pink noise, 2 white noise, 3 sine."},
+          "sineSelectorRaw": {"type": "integer", "minimum": 0, "maximum": 65535},
+          "sineFrequenciesHz": {"type": "array", "items": {"type": "number"}, "minItems": 31, "maxItems": 31}
         }
       },
       "ChannelDto": {

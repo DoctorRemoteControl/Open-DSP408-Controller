@@ -1,10 +1,12 @@
 import { DspSession, LiveUpdates, fieldView, meterReading, gainValueAt, nextGainValue } from './model.mjs';
+import { installTestTonePanel } from './test-tone.mjs';
 
 const session=new DspSession();
 const $=id=>document.getElementById(id);
 const cards=new Map(), drafts=new Map(), baselines=new Map();
 let structure='',filter='all',restoreFocus=null;
 const updates=new LiveUpdates(session);
+const renderTestTone=installTestTonePanel($('test-tone'),session);
 const names={gain:'Gain',mute:'Mute',phase:'Phase',delay:'Delay'};
 const text=(element,value)=>{if(element.textContent!==String(value))element.textContent=String(value);};
 const format=(value,digits=1)=>typeof value==='number'&&Number.isFinite(value)?value.toFixed(digits).replace('-','−'):'—';
@@ -411,6 +413,7 @@ function render() {
   $('notice').hidden=!notice;if(notice){text($('notice'),notice.message);$('notice').className=`notice ${notice.tone}`;}
   $('cache-note').hidden=session.cache.phase!=='STALE';
   text($('cache-note'),'Changes do not wait for a full synchronization. Refresh reads all device settings only when you request it.');
+  renderTestTone();
   ensureCards();for(const id of cards.keys())renderCard(id);
   for(const group of $('channels').children)group.hidden=filter!=='all'&&group.dataset.group!==filter;
   text($('channel-count'),cards.size||'—');

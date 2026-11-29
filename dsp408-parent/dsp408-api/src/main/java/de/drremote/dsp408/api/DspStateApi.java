@@ -1,9 +1,14 @@
 package de.drremote.dsp408.api;
 
+import java.io.IOException;
 import java.util.List;
 
 /** Read-only device state and transport diagnostics. */
 public interface DspStateApi extends DspConnectionApi {
+    default TestToneDto getTestTone() throws IOException {
+        throw new UnsupportedOperationException("Test-tone readback is unavailable");
+    }
+
     List<ChannelDto> getChannels();
 
     ChannelDto getChannel(String channelId);

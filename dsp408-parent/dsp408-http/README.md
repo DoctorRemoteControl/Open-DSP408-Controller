@@ -84,6 +84,7 @@ is needed. See [headless server](../../docs/HEADLESS-SERVER.md) for managed setu
 - `POST /api/v1/channels/{channelId}/compressor`
 - `GET /api/v1/channels/{outputId}/limiter`
 - `POST /api/v1/channels/{channelId}/limiter`
+- `GET /api/v1/test-tone` (DSP204 and DSP206 LAN)
 - `POST /api/v1/test-tone/source`
 - `POST /api/v1/test-tone/sine`
 - `POST /api/v1/test-tone/off`
@@ -100,6 +101,19 @@ is needed. See [headless server](../../docs/HEADLESS-SERVER.md) for managed setu
 - `POST /api/v1/command`
 
 ## Compact DSP test tone
+
+Open **Test tone** in the browser for DSP204 or DSP206 V0104/V0104P
+connected over LAN. Opening the panel reads the stored settings. Choose a
+source and, for sine, one of the 31 frequencies from 20 Hz to 20 kHz.
+**Apply test tone** sends the change. Select **Analog input** to stop the
+generator and restore the input path.
+
+`GET /api/v1/test-tone` reads the stored source and sine selector from the
+connected DSP. It returns `sourceRaw`, `sineSelectorRaw` and the frequency
+list `sineFrequenciesHz` in selector order. Invalid stored words are
+returned as raw values. In a multi-device server, use
+`/api/v1/dsps/{dspId}/test-tone` and the corresponding device-specific
+write paths.
 
 The existing `/api/v1/test-tone/source`, `/sine` and `/off` operations
 support DSP204 and DSP206 V0104 and V0104P over LAN. They acknowledge

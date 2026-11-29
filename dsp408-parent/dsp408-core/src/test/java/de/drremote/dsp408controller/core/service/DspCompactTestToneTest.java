@@ -24,12 +24,14 @@ import de.drremote.dsp408controller.core.net.DspFrameCodec;
 import de.drremote.dsp408controller.core.protocol.DspProtocol;
 
 class DspCompactTestToneTest {
-    enum Scenario { SOURCE, SINE, OFF, CORRUPT_OFF, BAD_SELECTOR, WRONG_READBACK }
+    enum Scenario { SOURCE, SINE, OFF, CORRUPT_OFF, BAD_SELECTOR, WRONG_READBACK, READ, READ_UNKNOWN, SHORT_READ }
 
     @ParameterizedTest
     @CsvSource({"DSP204 V0104, SOURCE", "DSP204 V0104P, SOURCE", "DSP206 V0104, SOURCE",
             "DSP206 V0104P, SOURCE", "DSP206 V0104, SINE", "DSP204 V0104P, OFF",
-            "DSP204 V0104, BAD_SELECTOR", "DSP204 V0104P, CORRUPT_OFF", "DSP206 V0104P, WRONG_READBACK"})
+            "DSP204 V0104, BAD_SELECTOR", "DSP204 V0104P, CORRUPT_OFF", "DSP206 V0104P, WRONG_READBACK",
+            "DSP204 V0104, READ", "DSP204 V0104P, READ", "DSP206 V0104, READ", "DSP206 V0104P, READ",
+            "DSP206 V0104P, READ_UNKNOWN", "DSP204 V0104, SHORT_READ"})
     void checksTheCompleteNativeTonePair(String firmware, Scenario scenario) throws Exception {
         int outputs = firmware.startsWith("DSP204") ? 4 : 6;
         int blockIndex = 6 + 2 * outputs;
@@ -45,6 +47,7 @@ class DspCompactTestToneTest {
             default -> 1;
         };
         byte[] expected = DspProtocol.buildTestToneSource(source, selector);
+        boolean readOnly = scenario == Scenario.READ || scenario == Scenario.READ_UNKNOWN || scenario == Scenario.SHORT_READ;
         var controller = new DspController();
         try (var server = new ServerSocket(0)) {
             var peer = CompletableFuture.runAsync(() -> {
@@ -58,6 +61,15 @@ class DspCompactTestToneTest {
                     block(input, output, 5, 50);
                     for (int i = 0; i < outputs; i++) block(input, output, 6 + 2 * i, 50);
                     block(input, output, 3, 50);
+                    if (readOnly) {
+                        switch (scenario) {
+                            case SHORT_READ -> block(input, output, blockIndex, tailSize - 1);
+                            case READ_UNKNOWN -> toneBlock(input, output, blockIndex, tailSize, 259, 285);
+                            default -> toneBlock(input, output, blockIndex, tailSize, 2, 29);
+                        }
+                        assertEquals(-1, input.read(), "Reading must emit no writes");
+                        return;
+                    }
                     if (scenario != Scenario.SINE) {
                         int storedSelector = scenario == Scenario.BAD_SELECTOR || scenario == Scenario.CORRUPT_OFF ? 285 : 29;
                         toneBlock(input, output, blockIndex, tailSize, 3, storedSelector);
@@ -83,7 +95,13 @@ class DspCompactTestToneTest {
                 controller.connect(new DspConnectionConfig("127.0.0.1", server.getLocalPort(),
                         1000, 100, 60000, 60000), ignored -> { });
                 assertThrows(UnsupportedDspOperationException.class, () -> controller.sendRaw(expected));
-                if (scenario == Scenario.BAD_SELECTOR || scenario == Scenario.WRONG_READBACK) {
+                if (scenario == Scenario.SHORT_READ) {
+                    assertThrows(IOException.class, controller::readCompactTestTone);
+                } else if (readOnly) {
+                    var settings = controller.readCompactTestTone();
+                    assertEquals(scenario == Scenario.READ_UNKNOWN ? 259 : 2, settings.sourceRaw());
+                    assertEquals(scenario == Scenario.READ_UNKNOWN ? 285 : 29, settings.sineSelectorRaw());
+                } else if (scenario == Scenario.BAD_SELECTOR || scenario == Scenario.WRONG_READBACK) {
                     assertThrows(IOException.class, () -> controller.setTestToneSource("pink"));
                     assertEquals(scenario == Scenario.BAD_SELECTOR, controller.isConnected());
                     assertFalse(controller.state().testToneState().hasAnyValues());

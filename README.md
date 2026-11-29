@@ -79,6 +79,12 @@ individual dynamics queries read fresh settings. The profile keeps the
 `METER_ONLY` cache phase and rejects settings writes. The original ARM
 firmware confirmed the configuration positions and replies in emulation.
 
+Over TCP on DSP204 and DSP206 V0104/V0104P, the browser's **Test tone**
+panel reads the global source and sine frequency. It applies changes on
+request and confirms the source and selector from the DSP. The generator
+can be switched off by selecting **Analog input**.
+[Test-tone controls and API](dsp408-parent/dsp408-http/README.md#compact-dsp-test-tone)
+
 ## Install a server
 
 Use the [server archive and systemd instructions](docs/SERVER-INSTALLATION.md)

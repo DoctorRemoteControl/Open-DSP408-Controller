@@ -132,6 +132,98 @@ test('compact LAN edits input gates and output dynamics from confirmed settings'
  }};
 }}));
 
+const compactToneSetup=api=>{
+ const d=api.devices.main;
+ d.firmware='DSP206 V0104P';d.cache='METER_ONLY';d.compactScalars=true;
+ d.testTone={sourceRaw:1,sineSelectorRaw:1,sineFrequenciesHz:[20,25,31.5]};
+};
+test('compact LAN test tone reads on opening and applies source, sine and analog explicitly',async()=>visit(async(page,api)=>{
+ const panel=page.locator('#test-tone');
+ const toneRequests=()=>api.requests.filter(request=>request.path.startsWith('/api/')&&request.path.includes('/test-tone'));
+ await panel.getByText('Test tone',{exact:true}).waitFor();
+ assert.equal(toneRequests().length,0);
+ await panel.getByText('Test tone',{exact:true}).click();
+ const source=panel.getByLabel('Test tone source');
+ const frequency=panel.getByLabel('Sine frequency');
+ const apply=panel.getByRole('button',{name:'Apply test tone'});
+ await source.waitFor();
+ assert.equal(await source.inputValue(),'pinknoise');
+ assert.equal(await frequency.inputValue(),'1');
+ await source.selectOption('whitenoise');
+ assert.equal(api.posts().length,0);
+ await apply.click();
+ await panel.getByText('Test tone read back from DSP.',{exact:true}).waitFor();
+ assert.equal(await frequency.inputValue(),'1');
+ await source.selectOption('sine');
+ await frequency.selectOption('2');
+ await apply.click();
+ await panel.getByText('Test tone read back from DSP.',{exact:true}).waitFor();
+ assert.equal(await source.inputValue(),'sine');
+ assert.equal(await frequency.inputValue(),'2');
+ await source.selectOption('analoginput');
+ await apply.click();
+ await panel.getByText('Test tone read back from DSP.',{exact:true}).waitFor();
+ assert.equal(await source.inputValue(),'analoginput');
+ assert.equal(await frequency.inputValue(),'2');
+ assert.deepEqual(toneRequests().map(({method,path,body})=>[method,path.split('/main')[1],body]),[
+  ['GET','/test-tone',undefined],['POST','/test-tone/source',{source:'whitenoise'}],['GET','/test-tone',undefined],
+  ['POST','/test-tone/sine',{raw:2}],['GET','/test-tone',undefined],
+  ['POST','/test-tone/off',{}],['GET','/test-tone',undefined]
+ ]);
+ await page.selectOption('#device-select','second');
+ await panel.waitFor({state:'hidden'});
+ assert.equal(api.posts().length,3);
+},{ready:false,setup:compactToneSetup}));
+
+test('test tone requires a fresh read after a failed write and is absent on USB',async()=>visit(async(page,api)=>{
+ const panel=page.locator('#test-tone');
+ await panel.getByText('Test tone',{exact:true}).click();
+ const source=panel.getByLabel('Test tone source');
+ const apply=panel.locator('#test-tone-apply');
+ await source.waitFor();
+ await source.selectOption('analoginput');
+ await apply.click();
+ await panel.getByText('Test tone readback failed',{exact:true}).waitFor();
+ assert.ok(await apply.isDisabled());
+ assert.equal(api.posts().length,1);
+ api.devices.main.rejectTone=false;
+ await panel.getByRole('button',{name:'Read test tone'}).click();
+ await source.waitFor();
+ assert.equal(await source.inputValue(),'pinknoise');
+ await page.selectOption('#device-select','second');
+ await page.waitForFunction(()=>document.querySelector('#firmware')?.textContent==='DSP204 V0104');
+ assert.ok(await panel.isHidden());
+ assert.equal(api.requests.filter(request=>request.path.includes('/second/test-tone')).length,0);
+},{ready:false,setup:api=>{
+ compactToneSetup(api);
+ api.devices.main.rejectTone=true;
+ Object.assign(api.devices.second,{firmware:'DSP204 V0104',cache:'METER_ONLY',transport:'usb',usbDevice:'/dev/hidraw4'});
+}}));
+
+test('unknown stored sine selector allows analog recovery and an explicit sine selection',async()=>visit(async(page,api)=>{
+ const panel=page.locator('#test-tone');
+ await panel.getByText('Test tone',{exact:true}).click();
+ await panel.getByText('Unknown source (raw 259) · Unknown sine selector (raw 285)',{exact:true}).waitFor();
+ const source=panel.getByLabel('Test tone source');
+ const frequency=panel.getByLabel('Sine frequency');
+ const apply=panel.getByRole('button',{name:'Apply test tone'});
+ await source.selectOption('pinknoise');
+ assert.ok(await apply.isDisabled());
+ await source.selectOption('sine');
+ assert.ok(await apply.isDisabled());
+ await frequency.selectOption('0');
+ assert.ok(await apply.isEnabled());
+ await source.selectOption('analoginput');
+ assert.ok(await apply.isEnabled());
+ assert.equal(api.posts().length,0);
+ await apply.click();
+ await panel.getByText('Analog input · 20 Hz stored',{exact:true}).waitFor();
+ assert.deepEqual(api.posts().map(request=>request.path),['/api/v1/dsps/main/test-tone/off']);
+},{ready:false,setup:api=>{
+ compactToneSetup(api);
+ Object.assign(api.devices.main.testTone,{sourceRaw:259,sineSelectorRaw:285});
+}}));
+
 test('DSP408 V0104P shows read-only crossover and dynamics settings',async()=>visit(async(page,api)=>{
  const crossover=page.locator(card('out2')+' .crossover-readback');
  await crossover.getByText('Crossover (read-only)',{exact:true}).click();

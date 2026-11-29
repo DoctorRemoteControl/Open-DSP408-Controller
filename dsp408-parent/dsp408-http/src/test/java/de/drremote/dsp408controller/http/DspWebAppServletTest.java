@@ -28,6 +28,14 @@ class DspWebAppServletTest {
     void unknownOrTraversingPathsNeverExposeResources(String path) throws Exception {
         Capture capture=new Capture();new DspWebAppServlet().doGet(request(path,null),capture.response());assertEquals(404,capture.status);
     }
+    @Test void servesBundledTestToneModule() throws Exception {
+        Capture capture = new Capture();
+        new DspWebAppServlet().doGet(request("/test-tone.mjs", null), capture.response());
+        assertEquals(200, capture.status);
+        assertEquals("text/javascript", capture.type);
+        assertTrue(capture.output.toString(StandardCharsets.UTF_8).contains("export function installTestTonePanel"));
+    }
+
     @Test void bareAliasRedirectsToTrailingSlashForRelativeModules() throws Exception {
         Capture capture=new Capture();new DspWebAppServlet().doGet(request(null,null),capture.response());assertEquals("/app/",capture.redirect);
     }

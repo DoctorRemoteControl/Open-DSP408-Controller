@@ -1034,6 +1034,12 @@ public final class DspController {
 		enableTestTone(frequencyHz);
 	}
 
+    public DspClient.CompactTestToneSettings readCompactTestTone() throws IOException {
+        DspClient current = requireClient();
+        String firmware = reportedDeviceVersion();
+        return current.readCompactTestTone(firmware, () -> isCurrentCompactSession(current, firmware));
+    }
+
 	public void disableTestTone() throws IOException {
 		setTestToneSource("off");
 	}

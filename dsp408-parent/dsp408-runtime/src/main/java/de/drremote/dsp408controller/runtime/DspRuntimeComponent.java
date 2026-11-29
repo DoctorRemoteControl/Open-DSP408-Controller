@@ -1,5 +1,6 @@
 package de.drremote.dsp408controller.runtime;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.nio.file.Path;
@@ -48,6 +49,7 @@ import de.drremote.dsp408.api.PresetSnapshotDto;
 import de.drremote.dsp408.api.PresetStoreResultDto;
 import de.drremote.dsp408.api.SettingsCacheDto;
 import de.drremote.dsp408.api.StateDto;
+import de.drremote.dsp408.api.TestToneDto;
 import de.drremote.dsp408.api.TrafficStatusDto;
 import de.drremote.dsp408controller.core.net.DspConnectionConfig;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
@@ -883,6 +885,11 @@ public final class DspRuntimeComponent implements DspService {
         RawTxDto result = dynamics.setLimiter(outputId, thresholdDb, attackMs, releaseMs, kneeDb);
         autoLimit.invalidateUndo();
         return result;
+    }
+
+    @Override
+    public TestToneDto getTestTone() throws IOException {
+        return testTone.read();
     }
 
     @Override

@@ -284,6 +284,21 @@ class DspApiServletRegistryContractTest {
         assertEquals(0, fixture.registrations.get());
     }
 
+    @Test void readsStoredTestToneOnlyOnTheSelectedDevice() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.definition = new DspDeviceDefinitionDto("room2", "dsp.local", 9761, "auto", false);
+        fixture.selected = fixture.newTarget();
+
+        Capture response = fixture.call("GET", "/dsps/room2/test-tone", "");
+
+        assertEquals(200, response.status);
+        assertEquals(3, response.json().path("sourceRaw").asInt());
+        assertEquals(2, response.json().path("sineSelectorRaw").asInt());
+        assertEquals(31.5, response.json().path("sineFrequenciesHz").get(2).asDouble());
+        assertEquals(0, fixture.controls.get());
+        assertEquals(404, fixture.call("GET", "/dsps/missing/test-tone", "").status);
+    }
+
     private static class Fixture implements InvocationHandler {
         final AtomicInteger registrations = new AtomicInteger();
         final AtomicInteger controls = new AtomicInteger();
@@ -334,6 +349,7 @@ class DspApiServletRegistryContractTest {
             return proxy((p,m,a)->switch(m.getName()) {
                 case "dspId" -> "room2";
                 case "isConnected" -> true;
+                case "getTestTone" -> new TestToneDto(3, 2, List.of(20.0, 25.0, 31.5));
                 case "getCompressor" -> {
                     assertEquals("out8", a[0]);
                     yield new OutputCompressorDto("out8", "Out8", 11, 15, "Limit", 999.0, 3000.0, 12.0, 20.0,
