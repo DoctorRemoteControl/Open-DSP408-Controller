@@ -43,7 +43,7 @@ curl --fail-with-body "$api/dsps/main/meters"
 | DSP204 and DSP206 V0104 / V0104P | Live meters, restricted settings reads and checked edits for supported controls, including channel links | Live meters and reads for crossover and channel links |
 | `FIR408 V0113P` | Live meters, settings reads, firmware-gated writes and link readback | Live meters, settings reads and link readback. Linux also supports verified Out8 gain writes. |
 | `FIR408 V0115P` | Editor-scale meters, channel link reads and checked link group edits. Link edits have their own firmware gate. | Editor-scale meters and channel link reads |
-| `4x4MINI V010` and `4x4MINIPRO V010` | Unavailable | Live meters, stored settings and link readback for four inputs and four outputs. Checked link edits require a verified Linux HID endpoint. |
+| `4x4MINI V010` and `4x4MINIPRO V010` | USB HID connection required | Live meters, stored channel settings, output crossover and link readback. A verified Linux HID endpoint also supports creating and dissolving channel link groups with readback. |
 
 The cache phase is `METER_ONLY` on DSP204/206 V0104/V0104P and DSP408 V0104P.
 Supported controls remain available in this phase. The Mini and Mini Pro report
