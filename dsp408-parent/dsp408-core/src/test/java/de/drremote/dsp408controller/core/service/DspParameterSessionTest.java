@@ -256,8 +256,26 @@ class DspParameterSessionTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void firOut8CrossoverPreservesQAcrossBlockBoundaryAndChecksReadback(boolean qChanged) throws Exception {
+    @org.junit.jupiter.params.provider.CsvSource({"3, 0, OUT_1", "3, 0, OUT_2", "3, 2, OUT_1", "65, 2, OUT_2"})
+    void firCrossoverRejectsGroupedAndInvalidLinksBeforeSending(int firstMask, int secondMask, DspChannel channel)
+            throws Exception {
+        try (Peer peer = new Peer("FIR408 V0113P", (input, output) -> {
+            var settings = new byte[50];
+            serveCrossoverBlock(input, output, channel == DspChannel.OUT_1 ? 0x0B : 0x0D, settings);
+            if (channel == DspChannel.OUT_2) serveCrossoverBlock(input, output, 0x0E, settings);
+            serveFirOutputLinks(input, output, firstMask, secondMask);
+            assertThrows(java.net.SocketTimeoutException.class, () -> read(input));
+        })) {
+            var controller = peer.connect();
+            var failure = assertThrows(UnsupportedDspOperationException.class, () ->
+                    controller.setCrossoverHighPass(channel, 1000.0, CrossoverSlope.LR_24, false));
+            assertTrue(failure.getMessage().contains("independent channel"));
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"false, false", "true, false", "false, true"})
+    void firOut8CrossoverPreservesQAcrossBlockBoundaryAndChecksReadback(boolean qChanged, boolean linksChanged) throws Exception {
         try (Peer peer = new Peer("FIR408 V0113P", (input, output) -> {
             byte[] settings = new byte[50];
             settings[44] = 20;
@@ -268,19 +286,21 @@ class DspParameterSessionTest {
             qContext[1] = 37;
             serveCrossoverBlock(input, output, 0x1A, settings);
             serveCrossoverBlock(input, output, 0x1B, qContext);
+            serveFirOutputLinks(input, output, 1, 2);
             assertArrayEquals(new byte[]{0, 1, 6, 0x32, 0x0B, (byte) 171, 0, 10, 36}, read(input));
             write(output, new byte[]{1, 0, 1, 1});
             settings[44] = (byte) 171;
             settings[48] = 10;
             if (qChanged) qContext[0] = 10;
+            serveFirOutputLinks(input, output, linksChanged ? 3 : 1, linksChanged ? 0 : 2);
             serveCrossoverBlock(input, output, 0x1A, settings);
             serveCrossoverBlock(input, output, 0x1B, qContext);
         })) {
             DspController controller = peer.connect();
-            if (qChanged) {
+            if (qChanged || linksChanged) {
                 IOException error = assertThrows(IOException.class, () ->
                         controller.setCrossoverHighPass(DspChannel.OUT_8, 1011.61945, CrossoverSlope.LR_24, false));
-                assertTrue(error.getMessage().contains("readback differs"));
+                assertTrue(error.getMessage().contains(qChanged ? "readback differs" : "link bank changed"));
             } else {
                 controller.setCrossoverHighPass(DspChannel.OUT_8, 1011.61945, CrossoverSlope.LR_24, false);
                 assertTrue(controller.state().crossover(DspChannel.OUT_8).highPass().frequencyConfirmedFromDevice());
@@ -302,10 +322,12 @@ class DspParameterSessionTest {
             System.arraycopy(record, 0, settings, 38, record.length);
             if (afterWrite) {
                 serveCrossoverBlock(input, output, 0x0B, settings);
+                serveFirOutputLinks(input, output, 1, 2);
                 assertArrayEquals(new byte[]{0, 1, 6, 0x32, 4, (byte) 170, 0, 10, 17}, read(input));
                 write(output, new byte[]{1, 0, 1, 1});
                 settings[38] = (byte) 170;
                 settings[42] = 10;
+                serveFirOutputLinks(input, output, 1, 2);
             }
 
             assertArrayEquals(new byte[]{0, 1, 2, 0x27, 0x0B}, read(input));
@@ -349,14 +371,18 @@ class DspParameterSessionTest {
             byte[] record = {20, 0, 0x2C, 1, 5, 15, 17, 15};
             System.arraycopy(record, 0, settings, 38, record.length);
             serveCrossoverBlock(input, output, 0x0B, settings);
+            serveFirOutputLinks(input, output, 1, 2);
             assertArrayEquals(payload, read(input));
             write(output, new byte[]{1, 0, 1, 1});
             settings[43] = 0;
+            serveFirOutputLinks(input, output, 1, 2);
             serveCrossoverBlock(input, output, 0x0B, settings);
             serveCrossoverBlock(input, output, 0x0B, settings);
+            serveFirOutputLinks(input, output, 1, 2);
             assertArrayEquals(new byte[]{0, 1, 6, 0x31, 0x04, 0x2C, 1, 15, 15}, read(input));
             write(output, new byte[]{1, 0, 1, 1});
             settings[43] = 15;
+            serveFirOutputLinks(input, output, 1, 2);
             serveCrossoverBlock(input, output, 0x0B, settings);
         })) {
             DspController controller = peer.connect();
@@ -415,10 +441,12 @@ class DspParameterSessionTest {
         try (Peer peer = new Peer("FIR408 V0113P", (input, output) -> {
             serveCrossoverBlock(input, output, 0x0B, settings);
             serveCrossoverBlock(input, output, 0x0B, settings);
+            serveFirOutputLinks(input, output, 1, 2);
             assertArrayEquals(payload, read(input));
             write(output, new byte[]{1, 0, 1, 1});
             settings[40] = (byte) 171;
             settings[41] = 0;
+            serveFirOutputLinks(input, output, 1, 2);
             serveCrossoverBlock(input, output, 0x0B, settings);
         })) {
             DspController controller = peer.connect();
@@ -852,6 +880,17 @@ class DspParameterSessionTest {
             var band = controller.state().inputPeq(DspChannel.IN_A).band(8);
             assertEquals(1000.0626627399658, band.frequencyHz(), 1e-10);
             assertEquals(1.264911064067352, band.q(), 1e-10);
+        }
+    }
+
+    private static void serveFirOutputLinks(PushbackInputStream input, OutputStream output, int first, int second)
+            throws Exception {
+        for (int index = 0; index < 8; index++) {
+            int address = 674 + index * 108;
+            int word = index == 0 ? first : index == 1 ? second : 1 << index;
+            byte[] data = new byte[50];
+            data[address % 50] = (byte) word;
+            serveCrossoverBlock(input, output, address / 50, data);
         }
     }
 

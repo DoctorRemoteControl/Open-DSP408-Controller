@@ -2,6 +2,7 @@ package de.drremote.dsp408controller.core.service;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.Supplier;
 
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
@@ -204,6 +205,12 @@ final class DspCrossoverCommands {
         byte[] expected = session.readFreshFirCrossoverRecord(start, FIR_RECORD_BYTES);
         int pass = highPass ? 0 : 1;
         validateFirRecord(expected, pass, channel);
+        var beforeLinks = session.readFir408CrossoverLinks();
+        var channelLink = beforeLinks.get(channel.index() - DspChannel.OUT_1.index());
+        if (!channelLink.members().equals(List.of(channel))) {
+            throw new UnsupportedDspOperationException(
+                    "FIR408 V0113P crossover edits require an independent channel and valid output bank links");
+        }
         int frequencyOffset = pass * 2;
         int modeOffset = 4 + pass;
         if (frequencyHz != null) {
@@ -224,9 +231,13 @@ final class DspCrossoverCommands {
         byte[] payload = {0, 1, 6, (byte) (highPass ? 0x32 : 0x31), (byte) channel.index(),
                 expected[frequencyOffset], expected[frequencyOffset + 1], expected[modeOffset], expected[6 + pass]};
         session.sendAcknowledged(payload);
+        var afterLinks = session.readFir408CrossoverLinks();
         if (!Arrays.equals(expected, session.readFreshFirCrossoverRecord(start, FIR_RECORD_BYTES))) {
             throw new IOException("DSP acknowledged the crossover write but its FIR408 readback differs for "
                     + channel.displayName());
+        }
+        if (!beforeLinks.equals(afterLinks)) {
+            throw new IOException("DSP acknowledged the crossover write but its FIR408 link bank changed");
         }
         if (targetBypass && slope != null) {
             session.publishIfCurrent(() -> filterState(channel, highPass).updateSlope(slope, "tx preference", false));

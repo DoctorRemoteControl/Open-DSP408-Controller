@@ -702,16 +702,35 @@ public final class DspClient implements Closeable {
                 throw new UnsupportedDspOperationException("Channel link readback unavailable on this firmware");
             }
             var channels = ClassicMeterOnlyProfile.channelsForVersion(firmware);
-            var selectors = new TreeSet<Integer>();
-            addDsp408LinkSelectors(channels, selectors, layout.address);
-            var blocks = readDsp408SettingsBlocks(selectors,
-                    settingsSession(firmware, connectionGeneration, sessionCurrent), layout);
+            var blocks = readDsp408LinkBlocks(channels, layout,
+                    settingsSession(firmware, connectionGeneration, sessionCurrent));
             int firstOutput = channels.indexOf(DspChannel.OUT_1);
             var rows = new ArrayList<StoredChannelLink>(channels.size());
             rows.addAll(describeDsp408LinkBank(channels.subList(0, firstOutput), blocks, layout.address));
             rows.addAll(describeDsp408LinkBank(channels.subList(firstOutput, channels.size()), blocks, layout.address));
             return List.copyOf(rows);
         }
+    }
+
+    public List<StoredChannelLink> readFir408CrossoverLinks(BooleanSupplier sessionCurrent) throws IOException {
+        synchronized (compactWriteLock) {
+            String firmware = "FIR408 V0113P";
+            if (usesUsb() || !firmware.equals(handshakeDeviceVersion)) {
+                throw new UnsupportedDspOperationException("Checked FIR408 V0113P crossover writes require LAN");
+            }
+            var allChannels = List.of(DspChannel.values());
+            var channels = allChannels.subList(DspChannel.OUT_1.index(), allChannels.size());
+            var blocks = readDsp408LinkBlocks(channels, ChannelLinkLayout.FIR,
+                    settingsSession(firmware, connectionGeneration, sessionCurrent));
+            return List.copyOf(describeDsp408LinkBank(channels, blocks, ChannelLinkLayout.FIR.address));
+        }
+    }
+
+    private Map<Integer, byte[]> readDsp408LinkBlocks(List<DspChannel> channels, ChannelLinkLayout layout,
+                                                     BooleanSupplier current) throws IOException {
+        var selectors = new TreeSet<Integer>();
+        addDsp408LinkSelectors(channels, selectors, layout.address);
+        return readDsp408SettingsBlocks(selectors, current, layout);
     }
 
     private enum ChannelLinkLayout {

@@ -435,6 +435,11 @@ public final class DspParameterSession {
         }
     }
 
+    List<DspClient.StoredChannelLink> readFir408CrossoverLinks() throws IOException {
+        requireConnectedSession();
+        return client.readFir408CrossoverLinks(this::isCurrent);
+    }
+
     byte[] readFreshFirCrossoverRecord(int address, int length) throws IOException {
         return readFreshRecord(address, length, true);
     }

@@ -255,6 +255,11 @@ readback closes the session for reconnection. When clearing bypass without
 supplying a slope, the controller uses the session's remembered slope or falls
 back to LR −48 dB/octave.
 
+The existing FIR408 V0113P LAN API and shell crossover writes require a
+confirmed independent output. The Controller reads the full output link
+bank before and after the edit and confirms both stored filters and their
+Q selectors. The browser's FIR crossover panel provides readback.
+
 ## Compact DSP crossover
 
 On DSP204 and DSP206 V0104 and V0104P, `GET /api/v1/channels/{channelId}`
