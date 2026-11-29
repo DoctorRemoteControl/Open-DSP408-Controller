@@ -103,11 +103,13 @@ final class DspChannelPostHandler {
         if (path.startsWith("/channels/") && path.endsWith("/name")) {
             String channelId = path.substring("/channels/".length(), path.length() - "/name".length());
             Map<String, Object> body = requestParser.readJsonBody(request);
-            responses.writeJson(
-                    response,
-                    200,
-                    dsp.setChannelName(channelId, requestParser.requireString(body, "name"))
-            );
+            String name = requestParser.requireString(body, "name");
+            String etag = DspParameterPostHandler.condition(request);
+            if (etag != null && !(body.get("previousName") instanceof String)) {
+                throw new IllegalArgumentException("The previously read channel name is required");
+            }
+            responses.writeJson(response, 200, etag == null ? dsp.setChannelName(channelId, name)
+                    : dsp.renameChannel(channelId, name, (String) body.get("previousName"), etag));
             return true;
         }
 

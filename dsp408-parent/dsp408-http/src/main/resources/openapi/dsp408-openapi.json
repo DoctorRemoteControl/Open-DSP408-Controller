@@ -303,7 +303,7 @@
     "/api/v1/dsps/{dspId}/channels/{channelId}/crossover": {
       "get": {
         "tags": ["dsps", "crossover"],
-        "summary": "Read fresh DSP408 V0104 or V0104P crossover settings for a specific DSP",
+        "summary": "Read fresh DSP204, DSP206, DSP408 V0104/V0104P or FIR408 V0113P crossover settings for a specific DSP",
         "parameters": [{"$ref": "#/components/parameters/dspId"}, {"$ref": "#/components/parameters/channelId"}],
         "responses": {
           "200": {"$ref": "#/components/responses/Dsp408CrossoverResponse"},
@@ -322,7 +322,7 @@
     "/api/v1/links": {
       "get": {
         "tags": ["channels"],
-        "summary": "Read the DSP408 V0104 channel link banks",
+        "summary": "Read channel link banks on DSP408 V0104 and DSP204/206 V0104 or V0104P",
         "responses": {
           "200": {"$ref": "#/components/responses/ChannelLinksResponse"},
           "409": {"description": "The selected DSP is disconnected or its firmware is unsupported, or a target is required."},
@@ -333,7 +333,7 @@
     "/api/v1/dsps/{dspId}/links": {
       "get": {
         "tags": ["dsps", "channels"],
-        "summary": "Read the channel link banks of a specific DSP408 V0104",
+        "summary": "Read physical channel link banks on a supported DSP",
         "parameters": [{"$ref": "#/components/parameters/dspId"}],
         "responses": {
           "200": {"$ref": "#/components/responses/ChannelLinksResponse"},
@@ -345,7 +345,7 @@
     },
     "/api/v1/traffic": {"get": {"tags": ["debug"], "summary": "Get command queue, central meter poller and ACK retry diagnostics", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/settings-cache": {"get": {"tags": ["device", "blocks"], "summary": "Get server-side DSP settings cache status", "description": "READY means normal settings reads are served completely from RAM without DSP parameter requests.", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
-    "/api/v1/preset/export": {"get": {"tags": ["preset", "blocks"], "summary": "Read all FIR408 parameter blocks and export the complete DSP state as JSON", "description": "The response contains all 32 authoritative raw blocks, their SHA-256 digest, and the decoded controller view. Exact restore is performed with a native U01..U19 DSP slot because FIR408 has no raw block-write command.", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/preset/export": {"get": {"tags": ["preset", "blocks"], "summary": "Read all active parameter blocks and export the complete DSP state as JSON", "description": "The response contains all authoritative raw blocks (29 for DSP408 V0104 or 32 for FIR408 V0113P), their SHA-256 digest, and the decoded controller view. Exact restore is performed with a native U01..U19 DSP slot because FIR408 has no raw block-write command.", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
     "/api/v1/auto-limit/lock": {
       "get": {"tags": ["dynamics"], "summary": "Get the current Auto-Limit lease", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}},
       "post": {"tags": ["dynamics"], "summary": "Acquire the exclusive Auto-Limit lease", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}}}
@@ -367,15 +367,15 @@
     "/api/v1/channels": {"get": {"tags": ["channels"], "summary": "List channels", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/channels/{channelId}": {"get": {"tags": ["channels"], "summary": "Get channel", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/channels/{channelId}/meter": {"get": {"tags": ["channels", "meters"], "summary": "Get cached runtime meter for one channel", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/MeterResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
-    "/api/v1/channels/{channelId}/name": {"post": {"tags": ["channels"], "summary": "Set channel name", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/name": {"post": {"tags": ["channels"], "summary": "Set channel name", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/controlStateCondition"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}, "412": {"$ref": "#/components/responses/ControlRevisionConflictResponse"}}, "description": "Conditional rename requires name and previousName. The server compares the revision and fresh stored name, writes on a recognized LAN processor and verifies the name from the addressed blocks."}, "get": {"tags": ["channels"], "summary": "Read the stored eight-byte channel name", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"description": "Fresh name for this channel", "content": {"application/json": {"schema": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string", "maxLength": 8}}}}}}}}},
     "/api/v1/channels/{channelId}/gain": {"post": {"tags": ["channels"], "summary": "Set gain", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/channels/{channelId}/mute": {"post": {"tags": ["channels"], "summary": "Mute channel", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/channels/{channelId}/unmute": {"post": {"tags": ["channels"], "summary": "Unmute channel", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/channels/{channelId}/phase": {"post": {"tags": ["channels"], "summary": "Set phase", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/channels/{channelId}/delay": {"post": {"tags": ["channels"], "summary": "Set delay", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/delay-unit": {"post": {"tags": ["channels"], "summary": "Set delay unit", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
-    "/api/v1/preset/load": {"post": {"tags": ["device"], "summary": "Load preset by slot or index", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
-    "/api/v1/preset/store": {"post": {"tags": ["preset", "device"], "summary": "Store the complete active DSP state in native user slot U01..U19", "description": "JSON body: slot and a printable ASCII name of at most 14 characters. The server writes the name, stores the slot and verifies the name by reading it back from the DSP.", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "422": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/preset/load": {"post": {"tags": ["device"], "summary": "Load preset by slot or index", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}, "412": {"$ref": "#/components/responses/ControlRevisionConflictResponse"}}, "parameters": [{"$ref": "#/components/parameters/controlStateCondition"}], "description": " With If-Match, use a slot label. Only recognized LAN processors accept a conditional change."}},
+    "/api/v1/preset/store": {"post": {"tags": ["preset", "device"], "summary": "Store the complete active DSP state in native user slot U01..U19", "description": "JSON body: slot and a printable ASCII name of at most 14 characters. The server writes the name, stores the slot and verifies the name by reading it back from the DSP. With If-Match, use a slot label. Only recognized LAN processors accept a conditional change.", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "422": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "412": {"$ref": "#/components/responses/ControlRevisionConflictResponse"}}, "parameters": [{"$ref": "#/components/parameters/controlStateCondition"}]}},
     "/api/v1/preset/name/read": {"post": {"tags": ["device"], "summary": "Request preset name", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/preset/validate": {"post": {"tags": ["preset"], "summary": "Validate a complete JSON preset without changing the DSP", "description": "Accepts the preset document directly, so files can be posted with curl --data-binary @preset.json.", "requestBody": {"$ref": "#/components/requestBodies/JsonPresetBody"}, "responses": {"200": {"$ref": "#/components/responses/JsonPresetValidationResponse"}, "422": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/preset/apply": {"post": {"tags": ["preset"], "summary": "Safely apply a complete JSON preset", "description": "The document is fully validated before writes. All channels are muted first. unmuteAfterApply is only honored when unmuteSelected=true.", "parameters": [{"$ref": "#/components/parameters/unmuteSelected"}, {"$ref": "#/components/parameters/refreshPreset"}], "requestBody": {"$ref": "#/components/requestBodies/JsonPresetBody"}, "responses": {"200": {"$ref": "#/components/responses/JsonPresetApplyResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "422": {"$ref": "#/components/responses/ObjectResponse"}, "500": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
@@ -401,7 +401,7 @@
     "/api/v1/channels/{channelId}/crossover": {
       "get": {
         "tags": ["crossover"],
-        "summary": "Read fresh DSP408 V0104 or V0104P crossover settings",
+        "summary": "Read fresh DSP204, DSP206, DSP408 V0104/V0104P or FIR408 V0113P crossover settings",
         "parameters": [{"$ref": "#/components/parameters/channelId"}],
         "responses": {
           "200": {"$ref": "#/components/responses/Dsp408CrossoverResponse"},
@@ -1447,7 +1447,7 @@
           "lowPass": {"oneOf": [{"$ref": "#/components/schemas/CrossoverFilterDto"}, {"type": "null"}]},
           "lanWriteSupported": {
             "type": "boolean",
-            "description": "This connected compact LAN profile supports checked edits. Each edit still verifies fresh settings and channel links."
+            "description": "The connected DSP408 V0104 or compact LAN profile supports checked edits on independent channels. Each edit still verifies fresh settings and channel links."
           }
         }
       },
@@ -1543,6 +1543,9 @@
             },
             "description": "All twelve channels for the bundled catalog; empty when a provider has no capability support."
           },
+          "nativePresetWritable": {"type":"boolean","description":"Checked native preset recall and store are available over LAN."},
+          "channelNameWritable": {"type":"boolean","description":"Channel names support checked rename over LAN."},
+          "presetExportSupported": {"type":"boolean","description":"The full settings snapshot can be read."},
           "unavailableReason": {
             "type": [
               "string",

@@ -13,6 +13,7 @@ import de.drremote.dsp408controller.core.codec.DspCodecRegistry.FilterCodecs;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
 
 public final class DspLibrary {
+    private final Map<DspChannel, Integer> channelNameAddresses;
     private final String libraryType;
     private final int maxParameterBlockIndex;
 
@@ -72,6 +73,42 @@ public final class DspLibrary {
                       MuteReadSpec muteReadSpec,
                       String editorFilterFirmware,
                       FilterCodecs editorFilterCodecs) {
+        this(libraryType, maxParameterBlockIndex, gainReadLocationsByBlock, phaseReadLocationsByBlock,
+                delayReadLocationsByBlock, matrixRouteLocations, matrixCrosspointLocationsByBlock,
+                crossoverLocationsByBlock, outputPeqLocationsByBlock, outputPeqDefaultsByBand,
+                inputPeqLocationsByBlock, inputGateLocationsByBlock, inputGeqLocationsByBlock,
+                inputGeqBandFrequenciesByBand, inputPeqBypassLocationsByChannel, compressorLocationsByBlock,
+                limiterLocationsByBlock, compressorRatioNamesByRaw, inputCompressorTypeNamesByRaw, meterLayout,
+                testToneReadSpec, writeCapabilities, muteReadSpec, editorFilterFirmware, editorFilterCodecs, Map.of());
+    }
+
+    DspLibrary(String libraryType,
+                      int maxParameterBlockIndex,
+                      Map<Integer, List<DspFieldLocation>> gainReadLocationsByBlock,
+                      Map<Integer, List<DspFieldLocation>> phaseReadLocationsByBlock,
+                      Map<Integer, List<DspFieldLocation>> delayReadLocationsByBlock,
+                      Map<DspChannel, MatrixRouteLocation> matrixRouteLocations,
+                      Map<Integer, List<MatrixCrosspointLocation>> matrixCrosspointLocationsByBlock,
+                      Map<Integer, List<CrossoverChannelLocation>> crossoverLocationsByBlock,
+                      Map<Integer, List<OutputPeqBandLocation>> outputPeqLocationsByBlock,
+                      Map<Integer, OutputPeqBandDefaults> outputPeqDefaultsByBand,
+                      Map<Integer, List<InputPeqBandLocation>> inputPeqLocationsByBlock,
+                      Map<Integer, List<InputGateLocation>> inputGateLocationsByBlock,
+                      Map<Integer, List<InputGeqBandLocation>> inputGeqLocationsByBlock,
+                      Map<Integer, Double> inputGeqBandFrequenciesByBand,
+                      Map<DspChannel, List<InputPeqBypassLocation>> inputPeqBypassLocationsByChannel,
+                      Map<Integer, List<CompressorChannelLocation>> compressorLocationsByBlock,
+                      Map<Integer, List<LimiterChannelLocation>> limiterLocationsByBlock,
+                      Map<Integer, String> compressorRatioNamesByRaw,
+                      Map<Integer, String> inputCompressorTypeNamesByRaw,
+                      MeterLayout meterLayout,
+                      TestToneReadSpec testToneReadSpec,
+                      DspWriteCapabilities writeCapabilities,
+                      MuteReadSpec muteReadSpec,
+                      String editorFilterFirmware,
+                      FilterCodecs editorFilterCodecs,
+                      Map<DspChannel, Integer> channelNameAddresses) {
+        this.channelNameAddresses = Map.copyOf(channelNameAddresses);
         this.libraryType = libraryType == null || libraryType.isBlank() ? "unknown" : libraryType;
         this.maxParameterBlockIndex = maxParameterBlockIndex;
 
@@ -105,6 +142,10 @@ public final class DspLibrary {
         this.muteReadSpec = muteReadSpec;
         this.editorFilterFirmware = editorFilterFirmware;
         this.editorFilterCodecs = editorFilterCodecs;
+    }
+
+    public Integer channelNameAddress(DspChannel channel) {
+        return channelNameAddresses.get(channel);
     }
 
     public String libraryType() {

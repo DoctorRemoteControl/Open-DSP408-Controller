@@ -5,7 +5,13 @@ import java.util.List;
 /** RAM-only snapshot; a known historical identity does not imply a live connection. */
 public record CapabilitiesDto(String dspId, boolean connected, boolean firmwareRecognized,
         String deviceVersion, String libraryType, List<String> parameterNames,
-        List<ChannelCapabilitiesDto> channels, String unavailableReason) {
+        List<ChannelCapabilitiesDto> channels, String unavailableReason,
+        boolean presetExportSupported, boolean nativePresetWritable, boolean channelNameWritable) {
+    public CapabilitiesDto(String dspId, boolean connected, boolean firmwareRecognized, String deviceVersion,
+            String libraryType, List<String> parameterNames, List<ChannelCapabilitiesDto> channels, String unavailableReason) {
+        this(dspId, connected, firmwareRecognized, deviceVersion, libraryType, parameterNames, channels, unavailableReason,
+                false, false, false);
+    }
     public CapabilitiesDto {
         parameterNames = parameterNames == null ? List.of() : List.copyOf(parameterNames);
         channels = channels == null ? List.of() : List.copyOf(channels);

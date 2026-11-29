@@ -31,10 +31,8 @@ final class DspChannelProtocol {
 		if (ascii.length > 8) {
 			throw new IllegalArgumentException("Channel name must be max 8 ASCII bytes");
 		}
-		for (byte value : ascii) {
-			if ((value & 0x80) != 0) {
-				throw new IllegalArgumentException("Channel name must be ASCII");
-			}
+		if (name.chars().anyMatch(value -> value < 0x20 || value > 0x7E)) {
+			throw new IllegalArgumentException("Channel name must be printable ASCII");
 		}
 
 		byte[] payload = new byte[13];

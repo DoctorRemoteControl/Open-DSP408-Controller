@@ -37,8 +37,10 @@ final class DspParameterCapabilities {
                 : catalog.compactScalarLanProfile() ? "Gain, mute and delay support checked LAN edits"
                 : ClassicMeterOnlyProfile.forVersion(catalog.deviceVersion()) != null ? "Live meters with restricted settings"
                 : !catalog.firmwareRecognized() ? "Firmware identity and library are not a recognized profile" : null;
+        boolean fullSettings = catalog.connected() && catalog.firmwareRecognized();
+        boolean lanWrites = fullSettings && !catalog.requiresWriteVerification();
         return new CapabilitiesDto(idSupplier.get(), catalog.connected(), catalog.firmwareRecognized(),
-                catalog.deviceVersion(), catalog.libraryType(), names, channels, reason);
+                catalog.deviceVersion(), catalog.libraryType(), names, channels, reason, fullSettings, lanWrites, lanWrites);
     }
 
     private static ParameterCapabilityDto map(DspParameterCapability capability) {

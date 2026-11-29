@@ -55,6 +55,7 @@ import de.drremote.dsp408.api.TestToneDto;
 import de.drremote.dsp408.api.TrafficStatusDto;
 import de.drremote.dsp408controller.core.net.DspConnectionConfig;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
+import de.drremote.dsp408controller.core.protocol.DspProtocol;
 import de.drremote.dsp408controller.core.service.DspController;
 
 @Component(
@@ -663,6 +664,42 @@ public final class DspRuntimeComponent implements DspService {
     @Override
     public synchronized PresetStoreResultDto storePreset(String slotLabel, String name) throws Exception {
         return presets.store(slotLabel, name);
+    }
+
+    @Override
+    public synchronized RawTxDto loadPresetConditional(String slot, String etag) throws Exception {
+        return presets.load(DspProtocol.parsePresetSlot(slot),
+                () -> admitSettingsEdit(etag));
+    }
+
+    @Override
+    public synchronized PresetStoreResultDto storePresetConditional(String slot, String name, String etag) throws Exception {
+        return presets.store(slot, name, () -> admitSettingsEdit(etag));
+    }
+
+    private void admitSettingsEdit(String etag) {
+        var current = getControlState();
+        if (!current.etag().equals(etag)) throw new DspControlConflictException(current);
+        var catalog = controller.parameterCatalog();
+        if (!catalog.connected() || !catalog.firmwareRecognized() || catalog.requiresWriteVerification()) {
+            throw new UnsupportedOperationException("This edit requires a recognized LAN processor");
+        }
+        controlState.consumeRevision();
+    }
+
+    @Override
+    public synchronized String readChannelName(String channelId) throws Exception {
+        return controller.openParameterSession().readChannelName(DspChannel.parse(channelId));
+    }
+
+    @Override
+    public synchronized RawTxDto renameChannel(String channelId, String name, String previousName, String etag) throws Exception {
+        if (name == null || name.isBlank()) throw new IllegalArgumentException("Enter a channel name");
+        var channel = DspChannel.parse(channelId);
+        return transactions.withMetersPaused(() -> {
+            admitSettingsEdit(etag);
+            return dtoMapper.rawTx(controller.openParameterSession().renameChannel(channel, previousName, name));
+        });
     }
 
     @Override

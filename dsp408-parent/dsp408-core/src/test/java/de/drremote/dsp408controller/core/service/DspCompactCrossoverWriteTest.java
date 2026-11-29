@@ -78,6 +78,12 @@ class DspCompactCrossoverWriteTest {
                     for (int i = 0; i < outputs; i++) readBlock(requests, replies, settings, 6 + 2 * i, false);
                     readBlock(requests, replies, settings, 3, false);
 
+                    if (scenario == Case.ACCEPT) {
+                        readBlock(requests, replies, settings, address / 50, false);
+                        readBlock(requests, replies, settings, 3, false);
+                        readBlock(requests, replies, settings, 5, false);
+                        for (int i = 0; i < outputs; i++) readBlock(requests, replies, settings, 7 + 2 * i, false);
+                    }
                     if (scenario == Case.LINKED) {
                         settings.putShort(394, (short) (1 | 1 << (outputs - 1)));
                         settings.putShort(394 + 100 * (outputs - 1), (short) 0);
@@ -126,6 +132,14 @@ class DspCompactCrossoverWriteTest {
                 assertThrows(UnsupportedDspOperationException.class, () -> controller.setPhase(channel, true));
                 assertThrows(UnsupportedDspOperationException.class,
                         () -> controller.setCrossoverHighPassFrequency(DspChannel.OUT_8, 2_000.0));
+                if (scenario == Case.ACCEPT) {
+                    var filters = controller.readDsp408Crossover(channel);
+                    assertEquals(170, filters.highPass().frequency());
+                    assertEquals(200, filters.lowPass().frequency());
+                    var links = controller.readDsp408ChannelLinks();
+                    assertEquals(outputs + 2, links.size());
+                    assertEquals(java.util.List.of(channel), links.getLast().members());
+                }
                 if (input) {
                     assertArrayEquals(expected, controller.writeCrossover(channel, false, null, null, true));
                     var filter = controller.state().crossover(channel).lowPass();

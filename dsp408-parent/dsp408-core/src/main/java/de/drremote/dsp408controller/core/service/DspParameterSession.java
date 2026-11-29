@@ -374,6 +374,34 @@ public final class DspParameterSession {
         return snapshot;
     }
 
+    public String readChannelName(DspChannel channel) throws IOException {
+        requireConnectedSession();
+        Integer address = catalog.library().channelNameAddress(channel);
+        if (!catalog.firmwareRecognized() || address == null) {
+            throw new UnsupportedDspOperationException("No confirmed channel name mapping on this firmware");
+        }
+        byte[] bytes = readFreshRecord(address, 8, true);
+        int length = 0;
+        while (length < bytes.length && bytes[length] != 0) {
+            if (bytes[length] < 0x20 || bytes[length] > 0x7e) throw new IOException("Invalid stored channel name");
+            length++;
+        }
+        return new String(bytes, 0, length, java.nio.charset.StandardCharsets.US_ASCII);
+    }
+
+    public byte[] renameChannel(DspChannel channel, String expectedName, String name) throws IOException {
+        if (catalog.requiresWriteVerification() || !catalog.firmwareRecognized()) {
+            throw new UnsupportedDspOperationException("Verified channel names require a supported LAN connection");
+        }
+        byte[] payload = DspProtocol.buildChannelName(channel, name);
+        synchronized (firWriteLock) {
+            if (!readChannelName(channel).equals(expectedName)) throw new IllegalStateException("Channel name changed");
+            sendAcknowledged(payload);
+            if (!readChannelName(channel).equals(name)) throw new IOException("Channel name readback mismatch");
+            return payload;
+        }
+    }
+
     byte[] readFreshRecord(int address, int length) throws IOException {
         return readFreshRecord(address, length, false);
     }
@@ -381,7 +409,8 @@ public final class DspParameterSession {
     List<DspClient.StoredChannelLink> readDsp408ChannelLinks() throws IOException {
         synchronized (firWriteLock) {
             requireConnectedSession();
-            if (catalog.library().hasFirFeatures() || !"DSP408 V0104".equals(catalog.deviceVersion())) {
+            if (catalog.library().hasFirFeatures() || (!"DSP408 V0104".equals(catalog.deviceVersion())
+                    && ClassicMeterOnlyProfile.forScalarVersion(catalog.deviceVersion()) == null)) {
                 throw new UnsupportedDspOperationException("Channel link readback requires the DSP408 V0104 profile");
             }
             return client.readDsp408ChannelLinks(this::isCurrent);

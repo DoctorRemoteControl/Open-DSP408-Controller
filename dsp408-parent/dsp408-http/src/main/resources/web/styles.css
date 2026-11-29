@@ -968,3 +968,14 @@ footer {
 #test-tone-form[hidden] { display: none; }
 #test-tone-form label { display: grid; gap: .3rem; }
 #test-tone-status:empty, #test-tone-current:empty { display: none; }
+
+.settings-panel,.channel-rename,.crossover-form {margin-block:.8rem}
+.settings-panel fieldset,.crossover-form fieldset,.channel-rename form {display:flex;align-items:end;gap:.65rem;flex-wrap:wrap;padding:.6rem;min-width:0}
+.settings-panel label,.channel-rename label,.crossover-form label {display:grid;gap:.25rem}
+#output-comparison label,.crossover-form label:has(input[type=checkbox]) {display:inline-flex;align-items:center}
+.settings-panel table {width:100%;text-align:left;border-collapse:collapse;margin-block:.7rem}
+.settings-panel td,.settings-panel th {padding:.4rem;border-bottom:1px solid #34453f}
+.settings-panel input,.channel-rename input,.crossover-form input {max-width:100%;min-width:0}
+.crossover-form input[type=number],.crossover-form select {width:8rem}
+.settings-panel fieldset[disabled],.crossover-form fieldset[disabled] {opacity:.65}
+.channel-link-info,.crossover-lock {font-size:.85rem;color:#c6cfc8}

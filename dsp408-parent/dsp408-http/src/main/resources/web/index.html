@@ -75,6 +75,24 @@
       </div>
       <p id="test-tone-status" role="status"></p>
     </details>
+    <details id="presets" class="settings-panel" hidden>
+      <summary class="section-summary">Presets</summary>
+      <form><fieldset>
+        <label>Preset slot <select name="slot"></select></label>
+        <button name="load" type="button">Load preset</button>
+        <label>Preset name <input name="presetName" maxlength="14" pattern="[ -~]{1,14}" required></label>
+        <button name="store" type="submit">Store preset</button>
+      </fieldset></form>
+      <button class="preset-export" type="button">Export snapshot</button>
+      <p role="status"></p>
+    </details>
+    <details id="output-comparison" class="settings-panel" hidden>
+      <summary class="section-summary">Compare output crossovers</summary>
+      <fieldset><legend>Visible outputs</legend></fieldset>
+      <button type="button">Read outputs</button>
+      <table aria-label="Output crossovers"><thead><tr><th>Output</th><th>High-pass</th><th>Low-pass</th></tr></thead><tbody></tbody></table>
+      <p role="status"></p>
+    </details>
     <details id="channel-links" hidden>
       <summary class="section-summary">Channel links</summary>
       <button class="button secondary" type="button">Read link groups</button>
@@ -92,15 +110,29 @@
   <template id="channel-template">
     <article class="channel-card">
       <header class="card-header"><div><span class="channel-index mono"></span><h3 class="channel-name"></h3></div><span class="channel-kind"></span></header>
+      <p class="channel-link-info" hidden></p>
+      <details class="channel-rename" hidden>
+        <summary>Channel name</summary>
+        <form><label>Channel name <input name="label" maxlength="8" pattern="[ -~]{1,8}" required></label>
+        <button type="submit" disabled>Save name</button></form><p role="status"></p>
+      </details>
       <div class="meter-section"><div class="meter-heading"><span>LEVEL</span><output class="meter-number mono">— dB</output></div><meter class="level-meter" min="-60" max="12" low="-12" high="0" optimum="-24" value="-60"></meter><div class="meter-scale mono"><span>−60</span><span>−24</span><span>0</span><span>+12</span></div><span class="meter-state">Awaiting confirmed level</span></div>
       <div class="gain-section"><div class="control-heading"><label class="gain-label">Gain</label><output class="gain-value mono">— dB</output></div><input class="gain-slider" type="range" min="-60" max="12" step="any" value="-60" disabled><div class="gain-meta"><span>−60 dB</span><span class="gain-evidence">Unknown</span><span>+12 dB</span></div></div>
       <div class="switches"><button type="button" class="mute-toggle" aria-pressed="false" disabled>Mute</button><button type="button" class="phase-toggle" aria-pressed="false" disabled>Phase 0°</button></div>
       <form class="delay-form"><label class="delay-label">Delay <span>ms</span><input class="delay-input mono" type="number" inputmode="decimal" min="0" max="680" step="any" placeholder="—" disabled></label><button type="submit" class="delay-apply" disabled>Apply</button></form>
       <details class="crossover-readback" hidden>
-        <summary class="section-summary"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 5h4c6 0 6 14 12 14h4M2 19h4c6 0 6-14 12-14h4"/></svg> Crossover (read-only)</summary>
+        <summary class="section-summary"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 5h4c6 0 6 14 12 14h4M2 19h4c6 0 6-14 12-14h4"/></svg> <span class="crossover-heading">Crossover (read-only)</span></summary>
         <dl><dt>High-pass</dt><dd class="crossover-hp"></dd>
         <dt>Low-pass</dt><dd class="crossover-lp"></dd></dl>
         <button type="button" class="crossover-refresh">Read crossover</button>
+        <form class="crossover-form" hidden><fieldset disabled>
+          <label>Filter <select name="pass"><option value="hp">High-pass</option><option value="lp">Low-pass</option></select></label>
+          <label>Cutoff (Hz) <input name="hz" type="number" step="any" max="20160" required></label>
+          <label>Slope (dB/octave) <select name="slope"></select></label>
+          <label><input type="checkbox" name="bypass"> Bypass</label>
+          <button type="submit">Apply crossover</button>
+        </fieldset></form>
+        <p class="crossover-lock"></p>
         <p class="crossover-status" role="status" aria-live="polite"></p>
       </details>
       <details class="dynamics-editor" hidden>

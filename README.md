@@ -46,7 +46,7 @@ the ACK. Phase and full settings operations are unavailable on these
 profiles. Reconnect to refresh the stored values and LIMIT settings. These
 profiles have been verified offline against firmware replies.
 
-On DSP204 and DSP206 over TCP, the shell crossover actions and
+On DSP204 and DSP206 over TCP, the browser, shell crossover actions and
 `POST /api/v1/channels/{channelId}/crossover/hp` or `/lp` support checked
 edits. Each edit compares both stored filters with the last confirmed
 settings and checks the selected bank's link masks before sending. The target
@@ -71,17 +71,19 @@ and limiter. The same controls are available through the API and shell.
 Edits require an independent channel and verified full-record readback.
 [Dynamics controls and readback](dsp408-parent/dsp408-http/README.md#compact-dsp-dynamics)
 
-On **DSP408 V0104**, **Channel links** reads the input and output groups
-over LAN or USB HID. It shows their owners, members and independent
-channels. [Link readback API](dsp408-parent/dsp408-http/README.md#dsp408-channel-links)
+Open **Crossover** on a channel to read both filters. DSP408 V0104 and
+DSP204/206 V0104 or V0104P support LAN edits on independent physical channels.
+The editor checks the current group before editing. The Controller checks both
+filters and every link word in the bank before and after the write. **Channel
+links** shows the freshly read owners and members. USB, DSP408 V0104P and
+FIR408 V0113P output crossovers are read-only in the browser. **Compare output
+crossovers** reads the physical outputs and lets you choose the rows to display.
+[Crossover and link readback](dsp408-parent/dsp408-http/README.md#dsp408-crossover-readback)
 
-On **DSP408 V0104 and V0104P**, opening **Crossover (read-only)** on any
-channel card reads its stored high-pass and low-pass settings over TCP or
-USB HID. The panel shows the frequency and active slope or bypass.
-On DSP408 V0104 over LAN, API and shell crossover edits require an
-independent channel. The controller verifies both filters and the entire
-input or output link bank after the DSP ACK.
-[Crossover readback and edits](dsp408-parent/dsp408-http/README.md#dsp408-crossover-readback)
+On recognized DSP408 V0104 and FIR408 V0113P processors, **Presets** exports
+a JSON snapshot. Over LAN it can recall F00 or U01–U19 and store into U01–U19.
+**Channel name** reads the device label and verifies a rename over LAN.
+[Preset and channel operations](dsp408-parent/dsp408-http/README.md#json-presets)
 
 On **DSP408 V0104P**, the dynamics panel and individual API reads show the
 four input gates and eight output compressors and limiters. Individual

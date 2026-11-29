@@ -97,12 +97,19 @@ export class DspSession {
     this._reset();
   }
   _reset() {
+    this.crossoverRecords=new Map();this.linkGroups=null;this._linkAttempt=0;
     this.instanceId=null;this.revision=null;this._ackFloor=null;this.controlStateSupported=null;this.conflict=null;this.capabilities=null;this.channels=[];this.cache={phase:'EMPTY',ready:false};this.meters=null;
     this.connected=false;this.serverReachable=false;this.snapshotHealthy=false;
     this.lastInteractionTiming=null;this._verifyChanges=false;this.uncertain=this._uncertainDevices.has(this.deviceId);this.lastResult=null;this.notice=null;this.error=null;
   }
   subscribe(listener) {this.listeners.add(listener);return ()=>this.listeners.delete(listener);}
-  _emit() {for(const listener of this.listeners)listener(this);}
+  _emit() {
+    const context=this.settingsContext;
+    if(context!==this._readContext){
+      this._readContext=context;this.linkGroups=null;this.crossoverRecords.clear();this._linkAttempt++;
+    }
+    for(const listener of this.listeners)listener(this);
+  }
   _path(suffix, id=this.deviceId) {if(!id)throw new Error('Select a device first.');return `/api/v1/dsps/${encodeURIComponent(id)}${suffix}`;}
   _current(generation) {return generation===this.generation;}
   readTestTone(device=this.deviceId) {
@@ -115,12 +122,77 @@ export class DspSession {
     return this.api.request(this._path(`/test-tone/${command}`,device),{method:'POST',body,timeout:20000});
   }
 
-  readChannelLinks(device=this.deviceId) {
-    return this.api.request(this._path('/links',device),{timeout:15000});
+  canReadCrossover(channel) {
+    return this.classicCrossovers || (this.capabilities?.firmwareRecognized &&
+      this.capabilities.deviceVersion==='FIR408 V0113P' && channel.startsWith('out'));
+  }
+  get classicCrossovers() {
+    return /^DSP(?:204|206|408) V0104P?$/.test(this.capabilities?.deviceVersion??'');
+  }
+  get linkReadSupported() {
+    return this.classicCrossovers && this.capabilities.deviceVersion!=='DSP408 V0104P';
+  }
+  get settingsContext() {
+    return this.connected && this.serverReachable && this.snapshotHealthy
+      ? JSON.stringify([this.generation,this.deviceId,this.instanceId,this.capabilities?.deviceVersion,this.selectedDevice?.transport]) : null;
+  }
+  async readChannelLinks(device=this.deviceId) {
+    const context=this.settingsContext,attempt=++this._linkAttempt;
+    this.linkGroups=null;this._emit();
+    const result=await this.api.request(this._path('/links',device),{timeout:15000});
+    if(!context||context!==this.settingsContext||attempt!==this._linkAttempt)throw new Error('Link read superseded');
+    if(!Array.isArray(result?.channels))throw new Error('Link groups unavailable');
+    this.linkGroups=result.channels;this._emit();return result;
+  }
+  linkFor(id) { return this.linkGroups?.find(row=>row.channelId===id); }
+  independent(id) {
+    const row=this.linkFor(id);
+    return row?.ownerId===id && row.memberIds?.length===1 && row.memberIds[0]===id;
   }
 
-  readCrossover(channel,device=this.deviceId) {
-    return this.api.request(this._path(`/channels/${encodeURIComponent(channel)}/crossover`,device),{timeout:15000});
+  writeCrossover(id,pass,body,device=this.deviceId) {
+    return this.api.request(this._path(`/channels/${encodeURIComponent(id)}/crossover/${pass}`,device),
+      {method:'POST',body,timeout:30000});
+  }
+
+  async settingsRequest(path,options={}) {
+    const context=this.settingsContext;
+    if(!context)throw new Error('Processor unavailable');
+    const result=await this.api.request(this._path(path),options);
+    if(context!==this.settingsContext)throw new Error('Processor changed during the request');
+    return result;
+  }
+
+  async conditionalEdit(path,body,baseline) {
+    if(this.actionBusy||this.pending||this.uncertain||!this.settingsContext)throw new Error('Processor is unavailable for editing');
+    if(!this.instanceId||baseline==null)throw new Error('Read the current settings before editing');
+    if(baseline!==this.revision)throw new Error('Settings changed. Review the current settings before retrying.');
+    const device=this.deviceId,generation=this.generation;
+    this.actionBusy=true;this._emit();
+    try {
+      const result=await this.settingsRequest(path,{method:'POST',body,timeout:90000,expectedEtag:`"${this.instanceId}.${baseline}"`});
+      await this.pollSnapshot();
+      return result;
+    } catch(error) {
+      if(error instanceof ApiError && (error.status===0||error.status>=500)){
+        this._uncertainDevices.add(device);
+        if(this._current(generation))this.uncertain=true;
+      }
+      if(this._current(generation)&&error.status===412&&error.body?.current)this.receiveState(error.body.current);
+      throw error;
+    } finally {this.actionBusy=false;this._emit();}
+  }
+
+  async readCrossover(channel,device=this.deviceId) {
+    const context=this.settingsContext;
+    try {
+      const data=await this.api.request(this._path(`/channels/${encodeURIComponent(channel)}/crossover`,device),{timeout:15000});
+      if(context!==this.settingsContext||device!==this.deviceId)throw new Error('Processor changed during crossover read');
+      this.crossoverRecords.set(channel,data);return data;
+    } catch(error) {
+      if(context===this.settingsContext)this.crossoverRecords.delete(channel);
+      throw error;
+    } finally {this._emit();}
   }
 
   readDynamics(channel,processor,device=this.deviceId) {
@@ -239,6 +311,7 @@ export class DspSession {
     this.instanceId=data.instanceId;this.revision=data.revision;this.controlStateSupported=true;this._ackFloor=null;
     this.capabilities=data.capabilities;this.channels=data.channels;this.cache=data.settingsCache;
     this.connected=data.connected===true&&data.capabilities.connected===true;
+    if(!this.connected)this.linkGroups=null;
     this.serverReachable=true;this.snapshotHealthy=true;this.error=null;this._emit();return true;
   }
   receiveMeters(data) {

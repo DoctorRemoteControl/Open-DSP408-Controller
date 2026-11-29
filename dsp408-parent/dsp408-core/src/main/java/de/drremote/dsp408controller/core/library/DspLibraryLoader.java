@@ -146,8 +146,19 @@ public final class DspLibraryLoader {
                 writeCapabilities,
                 muteReadSpec,
                 observedFirmware,
-                parseEditorFilterCodecs(root, libraryType, observedFirmware)
+                parseEditorFilterCodecs(root, libraryType, observedFirmware),
+                parseChannelNameAddresses(root)
         );
+    }
+
+    private static Map<DspChannel, Integer> parseChannelNameAddresses(JsonNode root) {
+        Map<DspChannel, Integer> addresses = new EnumMap<>(DspChannel.class);
+        for (var item : root.path("parameters").path("channel_names").path("read").path("observed_ascii_locations")) {
+            int block = parseHex(requiredText(item, "block_hex"));
+            int offset = parseHex(requiredText(item, "offset_hex"));
+            addresses.put(DspChannel.parse(requiredText(item, "name")), block * 50 + offset);
+        }
+        return addresses;
     }
 
     private static FilterCodecs parseEditorFilterCodecs(JsonNode root, String libraryType, String firmware) {

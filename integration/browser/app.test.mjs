@@ -266,7 +266,7 @@ for(const transport of ['tcp','usb']) {
    const requests=()=>api.requests.filter(request=>request.path.endsWith('/channels/out2/crossover'));
    await panel.waitFor();
    assert.equal(requests().length,0);
-   await panel.getByText('Crossover (read-only)',{exact:true}).click();
+   await panel.locator('summary').click();
    await panel.getByText('1000.0 Hz · BW -18',{exact:true}).waitFor();
    await panel.getByText('2000.0 Hz · Bypass',{exact:true}).waitFor();
    assert.equal(requests().length,1);
@@ -690,3 +690,106 @@ test('a processor deleted while hidden is replaced by a current selection on ret
  await page.waitForFunction(()=>document.querySelector('#device-select').value==='second'&&document.querySelector('[data-channel="out8"] .gain-slider')?.disabled===false,null,{timeout:4000});
  assert.match(await page.locator(card('out8')+' .gain-value').textContent(),/−3.0/);assert.equal(api.posts().length,0);assert.equal(api.streams.size,1);
 }));
+
+function classicOutputs(api, firmware='DSP408 V0104') {
+ const device=api.devices.main;
+ device.firmware=firmware;
+ if(firmware.startsWith('DSP206')) {
+  device.channels=device.channels.filter(c=>c.index<2||c.index>=4&&c.index<10);
+  device.cache='METER_ONLY';
+ }
+ device.crossovers={};device.links=[];
+ for(const c of device.channels) {
+  device.crossovers[c.id]={highPass:{frequencyHz:100,slope:'LR -24',bypass:false},
+   lowPass:{frequencyHz:2000,slope:null,bypass:true},lanWriteSupported:true};
+  device.links.push({channelId:c.id,ownerId:c.id,memberIds:[c.id],storedMask:1<<(c.index<4?c.index:c.index-4)});
+ }
+}
+
+for(const firmware of ['DSP408 V0104','DSP206 V0104P']) {
+ test(firmware+' checks the opposite pass and current group before crossover edits',async()=>visit(async(page,api)=>{
+  const panel=page.locator(card('out2')+' .crossover-readback');
+  await panel.locator('summary').click();
+  const hz=panel.getByLabel('Cutoff (Hz)'),apply=panel.getByRole('button',{name:'Apply crossover'});
+  await hz.waitFor({timeout:2000});
+  await hz.fill('240');
+  api.devices.main.crossovers.out2.lowPass.frequencyHz=1300;
+  await apply.click();
+  await panel.getByText(/changed.*review/i).waitFor();
+  assert.equal(api.posts().length,0);
+  await hz.fill('250');await apply.click();
+  await panel.getByText(/read back from DSP/i).waitFor();
+  assert.deepEqual(api.posts().map(r=>[r.path,r.body]),
+   [['/api/v1/dsps/main/channels/out2/crossover/hp',{hz:250,slope:'LR -24',bypass:false}]]);
+  api.devices.main.links.find(c=>c.channelId==='out2').memberIds=['out2','out3'];
+  await hz.fill('300');await apply.click();
+  await panel.getByText(/linked.*Out3/i).waitFor();
+  assert.ok(await apply.isDisabled());
+  assert.equal(api.posts().length,1);
+ },{ready:false,setup:api=>classicOutputs(api,firmware)}));
+}
+
+test('output comparison selects physical outputs and clears failed readbacks',async()=>visit(async(page,api)=>{
+ const panel=page.locator('#output-comparison');
+ await panel.locator('summary').click({timeout:2000});
+ await panel.getByRole('cell',{name:'Out6',exact:true}).waitFor();
+ assert.equal(await panel.getByRole('checkbox').count(),6);
+ await panel.getByRole('checkbox',{name:'Out2',exact:true}).uncheck();
+ assert.equal(await panel.getByRole('cell',{name:'Out2',exact:true}).count(),0);
+ api.devices.main.rejectCrossover=true;await panel.getByRole('button',{name:'Read outputs'}).click();
+ await panel.getByText(/unavailable/i).first().waitFor();
+ assert.equal(await panel.getByText('100.0 Hz · LR -24',{exact:true}).count(),0);
+ assert.equal(api.posts().length,0);
+},{ready:false,setup:api=>classicOutputs(api,'DSP206 V0104P')}));
+
+test('native presets and channel names require input validation, confirmation and a current control revision',async()=>visit(async(page,api)=>{
+ const panel=page.locator('#presets');
+ await panel.locator('summary').click({timeout:2000});
+ await panel.getByLabel('Preset slot').selectOption('U19');
+ await panel.getByLabel('Preset name').fill('Stage');
+ page.once('dialog',dialog=>dialog.dismiss());
+ await panel.getByRole('button',{name:'Store preset'}).click();assert.equal(api.posts().length,0);
+ page.once('dialog',dialog=>dialog.accept());
+ await panel.getByRole('button',{name:'Store preset'}).click();
+ await panel.getByText(/U19.*Stage.*confirmed/i).waitFor();
+ await panel.getByLabel('Preset slot').selectOption('F00');
+ assert.ok(await panel.getByRole('button',{name:'Store preset'}).isDisabled());
+ page.once('dialog',dialog=>dialog.accept());
+ await panel.getByRole('button',{name:'Load preset'}).click();
+ await panel.getByText(/F00.*loaded/i).waitFor();
+ const download=page.waitForEvent('download');
+ await panel.getByRole('button',{name:'Export snapshot'}).click();assert.match((await download).suggestedFilename(),/\.json$/);
+ const rename=page.locator(card('out8')+' .channel-rename');
+ await rename.locator('summary').click();
+ await rename.getByLabel('Channel name').fill('Föhn');
+ await rename.getByRole('button',{name:'Save name'}).click();
+ assert.equal(api.posts().length,2);
+ await rename.getByLabel('Channel name').fill('Sub');
+ page.once('dialog',dialog=>dialog.accept());await rename.getByRole('button',{name:'Save name'}).click();
+ await rename.getByText(/Sub.*confirmed/i).waitFor();
+ assert.deepEqual(api.posts().map(r=>r.path.split('/main')[1]),['/preset/store','/preset/load','/channels/out8/name']);
+ assert.ok(api.posts().every(r=>/^"fixture-main-1\.\d+"$/.test(r.ifMatch)));
+},{setup:api=>{api.devices.main.channels.at(-1).storedName='Out8';}}));
+
+test('FIR408 crossover comparison is read-only on the full profile',async()=>visit(async(page,api)=>{
+ const panel=page.locator(card('out2')+' .crossover-readback');
+ await panel.locator('summary').click({timeout:2500});
+ await panel.getByText('100.0 Hz · LR -24',{exact:true}).waitFor();
+ assert.ok(await panel.locator('form').isHidden());assert.equal(api.posts().length,0);
+},{setup:api=>classicOutputs(api,'FIR408 V0113P')}));
+
+test('a newer control revision cancels a reviewed native recall',async()=>visit(async(page,api)=>{
+ const panel=page.locator('#presets');await panel.locator('summary').click();await panel.getByLabel('Preset slot').selectOption('U02');
+ api.devices.main.channels.at(-1).delayMs=123;
+ await page.waitForFunction(()=>document.querySelector('[data-channel="out8"] .delay-input').value==='123');
+ page.once('dialog',dialog=>dialog.accept());await panel.getByRole('button',{name:'Load preset'}).click();
+ await panel.getByText(/settings changed/i).waitFor();assert.equal(api.posts().length,0);
+}));
+
+test('USB full settings offer JSON export and keep native writes and rename unavailable',async()=>visit(async(page,api)=>{
+ await page.locator('#presets summary').click();
+ assert.ok(await page.locator('#presets .preset-export').isVisible());
+ assert.ok(await page.locator('#presets form').isHidden());
+ assert.ok(await page.locator(card('out8')+' .channel-rename').isHidden());
+ assert.equal(api.posts().length,0);
+},{ready:false,setup:api=>{api.devices.main.transport='usb';}}));

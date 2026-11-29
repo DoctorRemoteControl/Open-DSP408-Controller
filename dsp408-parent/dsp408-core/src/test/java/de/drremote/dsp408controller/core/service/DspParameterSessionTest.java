@@ -414,6 +414,7 @@ class DspParameterSessionTest {
         byte[] payload = {0, 1, 6, 0x31, 4, (byte) 171, 0, 20, 15};
         try (Peer peer = new Peer("FIR408 V0113P", (input, output) -> {
             serveCrossoverBlock(input, output, 0x0B, settings);
+            serveCrossoverBlock(input, output, 0x0B, settings);
             assertArrayEquals(payload, read(input));
             write(output, new byte[]{1, 0, 1, 1});
             settings[40] = (byte) 171;
@@ -421,6 +422,10 @@ class DspParameterSessionTest {
             serveCrossoverBlock(input, output, 0x0B, settings);
         })) {
             DspController controller = peer.connect();
+            var pair = controller.readDsp408Crossover(DspChannel.OUT_1);
+            assertEquals(20, pair.highPass().frequency());
+            assertEquals(300, pair.lowPass().frequency());
+            assertEquals(20, pair.lowPass().mode());
             assertArrayEquals(payload,
                     controller.writeCrossover(DspChannel.OUT_1, false, 1011.61945, null, null));
             var filters = controller.state().crossover(DspChannel.OUT_1);

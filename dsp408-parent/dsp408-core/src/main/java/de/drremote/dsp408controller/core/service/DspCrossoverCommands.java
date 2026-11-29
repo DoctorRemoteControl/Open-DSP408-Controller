@@ -32,7 +32,18 @@ final class DspCrossoverCommands {
     }
 
     synchronized CompactCrossoverRecord readDsp408(DspChannel channel) throws IOException {
-        return sessionSupplier.get().readDsp408Crossover(channel);
+        var session = sessionSupplier.get();
+        var catalog = session.catalog();
+        if (catalog.firmwareRecognized() && catalog.library().hasFirFeatures()) {
+            int address = firRecordOffset(catalog.library(), channel);
+            return CompactCrossoverRecord.read(session.readFreshFirCrossoverRecord(address, FIR_RECORD_BYTES), 0);
+        }
+        var record = session.readDsp408Crossover(channel);
+        if (ClassicMeterOnlyProfile.forScalarVersion(session.catalog().deviceVersion()) != null) {
+            session.publishIfCurrent(() -> CrossoverBlockDecoder.publishCompact(state, channel, record,
+                    "compact crossover readback"));
+        }
+        return record;
     }
 
     synchronized byte[] write(DspChannel channel, boolean highPass, Double frequencyHz,

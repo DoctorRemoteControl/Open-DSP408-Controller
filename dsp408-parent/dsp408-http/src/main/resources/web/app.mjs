@@ -1,4 +1,5 @@
 import { DspSession, LiveUpdates, fieldView, meterReading, gainValueAt, nextGainValue } from './model.mjs';
+import { installCrossover, installOutputComparison, installPresets, installChannelName, describeLink } from './settings.mjs';
 import { installTestTonePanel } from './test-tone.mjs';
 
 const session=new DspSession();
@@ -8,6 +9,8 @@ let structure='',filter='all',restoreFocus=null;
 const updates=new LiveUpdates(session);
 const renderTestTone=installTestTonePanel($('test-tone'),session);
 const renderLinkGroups=installLinkGroups($('channel-links'));
+const renderComparison=installOutputComparison($('output-comparison'),session);
+const renderPresets=installPresets($('presets'),session);
 const names={gain:'Gain',mute:'Mute',phase:'Phase',delay:'Delay'};
 const text=(element,value)=>{if(element.textContent!==String(value))element.textContent=String(value);};
 const format=(value,digits=1)=>typeof value==='number'&&Number.isFinite(value)?value.toFixed(digits).replace('-','−'):'—';
@@ -28,6 +31,19 @@ function installLinkGroups(panel) {
     clear();
   };
   const name=id=>session.channel(id)?.displayName??id;
+  let shown=null;
+  const showRows=channels=>{
+    if(shown===channels && table.hidden===!channels)return;
+    shown=channels;
+    table.hidden=!channels;
+    const rows=(channels??[]).map(({channelId,ownerId,memberIds})=>{
+      const row=document.createElement('tr');
+      const members=!ownerId?'Unknown':memberIds.length===1?'Independent':memberIds.map(name).join(', ');
+      for(const value of [name(channelId),ownerId?name(ownerId):'—',members])text(row.insertCell(),value);
+      return row;
+    });
+    body.replaceChildren(...rows);
+  };
   const read=async()=>{
     if(panel.hidden||!panel.open||button.disabled)return;
     const revision=++attempt;
@@ -37,14 +53,7 @@ function installLinkGroups(panel) {
     try {
       const {channels}=await session.readChannelLinks();
       if(revision!==attempt)return;
-      const rows=channels.map(({channelId,ownerId,memberIds})=>{
-        const row=document.createElement('tr');
-        const members=!ownerId?'Unknown':memberIds.length===1?'Independent':memberIds.map(name).join(', ');
-        for(const value of [name(channelId),ownerId?name(ownerId):'—',members])text(row.insertCell(),value);
-        return row;
-      });
-      body.replaceChildren(...rows);
-      table.hidden=false;
+      showRows(channels);
       text(status,'');
     } catch {
       if(revision===attempt)text(status,'Link groups could not be read');
@@ -55,49 +64,16 @@ function installLinkGroups(panel) {
   panel.addEventListener('toggle',()=>{if(panel.open)void read();else reset();});
   button.addEventListener('click',read);
   return ()=>{
-    const available=session.connected&&session.snapshotHealthy&&session.capabilities?.deviceVersion==='DSP408 V0104';
+    const available=!!session.settingsContext&&session.linkReadSupported;
     const current=available?`${session.generation}:${session.deviceId}:${session.instanceId}`:null;
     panel.hidden=!available;
+    if(panel.open)showRows(session.linkGroups);
     if(current!==connection){
       connection=current;
       panel.open=false;
       reset();
     }
   };
-}
-
-function installCrossoverReadback(card,id) {
-  const panel=card.querySelector('.crossover-readback');
-  const highPass=panel.querySelector('.crossover-hp'),lowPass=panel.querySelector('.crossover-lp');
-  const refresh=panel.querySelector('.crossover-refresh'),status=panel.querySelector('.crossover-status');
-  const describe=filter=>filter
-    ?`${format(filter.frequencyHz)} Hz · ${filter.bypass?'Bypass':filter.slope}`
-    :'Unknown';
-  const show=record=>{
-    text(highPass,describe(record?.highPass));
-    text(lowPass,describe(record?.lowPass));
-  };
-  const read=async()=>{
-    if(refresh.disabled||panel.hidden||!panel.open)return;
-    const device=session.deviceId,instance=session.instanceId;
-    const current=()=>card.isConnected&&!panel.hidden&&panel.open
-      &&session.deviceId===device&&session.instanceId===instance;
-    refresh.disabled=true;
-    show(null);
-    text(status,'Reading crossover…');
-    try {
-      const record=await session.readCrossover(id,device);
-      if(current()) {
-        show(record);
-        text(status,'');
-      }
-    } catch(error) {
-      if(current())text(status,error.message);
-    } finally {refresh.disabled=false;}
-  };
-  panel.addEventListener('toggle',()=>{if(panel.open)void read();});
-  refresh.addEventListener('click',read);
-  show(null);
 }
 
 function installDynamicsEditor(card, id, isInput) {
@@ -375,7 +351,8 @@ function ensureCards() {
       });
       installPeqEditor(card,channel.id);
       if(kind==='outputs')installMatrixEditor(card,channel.id);
-      installCrossoverReadback(card,channel.id);
+      card.renderCrossover=installCrossover(card,channel.id,session);
+      card.renderName=installChannelName(card,channel.id,session);
       installDynamicsEditor(card,channel.id,kind==='inputs');
       cards.set(channel.id,card);grid.append(card);
     }
@@ -412,11 +389,11 @@ function renderCard(id) {
   const matrix=query('.matrix-editor');
   matrix.hidden=channel?.compactMatrixAvailable!==true||!session.connected||!session.snapshotHealthy;
   if(matrix.hidden)matrix.open=false;
-  const crossover=query('.crossover-readback');
-  const firmware=session.capabilities?.deviceVersion;
-  crossover.hidden=!(firmware==='DSP408 V0104'||firmware==='DSP408 V0104P')
-    ||!session.connected||!session.snapshotHealthy;
-  if(crossover.hidden)crossover.open=false;
+  card.renderCrossover();
+  card.renderName();
+  const link=query('.channel-link-info');
+  link.hidden=!session.settingsContext||!session.linkFor(id);
+  if(!link.hidden)text(link,describeLink(session,id));
   const dynamics=query('.dynamics-editor');
   dynamics.hidden=channel?.compactDynamicsAvailable!==true||!session.connected||!session.snapshotHealthy;
   if(dynamics.hidden)dynamics.open=false;
@@ -459,7 +436,7 @@ function renderCard(id) {
 
 function render() {
   const meterOnly=session.cache.phase==='METER_ONLY';
-  const classicReadback=meterOnly&&session.capabilities?.deviceVersion==='DSP408 V0104P';
+  const classicReadback=meterOnly&&(session.capabilities?.deviceVersion==='DSP408 V0104P'||session.channels.some(channel=>channel.crossover));
   const selector=$('device-select');
   const optionsKey=JSON.stringify(session.devices.map(d=>[d.id,d.transport,d.defaultDevice]));
   if(selector.dataset.options!==optionsKey) {
@@ -499,7 +476,7 @@ function render() {
   $('cache-note').hidden=session.cache.phase!=='STALE';
   text($('cache-note'),'Changes do not wait for a full synchronization. Refresh reads all device settings only when you request it.');
   renderTestTone();
-  renderLinkGroups();
+  renderLinkGroups();renderComparison();renderPresets();
   ensureCards();for(const id of cards.keys())renderCard(id);
   for(const group of $('channels').children)group.hidden=filter!=='all'&&group.dataset.group!==filter;
   text($('channel-count'),cards.size||'—');

@@ -212,7 +212,7 @@ on these models.
 
 ## DSP408 channel links
 
-On DSP408 V0104 over LAN or USB HID, open **Channel links** to freshly
+On DSP408 V0104 and DSP204/206 V0104 or V0104P over LAN or USB HID, open **Channel links** to freshly
 read both link banks or press **Read link groups** to refresh.
 `GET /api/v1/links` and `GET /api/v1/dsps/{dspId}/links` return
 `channels` in physical order. A single-member group is independent.
@@ -223,9 +223,17 @@ The read requires complete replies, including the 48-byte final block.
 
 ## DSP408 crossover readback
 
-On DSP408 V0104 and V0104P over TCP or USB HID, the browser reads the stored
-high-pass and low-pass when you open **Crossover (read-only)** on a channel
-card or press **Read crossover**. Both input and output channels are supported.
+On DSP408 and DSP204/206 V0104 or V0104P, open **Crossover** on a physical
+channel or press **Read crossover** to read both stored passes. The browser
+also reads the output filters of FIR408 V0113P. **Compare output crossovers**
+reads every physical output and provides a checkbox for each row. Unsupported
+or failed reads show the unavailable values.
+
+LAN edits are offered on DSP408 V0104 and both compact models after both
+passes and a valid independent group have been read. Select a pass, frequency
+and slope or bypass to update it. A fresh read also updates the membership
+shown on the channel cards. Other supported transports and DSP408 V0104P
+provide read-only values here.
 
 `GET /api/v1/channels/{channelId}/crossover` and
 `GET /api/v1/dsps/{dspId}/channels/{channelId}/crossover` return a
@@ -290,7 +298,20 @@ curl -X POST http://localhost:8181/api/v1/dsps/main/channels/out2/gain \
 
 ## JSON Presets
 
-Export the complete current FIR408 state, including all 32 raw parameter blocks:
+In the LAN browser, **Presets** exports the full parameter-block snapshot on
+DSP408 V0104 or FIR408 V0113P. LAN connections also support native recall
+(F00 or U01–U19) and storage (U01–U19, printable ASCII name up to 14 bytes).
+Loading and overwriting require confirmation. The browser sends the reviewed
+control-state ETag with each operation. A stale revision returns HTTP 412.
+
+**Channel name** reads the current eight-byte label from the profile's mapped
+blocks via `GET /channels/{channelId}/name`. Over LAN the browser sends
+`POST /channels/{channelId}/name` with `name`, `previousName` and `If-Match`.
+The server checks both the revision and previous name and confirms the new
+label from fresh addressed replies. These paths use the usual `/api/v1` or
+device-specific prefix.
+
+Export the current FIR408 state, including all 32 raw parameter blocks:
 
 ```powershell
 Invoke-WebRequest `

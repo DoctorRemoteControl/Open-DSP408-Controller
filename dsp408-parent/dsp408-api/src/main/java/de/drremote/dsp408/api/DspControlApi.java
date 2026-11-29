@@ -32,6 +32,22 @@ public interface DspControlApi {
 
     RawTxDto setChannelName(String channelId, String name) throws Exception;
 
+    default String readChannelName(String channelId) throws Exception {
+        throw new UnsupportedOperationException("Channel name readback unavailable");
+    }
+
+    default RawTxDto renameChannel(String channelId, String name, String previousName, String etag) throws Exception {
+        throw new UnsupportedOperationException("Checked channel rename unavailable");
+    }
+
+    default RawTxDto loadPresetConditional(String slot, String etag) throws Exception {
+        throw new UnsupportedOperationException("Checked preset load unavailable");
+    }
+
+    default PresetStoreResultDto storePresetConditional(String slot, String name, String etag) throws Exception {
+        throw new UnsupportedOperationException("Checked preset store unavailable");
+    }
+
     ChannelDto setPhase(String channelId, boolean inverted) throws Exception;
 
     ChannelDto setDelay(String channelId, double ms) throws Exception;

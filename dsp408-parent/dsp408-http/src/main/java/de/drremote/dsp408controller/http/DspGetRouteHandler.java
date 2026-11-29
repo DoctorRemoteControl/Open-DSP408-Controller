@@ -162,6 +162,12 @@ final class DspGetRouteHandler {
             return true;
         }
 
+        if (path.matches("/channels/[^/]+/name")) {
+            String channelId = path.substring("/channels/".length(), path.length() - "/name".length());
+            responses.writeJson(response, 200, Map.of("name", dsp.readChannelName(channelId)));
+            return true;
+        }
+
         if (path.startsWith("/channels/") && path.endsWith("/gate")) {
             String channelId = path.substring("/channels/".length(), path.length() - "/gate".length());
             responses.writeJson(response, 200, Map.of(

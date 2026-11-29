@@ -49,7 +49,8 @@ final class DspPresetManager {
     }
 
     PresetSnapshotDto exportSnapshot() throws Exception {
-        settingsCache.synchronize("preset JSON export");
+        var cache = settingsCache.synchronize("preset JSON export");
+        if (!cache.ready()) throw new IOException(cache.message());
 
         List<BlockDto> blocks = new ArrayList<>();
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -85,12 +86,17 @@ final class DspPresetManager {
     }
 
     RawTxDto load(int presetIndex) throws Exception {
+        return load(presetIndex, () -> { });
+    }
+
+    RawTxDto load(int presetIndex, Runnable preflight) throws Exception {
         byte[] payload = DspProtocol.loadPreset(presetIndex);
         // Auto-Limit can hold its monitor while entering the settings transaction.
         if (controller.isConnected()) {
             invalidateAutoLimitUndo.run();
         }
         return transactions.withMetersPaused(() -> {
+            preflight.run();
             if (controller.isConnected()) {
                 settingsCache.markStale("Preset recall may change the active settings.");
             }
@@ -105,12 +111,17 @@ final class DspPresetManager {
     }
 
     PresetStoreResultDto store(String slotLabel, String name) throws Exception {
+        return store(slotLabel, name, () -> { });
+    }
+
+    PresetStoreResultDto store(String slotLabel, String name, Runnable preflight) throws Exception {
         int presetIndex = DspProtocol.parsePresetSlot(slotLabel);
         byte[] namePayload = DspProtocol.buildPresetName(name);
         byte[] storePayload = DspProtocol.storePreset(presetIndex);
         String normalizedName = decodeNamePayload(namePayload);
 
         String confirmedName = transactions.withMetersPaused(() -> {
+            preflight.run();
             String version = controller.deviceVersion();
             if ("DSP408 V0104".equals(version)) {
                 if (controller.isConnected()) {

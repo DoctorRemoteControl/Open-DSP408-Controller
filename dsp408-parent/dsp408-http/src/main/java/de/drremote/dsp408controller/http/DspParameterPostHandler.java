@@ -64,7 +64,7 @@ final class DspParameterPostHandler {
         return true;
     }
 
-    private static String condition(HttpServletRequest request) {
+    static String condition(HttpServletRequest request) {
         String value = request.getHeader("If-Match");
         if (value == null) return null;
         // Exactly one strong entity tag; wildcard, weak tags and lists do not

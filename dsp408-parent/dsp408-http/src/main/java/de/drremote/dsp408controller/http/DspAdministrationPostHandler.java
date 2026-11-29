@@ -60,7 +60,11 @@ final class DspAdministrationPostHandler {
         if (path.equals("/preset/load")) {
             Map<String, Object> body = requestParser.readJsonBody(request);
             Object index = body.get("index");
-            responses.writeJson(response, 200, index == null
+            String condition = DspParameterPostHandler.condition(request);
+            if (condition != null && index != null) throw new IllegalArgumentException("Use a slot label for conditional recall");
+            responses.writeJson(response, 200, condition != null
+                    ? dsp.loadPresetConditional(requestParser.requireString(body, "slot"), condition)
+                    : index == null
                     ? dsp.loadPreset(requestParser.requireString(body, "slot"))
                     : dsp.loadPreset(requestParser.toInt(index)));
             return true;
@@ -68,10 +72,11 @@ final class DspAdministrationPostHandler {
 
         if (path.equals("/preset/store")) {
             Map<String, Object> body = requestParser.readJsonBody(request);
-            responses.writeJson(response, 200, dsp.storePreset(
-                    requestParser.requireString(body, "slot"),
-                    requestParser.requireString(body, "name")
-            ));
+            String slot = requestParser.requireString(body, "slot");
+            String name = requestParser.requireString(body, "name");
+            String condition = DspParameterPostHandler.condition(request);
+            responses.writeJson(response, 200, condition == null ? dsp.storePreset(slot, name)
+                    : dsp.storePresetConditional(slot, name, condition));
             return true;
         }
 

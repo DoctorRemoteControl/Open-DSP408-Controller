@@ -24,6 +24,8 @@ export async function fixture() {
   const compact=name=>d.compactScalars&&d.transport!=='usb'&&name!=='phase';
   return {dspId:id,connected:d.connected,firmwareRecognized:recognized,
    deviceVersion:firmwareVersion(d),
+   presetExportSupported:d.connected&&recognized,nativePresetWritable:d.connected&&recognized&&d.transport!=='usb',
+   channelNameWritable:d.connected&&recognized&&d.transport!=='usb',
    channels:d.channels.map(c=>({...c,parameters:Object.keys(fields).map(name=>({
     name,valueType:name==='gain'||name==='delay'?'number':'boolean',
     minimum:name==='gain'?-60:0,maximum:name==='gain'?12:680,
@@ -129,6 +131,25 @@ export async function fixture() {
      if(d.rejectCrossover)return send({message:'Crossover readback failed'},500);
      return send(d.crossovers?.[crossover[1]]??{message:'Unknown crossover'},d.crossovers?.[crossover[1]]?200:404);
     }
+    const pass=suffix.match(/^\/channels\/([^/]+)\/crossover\/(hp|lp)$/);
+    if(pass&&req.method==='POST') {
+     const record=d.crossovers?.[pass[1]];
+     if(!record?.lanWriteSupported)return send({message:'Unsupported'},409);
+     record[pass[2]==='hp'?'highPass':'lowPass']={frequencyHz:body.hz,slope:body.bypass?null:body.slope,bypass:body.bypass};
+     return send({payloadHex:'00 01 05 32',payloadLength:8});
+    }
+    const namePath=suffix.match(/^\/channels\/([^/]+)\/name$/);
+    if(namePath||suffix.startsWith('/preset/')) {
+     const channel=d.channels.find(c=>c.id===namePath?.[1]);
+     if(req.method==='GET'&&channel)return send({name:channel.storedName??channel.displayName});
+     if(suffix==='/preset/export')return send({dspId:id,schemaVersion:'fir408-preset-snapshot/1',blocks:[{index:0}]});
+     const current=snapshot(id);
+     if(req.headers['if-match']!==`"${current.instanceId}.${current.revision}"`)return send({message:'Settings changed',current},412);
+     if(channel)channel.storedName=body.name;
+     d.revision++;
+     if(suffix==='/preset/store')return send({slot:body.slot,name:body.name,confirmedFromDevice:true,confirmedName:body.name});
+     return send({payloadHex:'00 01',payloadLength:2});
+    }
     const dynamics=suffix.match(/^\/channels\/([^/]+)\/(gate|compressor|limiter)$/);
     if(dynamics&&d.dynamics) {
      const [,channel,mode]=dynamics;
@@ -186,7 +207,7 @@ export async function fixture() {
    }
    if(path==='/app'){res.writeHead(302,{Location:'/app/'});res.end();return;}
    const asset=path==='/app/'?'index.html':path.startsWith('/app/')?path.slice(5):'';
-   if(!['index.html','styles.css','app.mjs','model.mjs','test-tone.mjs','icon.svg'].includes(asset)){res.writeHead(404);res.end();return;}
+   if(!['index.html','styles.css','app.mjs','model.mjs','test-tone.mjs','settings.mjs','icon.svg'].includes(asset)){res.writeHead(404);res.end();return;}
    const bytes=await readFile(new URL(asset,root));
    res.writeHead(200,{'Content-Type':mime[asset.slice(asset.lastIndexOf('.'))]+'; charset=utf-8','Cache-Control':'no-store',
     'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"});res.end(bytes);

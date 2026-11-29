@@ -626,6 +626,15 @@ public final class DspClient implements Closeable {
     public CompactCrossoverRecord readDsp408Crossover(String firmware, DspChannel channel,
                                                       BooleanSupplier sessionCurrent) throws IOException {
         synchronized (compactWriteLock) {
+            var compact = ClassicMeterOnlyProfile.forScalarVersion(firmware);
+            if (compact != null && compact == meterOnlyProfile && firmware.equals(handshakeDeviceVersion)
+                    && compact.channels().contains(channel)) {
+                int address = compact.crossoverAddress(channel);
+                int block = address / ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+                var current = settingsSession(firmware, connectionGeneration, sessionCurrent);
+                var data = readCompactBlocks(compact, Set.of(block), current).get(block);
+                return CompactCrossoverRecord.read(data, address % ClassicMeterOnlyProfile.BLOCK_DATA_SIZE);
+            }
             if (!("DSP408 V0104".equals(firmware) || "DSP408 V0104P".equals(firmware))
                     || !firmware.equals(handshakeDeviceVersion)) {
                 throw new UnsupportedDspOperationException("Crossover readback requires DSP408 V0104 or V0104P");
@@ -682,25 +691,28 @@ public final class DspClient implements Closeable {
 
     public List<StoredChannelLink> readDsp408ChannelLinks(BooleanSupplier sessionCurrent) throws IOException {
         synchronized (compactWriteLock) {
-            String firmware = "DSP408 V0104";
-            if (!firmware.equals(handshakeDeviceVersion)) {
-                throw new UnsupportedDspOperationException("Channel link readback requires DSP408 V0104");
+            String firmware = handshakeDeviceVersion;
+            var compact = ClassicMeterOnlyProfile.forScalarVersion(firmware);
+            if (!"DSP408 V0104".equals(firmware) && (compact == null || compact != meterOnlyProfile)) {
+                throw new UnsupportedDspOperationException("Channel link readback unavailable on this firmware");
             }
-            var channels = List.of(DspChannel.values());
+            var channels = ClassicMeterOnlyProfile.channelsForVersion(firmware);
+            ToIntFunction<DspChannel> address = compact == null ? Dsp408V0104pSettings::linkAddress : compact::linkAddress;
             var selectors = new TreeSet<Integer>();
-            addDsp408LinkSelectors(channels, selectors);
-            var blocks = readDsp408SettingsBlocks(selectors, settingsSession(firmware, connectionGeneration, sessionCurrent));
-            int firstOutput = DspChannel.OUT_1.index();
+            for (var channel : channels) selectors.add(address.applyAsInt(channel) / ClassicMeterOnlyProfile.BLOCK_DATA_SIZE);
+            var current = settingsSession(firmware, connectionGeneration, sessionCurrent);
+            var blocks = compact == null ? readDsp408SettingsBlocks(selectors, current) : readCompactBlocks(compact, selectors, current);
+            int firstOutput = channels.indexOf(DspChannel.OUT_1);
             var rows = new ArrayList<StoredChannelLink>(channels.size());
-            rows.addAll(describeDsp408LinkBank(channels.subList(0, firstOutput), blocks));
-            rows.addAll(describeDsp408LinkBank(channels.subList(firstOutput, channels.size()), blocks));
+            rows.addAll(describeLinkBank(channels.subList(0, firstOutput), address, blocks));
+            rows.addAll(describeLinkBank(channels.subList(firstOutput, channels.size()), address, blocks));
             return List.copyOf(rows);
         }
     }
 
-    private static List<StoredChannelLink> describeDsp408LinkBank(List<DspChannel> channels,
-                                                                 Map<Integer, byte[]> blocks) {
-        var words = ChannelLinkBank.readWords(channels, Dsp408V0104pSettings::linkAddress, blocks);
+    private static List<StoredChannelLink> describeLinkBank(List<DspChannel> channels,
+            ToIntFunction<DspChannel> address, Map<Integer, byte[]> blocks) {
+        var words = ChannelLinkBank.readWords(channels, address, blocks);
         boolean valid = ChannelLinkBank.isValid(words);
         var rows = new ArrayList<StoredChannelLink>(channels.size());
         for (int index = 0; index < channels.size(); index++) {

@@ -44,6 +44,7 @@ import de.drremote.dsp408controller.core.net.DspConnectionConfig;
 import de.drremote.dsp408controller.core.net.DspFrameCodec;
 import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
+import de.drremote.dsp408controller.core.protocol.DspProtocol;
 import de.drremote.dsp408controller.core.service.DspController;
 
 /** Real loopback traffic distinguishes a wire ACK from a fresh parameter reply. */
@@ -1290,11 +1291,44 @@ class DspParameterWritesTest {
             assertEquals(2000.0, crossover.lowPass().frequencyHz(), 1e-9);
             assertNull(crossover.lowPass().slope());
             assertTrue(crossover.lowPass().bypass());
-            assertFalse(crossover.lanWriteSupported());
+            assertEquals("DSP408 V0104".equals(firmware), crossover.lanWriteSupported());
             crossover = queries.crossover("out2");
             assertNull(crossover.highPass());
             assertTrue(crossover.lowPass().bypass());
             assertThrows(IOException.class, () -> queries.crossover("out2"));
+            peer.awaitScript();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DSP408 V0104", "FIR408 V0113P"})
+    void verifiesRenamedChannelFromAllAddressedNameBlocks(String firmware) throws Exception {
+        boolean classic = firmware.startsWith("DSP408");
+        DspChannel target = classic ? DspChannel.IN_C : DspChannel.OUT_8;
+        int first = classic ? 5 : 0x1A, offset = classic ? 46 : 24;
+        try (Peer peer = new Peer(firmware, "auto", (socket, input, output) -> {
+            for (String name : java.util.List.of("Old", "Old", "New Name")) {
+                if (name.equals("New Name")) {
+                    assertArrayEquals(DspProtocol.buildChannelName(target, name), read(input).payload());
+                    ack(output);
+                }
+                byte[] bytes = new byte[100];
+                byte[] ascii = name.getBytes(StandardCharsets.US_ASCII);
+                System.arraycopy(ascii, 0, bytes, offset, ascii.length);
+                for (int block = first; block <= first + (offset + 7) / 50; block++) {
+                    assertBlockRead(read(input), block);
+                    byte[] reply = java.util.Arrays.copyOf(new byte[]{1,0,52,0x24,(byte) block},55);
+                    System.arraycopy(bytes, 50 * (block - first), reply, 5, 50);
+                    send(output, reply);
+                }
+            }
+            assertNoRequest(socket, input, output);
+        })) {
+            var session = peer.controller.openParameterSession();
+            assertThrows(IllegalStateException.class, () -> session.renameChannel(target, "Other", "New Name"));
+            assertArrayEquals(DspProtocol.buildChannelName(target, "New Name"),
+                    session.renameChannel(target, "Old", "New Name"));
+            assertThrows(IllegalArgumentException.class, () -> session.renameChannel(target, "New Name", "Ö"));
             peer.awaitScript();
         }
     }

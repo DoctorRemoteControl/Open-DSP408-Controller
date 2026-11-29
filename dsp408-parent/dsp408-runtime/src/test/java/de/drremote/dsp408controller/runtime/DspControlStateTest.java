@@ -26,6 +26,17 @@ import de.drremote.dsp408controller.core.protocol.DspChannel;
 
 class DspControlStateTest {
     @Test
+    void staleRevisionPreventsNativeRecallStoreAndRename() {
+        var runtime = new DspRuntimeComponent();
+        String stale = "a-previous-runtime.1";
+        assertThrows(DspControlConflictException.class, () -> runtime.loadPresetConditional("U01", stale));
+        assertThrows(DspControlConflictException.class, () -> runtime.storePresetConditional("U19", "Saved", stale));
+        assertThrows(DspControlConflictException.class, () -> runtime.renameChannel("out8", "Sub", "Out8", stale));
+        String current = runtime.getControlState().etag();
+        assertThrows(UnsupportedOperationException.class, () -> runtime.storePresetConditional("U19", "Saved", current));
+    }
+
+    @Test
     void exposesMeasuredInputClipThroughTheRuntimeMeterApi() throws Exception {
         var decoded = new CountDownLatch(1);
         byte[] meter = HexFormat.ofDelimiter(" ").parseHex("01 00 2B 40 34 3F F1 35 3F A0 35 3F A0 34 3F 32"

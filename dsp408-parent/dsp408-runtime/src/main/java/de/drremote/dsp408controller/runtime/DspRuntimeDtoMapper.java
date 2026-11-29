@@ -120,7 +120,12 @@ final class DspRuntimeDtoMapper {
     }
 
     CrossoverDto crossover(CompactCrossoverRecord record) {
-        return new CrossoverDto(crossoverFilter(record.highPass()), crossoverFilter(record.lowPass()));
+        var hp = crossoverFilter(record.highPass());
+        var lp = crossoverFilter(record.lowPass());
+        var profile = controller.parameterCatalog();
+        boolean writable = profile.connected() && !profile.requiresWriteVerification()
+                && (profile.compactScalarLanProfile() || profile.firmwareRecognized() && "DSP408 V0104".equals(profile.deviceVersion()));
+        return new CrossoverDto(hp, lp, hp != null && lp != null && writable);
     }
 
     private static CrossoverDto.Filter crossoverFilter(CompactCrossoverRecord.Filter filter) {
