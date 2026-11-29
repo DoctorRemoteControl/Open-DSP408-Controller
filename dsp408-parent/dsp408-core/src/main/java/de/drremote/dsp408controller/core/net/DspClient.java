@@ -678,21 +678,74 @@ public final class DspClient implements Closeable {
         }
     }
 
+    public record StoredChannelLink(DspChannel channel, int storedMask, DspChannel owner, List<DspChannel> members) { }
+
+    public List<StoredChannelLink> readDsp408ChannelLinks(BooleanSupplier sessionCurrent) throws IOException {
+        synchronized (compactWriteLock) {
+            String firmware = "DSP408 V0104";
+            if (!firmware.equals(handshakeDeviceVersion)) {
+                throw new UnsupportedDspOperationException("Channel link readback requires DSP408 V0104");
+            }
+            var channels = List.of(DspChannel.values());
+            var selectors = new TreeSet<Integer>();
+            addDsp408LinkSelectors(channels, selectors);
+            var blocks = readDsp408SettingsBlocks(selectors, settingsSession(firmware, connectionGeneration, sessionCurrent));
+            int firstOutput = DspChannel.OUT_1.index();
+            var rows = new ArrayList<StoredChannelLink>(channels.size());
+            rows.addAll(describeDsp408LinkBank(channels.subList(0, firstOutput), blocks));
+            rows.addAll(describeDsp408LinkBank(channels.subList(firstOutput, channels.size()), blocks));
+            return List.copyOf(rows);
+        }
+    }
+
+    private static List<StoredChannelLink> describeDsp408LinkBank(List<DspChannel> channels,
+                                                                 Map<Integer, byte[]> blocks) {
+        var words = ChannelLinkBank.readWords(channels, Dsp408V0104pSettings::linkAddress, blocks);
+        boolean valid = ChannelLinkBank.isValid(words);
+        var rows = new ArrayList<StoredChannelLink>(channels.size());
+        for (int index = 0; index < channels.size(); index++) {
+            DspChannel channel = channels.get(index);
+            if (!valid) {
+                rows.add(new StoredChannelLink(channel, words.get(index), null, List.of()));
+                continue;
+            }
+            int selectedBit = 1 << index;
+            int mask = words.stream().filter(word -> (word & selectedBit) != 0).findFirst().orElseThrow();
+            DspChannel owner = channels.get(words.indexOf(mask));
+            var members = channels.stream()
+                    .filter(member -> (mask & (1 << (member.index() - channels.getFirst().index()))) != 0)
+                    .toList();
+            rows.add(new StoredChannelLink(channel, words.get(index), owner, members));
+        }
+        return rows;
+    }
+
+    private static void addDsp408LinkSelectors(List<DspChannel> channels, Set<Integer> selectors) {
+        for (var channel : channels) {
+            selectors.add(Dsp408V0104pSettings.linkAddress(channel) / ClassicMeterOnlyProfile.BLOCK_DATA_SIZE);
+        }
+    }
+
+    private Map<Integer, byte[]> readDsp408SettingsBlocks(Set<Integer> selectors, BooleanSupplier current)
+            throws IOException {
+        Map<Integer, byte[]> blocks = new HashMap<>();
+        for (int block : selectors) {
+            int size = block == Dsp408V0104pSettings.FINAL_BLOCK ? Dsp408V0104pSettings.FINAL_BLOCK_SIZE
+                    : ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+            blocks.put(block, readExactParameterBlockData(block, size, current));
+        }
+        if (!current.getAsBoolean()) throw new IOException("DSP connection changed during settings readback");
+        return blocks;
+    }
+
     private record Dsp408CrossoverContext(CompactCrossoverRecord filters, ChannelLinkBank bank) { }
 
     private Dsp408CrossoverContext readDsp408CrossoverContext(DspChannel channel, List<DspChannel> bank,
                                                              BooleanSupplier current) throws IOException {
-        int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
         var selectors = new TreeSet<Integer>();
         for (int block : Dsp408V0104pSettings.crossoverBlocks(channel)) selectors.add(block);
-        for (var member : bank) selectors.add(Dsp408V0104pSettings.linkAddress(member) / blockSize);
-
-        Map<Integer, byte[]> blocks = new HashMap<>();
-        for (int block : selectors) {
-            int size = block == Dsp408V0104pSettings.FINAL_BLOCK ? Dsp408V0104pSettings.FINAL_BLOCK_SIZE : blockSize;
-            blocks.put(block, readExactParameterBlockData(block, size, current));
-        }
-        if (!current.getAsBoolean()) throw new IOException("DSP connection changed during crossover readback");
+        addDsp408LinkSelectors(bank, selectors);
+        var blocks = readDsp408SettingsBlocks(selectors, current);
         return new Dsp408CrossoverContext(Dsp408V0104pSettings.crossover(blocks, channel),
                 ChannelLinkBank.read(bank, channel, Dsp408V0104pSettings::linkAddress, blocks));
     }
@@ -1141,17 +1194,25 @@ public final class DspClient implements Closeable {
     private record ChannelLinkBank(List<Integer> words, int targetIndex) {
         static ChannelLinkBank read(List<DspChannel> members, DspChannel channel, ToIntFunction<DspChannel> address,
                                     Map<Integer, byte[]> replies) {
+            return new ChannelLinkBank(readWords(members, address, replies), members.indexOf(channel));
+        }
+
+        static List<Integer> readWords(List<DspChannel> members, ToIntFunction<DspChannel> address,
+                                       Map<Integer, byte[]> replies) {
             int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
             List<Integer> words = new ArrayList<>(members.size());
             for (var member : members) {
                 int link = address.applyAsInt(member);
                 words.add(CompactCrossoverRecord.readWord(replies.get(link / blockSize), link % blockSize));
             }
-            return new ChannelLinkBank(List.copyOf(words), members.indexOf(channel));
+            return List.copyOf(words);
         }
 
         boolean hasIndependentTarget() {
-            if (words.get(targetIndex) != (1 << targetIndex)) return false;
+            return words.get(targetIndex) == (1 << targetIndex) && isValid(words);
+        }
+
+        static boolean isValid(List<Integer> words) {
             int assigned = 0;
             for (int index = 0; index < words.size(); index++) {
                 int mask = words.get(index);

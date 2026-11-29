@@ -210,6 +210,17 @@ channel-wide bypass words and all selected-bank link words. A failed write
 confirmation invalidates the connection. The channel-wide bypass is read-only
 on these models.
 
+## DSP408 channel links
+
+On DSP408 V0104 over LAN or USB HID, open **Channel links** to freshly
+read both link banks or press **Read link groups** to refresh.
+`GET /api/v1/links` and `GET /api/v1/dsps/{dspId}/links` return
+`channels` in physical order. A single-member group is independent.
+A linked row gives its group owner and the complete member list even
+when its own `storedMask` is zero. A bank with invalid or contradictory
+masks returns `ownerId: null` and an empty `memberIds` for its rows.
+The read requires complete replies, including the 48-byte final block.
+
 ## DSP408 crossover readback
 
 On DSP408 V0104 and V0104P over TCP or USB HID, the browser reads the stored

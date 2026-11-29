@@ -120,6 +120,10 @@ export async function fixture() {
       return send({connected:true});
      }
     }
+    if(suffix==='/links'&&req.method==='GET'&&d.links) {
+     if(d.rejectLinks)return send({message:'Link readback failed'},500);
+     return send({channels:d.links});
+    }
     const crossover=suffix.match(/^\/channels\/([^/]+)\/crossover$/);
     if(crossover&&req.method==='GET') {
      if(d.rejectCrossover)return send({message:'Crossover readback failed'},500);

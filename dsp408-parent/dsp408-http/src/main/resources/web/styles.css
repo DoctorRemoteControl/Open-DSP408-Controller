@@ -958,7 +958,12 @@ footer {
 .peq-form label.peq-bypass { display: flex; align-items: center; }
 .peq-form input:not([type="checkbox"]), .peq-form select, .matrix-gain input, .matrix-gain select, .dynamics-form input, .dynamics-form select { width: 100%; min-width: 0; }
 
-#test-tone { margin: .85rem 0; }
+#test-tone, #channel-links { margin: .85rem 0; }
+#channel-links > button { margin-top: .5rem; }
+#channel-links > p:empty { display: none; }
+#channel-links table { width: 100%; margin: .5rem 0; border-collapse: collapse; text-align: left; }
+#channel-links th, #channel-links td { padding: .35rem .5rem; border-bottom: 1px solid var(--border); }
+#channel-links td { overflow-wrap: anywhere; }
 .test-tone-actions, #test-tone-form { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
 #test-tone-form[hidden] { display: none; }
 #test-tone-form label { display: grid; gap: .3rem; }

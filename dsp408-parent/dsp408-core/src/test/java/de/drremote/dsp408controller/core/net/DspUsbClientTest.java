@@ -74,6 +74,23 @@ class DspUsbClientTest {
     }
 
     @Test
+    void v0104UsbReadsAllLinkWordsWithTheShortFinalBlock() throws Exception {
+        var session = new ReplyingSession();
+        session.firmware = "DSP408 V0104";
+        session.linkSettings = true;
+        try (var client = new DspClient(DspConnectionConfig.usb(Optional.empty()), null, session)) {
+            client.connect();
+            var rows = client.readDsp408ChannelLinks(() -> true);
+            assertEquals(12, rows.size());
+            assertEquals(0, rows.getLast().storedMask());
+            assertEquals("Out2", rows.getLast().owner().displayName());
+            assertEquals(List.of("Out2", "Out8"), rows.getLast().members().stream()
+                    .map(channel -> channel.displayName()).toList());
+            assertEquals(List.of(3, 5, 8, 11, 13, 15, 17, 19, 21, 23, 26, 28), session.blockReads);
+        }
+    }
+
+    @Test
     void usbFailurePreventsConnectedStateAndLaterRequests() {
         var session = new ReplyingSession();
         session.failHandshake = true;
@@ -174,6 +191,8 @@ class DspUsbClientTest {
 
     private static final class ReplyingSession implements DspClientSession {
         final List<Integer> sent = new ArrayList<>();
+        final List<Integer> blockReads = new ArrayList<>();
+        boolean linkSettings;
         boolean running;
         boolean failHandshake;
         String firmware;
@@ -195,6 +214,7 @@ class DspUsbClientTest {
                 reply[2] = (byte) (name.length + 1);
                 System.arraycopy(name, 0, reply, 4, name.length);
             } else if (payload[3] == 0x27) {
+                blockReads.add(Byte.toUnsignedInt(payload[4]));
                 int size = payload[4] == 28 ? 48 : 50;
                 reply = java.util.Arrays.copyOf(new byte[]{1, 0, (byte)(size + 2), 0x24, payload[4]}, size + 5);
                 if (payload[4] == 28) {
@@ -202,6 +222,14 @@ class DspUsbClientTest {
                     reply[42] = 1;
                     reply[43] = 17;
                     reply[44] = 1;
+                }
+                if (linkSettings) {
+                    int[] blocks = {3, 5, 8, 11, 13, 15, 17, 19, 21, 23, 26, 28};
+                    int[] offsets = {4, 44, 34, 24, 28, 32, 36, 40, 44, 48, 2, 6};
+                    int[] masks = {9, 2, 4, 0, 1, 130, 4, 8, 16, 32, 64, 0};
+                    for (int index = 0; index < blocks.length; index++) {
+                        if (blocks[index] == payload[4]) reply[5 + offsets[index]] = (byte) masks[index];
+                    }
                 }
             }
             responses.accept(this, reply);

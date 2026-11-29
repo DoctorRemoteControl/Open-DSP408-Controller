@@ -287,6 +287,35 @@ for(const transport of ['tcp','usb']) {
   }}));
 }
 
+test('DSP408 V0104 displays observed link groups and clears them when a fresh read fails',async()=>visit(async(page,api)=>{
+ const panel=page.locator('#channel-links');
+ const requests=()=>api.requests.filter(request=>request.path.endsWith('/links'));
+ await panel.waitFor({timeout:4000});
+ assert.equal(requests().length,0);
+ await panel.getByText('Channel links',{exact:true}).click();
+ const table=panel.getByRole('table');
+ await table.waitFor();
+ assert.deepEqual(await table.getByRole('row').filter({hasText:'Out8'}).last().getByRole('cell').allTextContents(),
+  ['Out8','Out2','Out2, Out8']);
+ await table.getByText('Independent',{exact:true}).waitFor();
+ await table.getByText('Unknown',{exact:true}).waitFor();
+ api.devices.main.rejectLinks=true;
+ await panel.getByRole('button',{name:'Read link groups'}).click();
+ await panel.getByText('Link groups could not be read',{exact:true}).waitFor();
+ assert.equal(await table.isVisible(),false);
+ assert.deepEqual(requests().map(request=>request.method),['GET','GET']);
+ assert.equal(api.posts().length,0);
+},{ready:false,setup:api=>{
+ const device=api.devices.main;
+ device.firmware='DSP408 V0104';
+ device.links=[
+  {channelId:'ina',ownerId:null,memberIds:[],storedMask:0},
+  {channelId:'out1',ownerId:'out1',memberIds:['out1'],storedMask:1},
+  {channelId:'out2',ownerId:'out2',memberIds:['out2','out8'],storedMask:130},
+  {channelId:'out8',ownerId:'out2',memberIds:['out2','out8'],storedMask:0},
+ ];
+}}));
+
 test('DSP408 V0104P shows read-only crossover and dynamics settings',async()=>visit(async(page,api)=>{
  const crossover=page.locator(card('out2')+' .crossover-readback');
  await crossover.getByText('Crossover (read-only)',{exact:true}).click();

@@ -75,6 +75,15 @@
       </div>
       <p id="test-tone-status" role="status"></p>
     </details>
+    <details id="channel-links" hidden>
+      <summary class="section-summary">Channel links</summary>
+      <button class="button secondary" type="button">Read link groups</button>
+      <p role="status"></p>
+      <table aria-label="Channel link groups" hidden>
+        <thead><tr><th scope="col">Channel</th><th scope="col">Group owner</th><th scope="col">Members</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </details>
     <div id="empty-state" class="empty-state"><span class="empty-mark" aria-hidden="true">≋</span><h2 id="empty-title">Finding your processors</h2><p id="empty-description">Connecting to the DSP server. No device settings are changed.</p><button id="retry-button" class="button secondary" hidden>Retry server</button></div>
     <div id="channels" class="channel-groups" aria-label="DSP channels"></div>
     <footer><span class="footer-mark" aria-hidden="true">●</span><span id="footer-status">Local network control</span><span id="timing-status" class="footer-timing mono"></span><span class="footer-note">Changes are sent only when you use a control.</span></footer>

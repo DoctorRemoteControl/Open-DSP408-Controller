@@ -13,6 +13,11 @@ public interface DspStateApi extends DspConnectionApi {
 
     ChannelDto getChannel(String channelId);
 
+    /** Returns fresh link groups for the physical input and output banks. */
+    default List<ChannelLinkDto> getChannelLinks() throws IOException {
+        throw new UnsupportedOperationException("Channel link readback is unavailable");
+    }
+
     /** Returns fresh high-pass and low-pass settings for a supported channel. */
     default CrossoverDto getCrossover(String channelId) throws IOException {
         throw new UnsupportedOperationException("Crossover readback is unavailable");

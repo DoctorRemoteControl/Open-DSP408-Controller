@@ -1,6 +1,7 @@
 package de.drremote.dsp408controller.core.service;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
@@ -375,6 +376,16 @@ public final class DspParameterSession {
 
     byte[] readFreshRecord(int address, int length) throws IOException {
         return readFreshRecord(address, length, false);
+    }
+
+    List<DspClient.StoredChannelLink> readDsp408ChannelLinks() throws IOException {
+        synchronized (firWriteLock) {
+            requireConnectedSession();
+            if (catalog.library().hasFirFeatures() || !"DSP408 V0104".equals(catalog.deviceVersion())) {
+                throw new UnsupportedDspOperationException("Channel link readback requires the DSP408 V0104 profile");
+            }
+            return client.readDsp408ChannelLinks(this::isCurrent);
+        }
     }
 
     CompactCrossoverRecord readDsp408Crossover(DspChannel channel) throws IOException {

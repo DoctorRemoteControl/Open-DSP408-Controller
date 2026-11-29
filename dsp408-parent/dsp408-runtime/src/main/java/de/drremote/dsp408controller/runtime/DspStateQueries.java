@@ -5,6 +5,7 @@ import java.io.UncheckedIOException;
 import java.util.List;
 
 import de.drremote.dsp408.api.ChannelDto;
+import de.drremote.dsp408.api.ChannelLinkDto;
 import de.drremote.dsp408.api.CompressorDto;
 import de.drremote.dsp408.api.CrossoverDto;
 import de.drremote.dsp408.api.DeviceInfoDto;
@@ -42,6 +43,10 @@ final class DspStateQueries {
 
     ChannelDto channel(String channelId) {
         return dtoMapper.channel(controller.state().channel(physicalChannel(channelId)));
+    }
+
+    List<ChannelLinkDto> channelLinks() throws IOException {
+        return controller.readDsp408ChannelLinks().stream().map(DspRuntimeDtoMapper::channelLink).toList();
     }
 
     CrossoverDto crossover(String channelId) throws IOException {

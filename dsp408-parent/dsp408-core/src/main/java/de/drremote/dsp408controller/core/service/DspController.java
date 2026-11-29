@@ -978,6 +978,10 @@ public final class DspController {
 		return crossoverCommands.write(channel, highPass, frequencyHz, slope, bypass);
 	}
 
+    public List<DspClient.StoredChannelLink> readDsp408ChannelLinks() throws IOException {
+        return openParameterSession().readDsp408ChannelLinks();
+    }
+
     public CompactCrossoverRecord readDsp408Crossover(DspChannel channel) throws IOException {
         return crossoverCommands.readDsp408(Objects.requireNonNull(channel, "channel"));
     }

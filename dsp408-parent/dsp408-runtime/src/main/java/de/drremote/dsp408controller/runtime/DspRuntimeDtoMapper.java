@@ -6,6 +6,7 @@ import java.util.List;
 
 import de.drremote.dsp408.api.BlockDto;
 import de.drremote.dsp408.api.ChannelDto;
+import de.drremote.dsp408.api.ChannelLinkDto;
 import de.drremote.dsp408.api.CrossoverDto;
 import de.drremote.dsp408.api.DeviceInfoDto;
 import de.drremote.dsp408.api.InputCompressorDto;
@@ -25,6 +26,7 @@ import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
 import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
 import de.drremote.dsp408controller.core.library.CompactCrossoverRecord;
 import de.drremote.dsp408controller.core.library.CompactMatrix;
+import de.drremote.dsp408controller.core.net.DspClient.StoredChannelLink;
 import de.drremote.dsp408controller.core.net.DspFrameCodec;
 import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
@@ -109,6 +111,12 @@ final class DspRuntimeDtoMapper {
         var lowPass = crossoverFilter(crossover.lowPass());
         return new CrossoverDto(highPass, lowPass,
                 highPass != null && lowPass != null && controller.supportsCompactCrossoverLanWrites());
+    }
+
+    static ChannelLinkDto channelLink(StoredChannelLink stored) {
+        return new ChannelLinkDto(channelId(stored.channel()), stored.storedMask(),
+                stored.owner() == null ? null : channelId(stored.owner()),
+                stored.members().stream().map(DspRuntimeDtoMapper::channelId).toList());
     }
 
     CrossoverDto crossover(CompactCrossoverRecord record) {

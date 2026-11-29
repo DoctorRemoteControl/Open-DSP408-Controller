@@ -71,6 +71,10 @@ and limiter. The same controls are available through the API and shell.
 Edits require an independent channel and verified full-record readback.
 [Dynamics controls and readback](dsp408-parent/dsp408-http/README.md#compact-dsp-dynamics)
 
+On **DSP408 V0104**, **Channel links** reads the input and output groups
+over LAN or USB HID. It shows their owners, members and independent
+channels. [Link readback API](dsp408-parent/dsp408-http/README.md#dsp408-channel-links)
+
 On **DSP408 V0104 and V0104P**, opening **Crossover (read-only)** on any
 channel card reads its stored high-pass and low-pass settings over TCP or
 USB HID. The panel shows the frequency and active slope or bypass.

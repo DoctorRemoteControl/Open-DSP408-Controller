@@ -115,6 +115,10 @@ export class DspSession {
     return this.api.request(this._path(`/test-tone/${command}`,device),{method:'POST',body,timeout:20000});
   }
 
+  readChannelLinks(device=this.deviceId) {
+    return this.api.request(this._path('/links',device),{timeout:15000});
+  }
+
   readCrossover(channel,device=this.deviceId) {
     return this.api.request(this._path(`/channels/${encodeURIComponent(channel)}/crossover`,device),{timeout:15000});
   }

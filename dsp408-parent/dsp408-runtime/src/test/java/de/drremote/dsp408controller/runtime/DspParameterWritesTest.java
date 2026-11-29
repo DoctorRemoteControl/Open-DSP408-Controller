@@ -1300,6 +1300,53 @@ class DspParameterWritesTest {
     }
 
     @Test
+    void readsClassicLinkOwnersFromBothCompleteBanksAndInvalidatesOnlyTheBadBank() throws Exception {
+        int[] blocks = {3, 5, 8, 11, 13, 15, 17, 19, 21, 23, 26, 28};
+        int[] offsets = {4, 44, 34, 24, 28, 32, 36, 40, 44, 48, 2, 6};
+        int[] masks = {9, 2, 4, 0, 1, 130, 4, 8, 16, 32, 64, 0};
+        try (Peer peer = new Peer("DSP408 V0104", "auto", (socket, input, output) -> {
+            for (int attempt = 0; attempt < 3; attempt++) {
+                for (int row = 0; row < blocks.length; row++) {
+                    int selector = blocks[row];
+                    int size = selector == 28 ? (attempt == 2 ? 47 : 48) : 50;
+                    byte[] data = java.util.Arrays.copyOf(new byte[]{1, 0, (byte) (size + 2), 0x24, (byte) selector},
+                            size + 5);
+                    data[5 + offsets[row]] = (byte) (row == 1 && attempt == 1 ? 8 : masks[row]);
+                    assertBlockRead(read(input), selector);
+                    send(output, data);
+                }
+            }
+            assertNoRequest(socket, input, output);
+        })) {
+            var queries = new DspStateQueries(peer.controller, new DspRuntimeDtoMapper(peer.controller));
+            var rows = queries.channelLinks();
+            assertEquals(12, rows.size());
+            assertEquals("ina", rows.get(3).ownerId());
+            assertEquals(List.of("ina", "ind"), rows.get(3).memberIds());
+            assertEquals(0, rows.get(3).storedMask());
+            assertEquals("out2", rows.getLast().ownerId());
+            assertEquals(List.of("out2", "out8"), rows.getLast().memberIds());
+            assertEquals("out1", rows.get(4).ownerId());
+            assertEquals(List.of("out1"), rows.get(4).memberIds());
+
+            rows = queries.channelLinks();
+            assertTrue(rows.subList(0, 4).stream().allMatch(row -> row.ownerId() == null && row.memberIds().isEmpty()));
+            assertEquals(List.of("out2", "out8"), rows.getLast().memberIds());
+            assertThrows(IOException.class, queries::channelLinks);
+            peer.awaitScript();
+        }
+    }
+
+    @Test
+    void classicLinkReadbackRejectsAnUnknownFirmwareWithoutSendingARead() throws Exception {
+        try (Peer peer = new Peer("DSP408 V0103", "auto", DspParameterWritesTest::assertNoRequest)) {
+            var queries = new DspStateQueries(peer.controller, new DspRuntimeDtoMapper(peer.controller));
+            assertThrows(UnsupportedOperationException.class, queries::channelLinks);
+            peer.awaitScript();
+        }
+    }
+
+    @Test
     void crossoverReadbackRejectsAnUnknownClassicIdentityWithoutSendingARead() throws Exception {
         try (Peer peer = new Peer("DSP408 V0103", "auto", DspParameterWritesTest::assertNoRequest)) {
             var queries = new DspStateQueries(peer.controller, new DspRuntimeDtoMapper(peer.controller));

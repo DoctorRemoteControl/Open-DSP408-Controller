@@ -7,10 +7,64 @@ const cards=new Map(), drafts=new Map(), baselines=new Map();
 let structure='',filter='all',restoreFocus=null;
 const updates=new LiveUpdates(session);
 const renderTestTone=installTestTonePanel($('test-tone'),session);
+const renderLinkGroups=installLinkGroups($('channel-links'));
 const names={gain:'Gain',mute:'Mute',phase:'Phase',delay:'Delay'};
 const text=(element,value)=>{if(element.textContent!==String(value))element.textContent=String(value);};
 const format=(value,digits=1)=>typeof value==='number'&&Number.isFinite(value)?value.toFixed(digits).replace('-','−'):'—';
 const failure=error=>{if(!session.notice)session.notice={tone:'error',message:error.message};render();};
+
+function installLinkGroups(panel) {
+  const button=panel.querySelector('button'),status=panel.querySelector('[role="status"]');
+  const table=panel.querySelector('table'),body=table.tBodies[0];
+  let connection=null,attempt=0;
+  const clear=()=>{
+    table.hidden=true;
+    body.replaceChildren();
+    text(status,'');
+  };
+  const reset=()=>{
+    attempt++;
+    button.disabled=false;
+    clear();
+  };
+  const name=id=>session.channel(id)?.displayName??id;
+  const read=async()=>{
+    if(panel.hidden||!panel.open||button.disabled)return;
+    const revision=++attempt;
+    button.disabled=true;
+    clear();
+    text(status,'Reading link groups…');
+    try {
+      const {channels}=await session.readChannelLinks();
+      if(revision!==attempt)return;
+      const rows=channels.map(({channelId,ownerId,memberIds})=>{
+        const row=document.createElement('tr');
+        const members=!ownerId?'Unknown':memberIds.length===1?'Independent':memberIds.map(name).join(', ');
+        for(const value of [name(channelId),ownerId?name(ownerId):'—',members])text(row.insertCell(),value);
+        return row;
+      });
+      body.replaceChildren(...rows);
+      table.hidden=false;
+      text(status,'');
+    } catch {
+      if(revision===attempt)text(status,'Link groups could not be read');
+    } finally {
+      if(revision===attempt)button.disabled=false;
+    }
+  };
+  panel.addEventListener('toggle',()=>{if(panel.open)void read();else reset();});
+  button.addEventListener('click',read);
+  return ()=>{
+    const available=session.connected&&session.snapshotHealthy&&session.capabilities?.deviceVersion==='DSP408 V0104';
+    const current=available?`${session.generation}:${session.deviceId}:${session.instanceId}`:null;
+    panel.hidden=!available;
+    if(current!==connection){
+      connection=current;
+      panel.open=false;
+      reset();
+    }
+  };
+}
 
 function installCrossoverReadback(card,id) {
   const panel=card.querySelector('.crossover-readback');
@@ -445,6 +499,7 @@ function render() {
   $('cache-note').hidden=session.cache.phase!=='STALE';
   text($('cache-note'),'Changes do not wait for a full synchronization. Refresh reads all device settings only when you request it.');
   renderTestTone();
+  renderLinkGroups();
   ensureCards();for(const id of cards.keys())renderCard(id);
   for(const group of $('channels').children)group.hidden=filter!=='all'&&group.dataset.group!==filter;
   text($('channel-count'),cards.size||'—');
