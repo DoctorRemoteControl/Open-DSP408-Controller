@@ -40,8 +40,12 @@ export function createProcessing(s,current){
       gain_db:v.gainDb,type:Object.values(types)[v.type]??'unknown',bypass:v.bypass==null?null:v.bypass===1}))};
     const {values:v}=rows[0];
     if(kind==='crossover'){
-      const pass=band=>{const value=rows.find(r=>r.band===band)?.values??{};
-        return {frequency_hz:value.frequencyHz,mode:crossoverModes[value.mode]??null};};
+      const pass=band=>{
+        const row=rows.find(r=>r.band===band);
+        const value=row?.values??{};
+        return {frequency_hz:value.frequencyHz,mode:crossoverModes[value.mode]??null,
+          ...(row?.writable===false?{writable:false}:{})};
+      };
       return {channel,hp:pass(1),lp:pass(2)};
     }
     if(kind==='fir-mode')return {channel,mode:['iir','fir'][v.mode]??null};
