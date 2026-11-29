@@ -101,10 +101,14 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 	}
 
 	byte[] request(byte[] payload) throws IOException {
+        return request(payload, null);
+    }
+
+    byte[] request(byte[] payload, BooleanSupplier current) throws IOException {
         if (DspCommandPolicy.commandByte(payload) == 0x34) {
             throw new IllegalArgumentException("A captured gain command requires the verified USB entry point");
         }
-        return requestCaptured(payload, false, false, null, false, false);
+        return requestCaptured(payload, false, false, current, false, false);
     }
 
     byte[] requestUsbOut8Gain(byte[] payload, boolean interactive) throws IOException {

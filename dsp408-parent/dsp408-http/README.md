@@ -225,12 +225,15 @@ card or press **Read crossover**. Both input and output channels are supported.
 
 On DSP408 V0104 over LAN, `POST /api/v1/channels/{channelId}/crossover/hp`
 and the corresponding `/lp` endpoint support complete edits and the existing
-`/{field}` routes support partial edits. The controller reads both passes
-before editing, uses the stored values for fields omitted from the request,
-and verifies the selected and opposite filter after the DSP ACK. A mismatch
-or missing readback fails the operation and closes the session for
-reconnection. When clearing bypass without supplying a slope, the controller
-uses the session's remembered slope or falls back to LR −48 dB/octave.
+`/{field}` routes support partial edits. Before sending a write, the controller
+reads both passes and every link mask in the addressed input or output bank.
+The target must be independent and the link masks must describe valid groups.
+Partial edits use the stored values for fields omitted from the request. After
+the DSP ACK, the controller verifies the expected selected filter, the
+unchanged opposite filter and the unchanged link bank. A mismatch or missing
+readback closes the session for reconnection. When clearing bypass without
+supplying a slope, the controller uses the session's remembered slope or falls
+back to LR −48 dB/octave.
 
 ## Compact DSP crossover
 

@@ -74,8 +74,9 @@ Edits require an independent channel and verified full-record readback.
 On **DSP408 V0104 and V0104P**, opening **Crossover (read-only)** on any
 channel card reads its stored high-pass and low-pass settings over TCP or
 USB HID. The panel shows the frequency and active slope or bypass.
-On DSP408 V0104 over LAN, the existing API and shell crossover edits read
-both passes before writing and verify both again after the DSP ACK.
+On DSP408 V0104 over LAN, API and shell crossover edits require an
+independent channel. The controller verifies both filters and the entire
+input or output link bank after the DSP ACK.
 [Crossover readback and edits](dsp408-parent/dsp408-http/README.md#dsp408-crossover-readback)
 
 On **DSP408 V0104P**, the dynamics panel and individual API reads show the

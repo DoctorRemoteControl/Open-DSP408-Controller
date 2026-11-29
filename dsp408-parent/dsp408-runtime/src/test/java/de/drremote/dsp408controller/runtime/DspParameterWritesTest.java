@@ -1190,21 +1190,17 @@ class DspParameterWritesTest {
             byte[] data = java.util.Arrays.copyOf(new byte[]{1, 0, 52, 0x24, 0x0B}, 55);
             data[51] = (byte) 200;
             data[54] = 19;
-            assertBlockRead(read(input), 0x0B);
-            send(output, data);
+            serveClassicOut1Crossover(input, output, data);
             assertArrayEquals(bypass, read(input).payload());
             ack(output);
             data[51] = (byte) 170;
             data[54] = 0;
-            assertBlockRead(read(input), 0x0B);
-            send(output, data);
-            assertBlockRead(read(input), 0x0B);
-            send(output, data);
+            serveClassicOut1Crossover(input, output, data);
+            serveClassicOut1Crossover(input, output, data);
             assertArrayEquals(enabled, read(input).payload());
             ack(output);
             data[54] = 19;
-            assertBlockRead(read(input), 0x0B);
-            send(output, data);
+            serveClassicOut1Crossover(input, output, data);
         })) {
             var controller = peer.controller;
             var filters = new DspFilterCommands(controller, new DspRuntimeDtoMapper(controller));
@@ -1217,6 +1213,21 @@ class DspParameterWritesTest {
             assertEquals(CrossoverSlope.BS_48, state.slope());
             assertTrue(state.slopeConfirmedFromDevice());
             peer.awaitScript();
+        }
+    }
+
+    private static void serveClassicOut1Crossover(PushbackInputStream input, OutputStream output, byte[] pairBlock)
+            throws Exception {
+        assertBlockRead(read(input), 0x0B);
+        send(output, pairBlock);
+        int[] addresses = {678, 782, 886, 990, 1094, 1198, 1302, 1406};
+        for (int index = 0; index < addresses.length; index++) {
+            int block = addresses[index] / 50;
+            int size = block == 0x1C ? 48 : 50;
+            assertBlockRead(read(input), block);
+            byte[] data = java.util.Arrays.copyOf(new byte[]{1, 0, (byte) (size + 2), 0x24, (byte) block}, size + 5);
+            data[addresses[index] % 50 + 5] = (byte) (1 << index);
+            send(output, data);
         }
     }
 

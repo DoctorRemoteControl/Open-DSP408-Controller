@@ -378,15 +378,17 @@ class DspParameterSessionTest {
     void classicInputLowPassReadsAndPreservesItsActiveSlope(DspChannel channel, int block, int offset)
             throws Exception {
         try (Peer peer = new Peer((input, output) -> {
-            byte[] settings = new byte[50];
+            byte[] settings = classicCrossoverSettings();
             byte[] record = {13, 0, (byte) 200, 0, 20, 19};
-            System.arraycopy(record, 0, settings, offset, record.length);
-            serveCrossoverBlock(input, output, block, settings); // Explicit scan.
-            serveCrossoverBlock(input, output, block, settings); // Pre-write read.
+            int address = block * 50 + offset;
+            System.arraycopy(record, 0, settings, address, record.length);
+            serveClassicCrossoverBlocks(input, output, settings, block); // Explicit scan.
+            int[] selectors = block == 2 ? new int[]{2, 3, 5, 8, 11} : new int[]{3, 5, 8, 11};
+            serveClassicCrossoverBlocks(input, output, settings, selectors);
             assertArrayEquals(new byte[]{0, 1, 5, 0x31, (byte) channel.index(), (byte) 170, 0, 19}, read(input));
             write(output, new byte[]{1, 0, 1, 1});
-            settings[offset + 2] = (byte) 170;
-            serveCrossoverBlock(input, output, block, settings);
+            settings[address + 2] = (byte) 170;
+            serveClassicCrossoverBlocks(input, output, settings, selectors);
         })) {
             DspController controller = peer.connect();
             controller.scanParameterBlocks(List.of(block));
@@ -472,24 +474,142 @@ class DspParameterSessionTest {
 
     private static void serveOut2Crossover(PushbackInputStream input, OutputStream output, byte[] pair)
             throws Exception {
-        byte[] first = new byte[50];
-        byte[] second = new byte[50];
-        System.arraycopy(pair, 0, first, 48, 2);
-        System.arraycopy(pair, 2, second, 0, 4);
-        serveCrossoverBlock(input, output, 0x0D, first);
-        serveCrossoverBlock(input, output, 0x0E, second);
+        byte[] settings = classicCrossoverSettings();
+        System.arraycopy(pair, 0, settings, 698, pair.length);
+        settings[886] = 12; // Out3 and Out4 may be linked while Out2 is independent.
+        settings[990] = 0;
+        serveClassicOut2Crossover(input, output, settings);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "IN_A, 154, 294, false", "IN_B, 154, 294, false",
+            "OUT_1, 678, 782, true", "OUT_2, 678, 782, true"
+    })
+    void classicCrossoverRefusesLinkedLeadersAndFollowersBeforeTransmission(
+            DspChannel channel, int leader, int follower, boolean lowLevel) throws Exception {
+        byte[] settings = classicCrossoverSettings();
+        settings[leader] = 3;
+        settings[follower] = 0;
+        try (Peer peer = new Peer((input, output) -> {
+            switch (channel) {
+                case IN_A -> serveClassicCrossoverBlocks(input, output, settings, 2, 3, 5, 8, 11);
+                case IN_B -> serveClassicCrossoverBlocks(input, output, settings, 3, 5, 8, 11);
+                case OUT_1 -> serveClassicOut1Crossover(input, output, settings);
+                case OUT_2 -> serveClassicOut2Crossover(input, output, settings);
+                default -> throw new AssertionError(channel);
+            }
+            assertThrows(java.net.SocketTimeoutException.class, () -> read(input));
+        })) {
+            DspController controller = peer.connect();
+            var error = assertThrows(UnsupportedDspOperationException.class, () -> {
+                if (lowLevel) {
+                    client(controller).setCrossoverHighPass(channel, 1000, CrossoverSlope.LR_24, false);
+                } else {
+                    controller.setCrossoverLowPassFrequency(channel, 4000);
+                }
+            });
+            assertTrue(error.getMessage().contains("independent target"), error::getMessage);
+            assertTrue(controller.isConnected());
+        }
+    }
+
+    @Test
+    void classicCrossoverRefusesAnIndependentTargetWhenAnotherLinkWordIsInvalid() throws Exception {
+        byte[] settings = classicCrossoverSettings();
+        settings[1407] = 1; // Invalid high byte of the Out8 link word.
+        try (Peer peer = new Peer((input, output) -> {
+            serveClassicOut1Crossover(input, output, settings);
+            assertThrows(java.net.SocketTimeoutException.class, () -> read(input));
+        })) {
+            DspController controller = peer.connect();
+            assertThrows(UnsupportedDspOperationException.class,
+                    () -> controller.setCrossoverLowPass(DspChannel.OUT_1, 1000, CrossoverSlope.LR_24, false));
+            assertTrue(controller.isConnected());
+        }
+    }
+
+    @Test
+    void classicCrossoverRejectsAnAckWhenAnotherLinkGroupChanges() throws Exception {
+        byte[] settings = classicCrossoverSettings();
+        try (Peer peer = new Peer((input, output) -> {
+            serveClassicOut1Crossover(input, output, settings);
+            assertArrayEquals(new byte[]{0, 1, 5, 0x31, 4, (byte) 170, 0, 10}, read(input));
+            write(output, new byte[]{1, 0, 1, 1});
+            settings[596] = (byte) 170;
+            settings[599] = 10;
+            settings[1302] = (byte) 192; // Out7 leads the new Out7+Out8 group. Out1 is still independent.
+            settings[1406] = 0;
+            serveClassicOut1Crossover(input, output, settings);
+        })) {
+            DspController controller = peer.connect();
+            var error = assertThrows(IOException.class,
+                    () -> controller.setCrossoverLowPass(DspChannel.OUT_1, 1000, CrossoverSlope.LR_24, false));
+            assertTrue(error.getMessage().contains("link bank changed"), error::getMessage);
+            assertFalse(controller.isConnected());
+        }
+    }
+
+    @Test
+    void classicCrossoverRejectsATruncatedTailBeforeSending() throws Exception {
+        byte[] settings = classicCrossoverSettings();
+        try (Peer peer = new Peer((input, output) -> {
+            serveClassicOut1Crossover(input, output, Arrays.copyOf(settings, settings.length - 1));
+            assertThrows(java.net.SocketTimeoutException.class, () -> read(input));
+        })) {
+            DspController controller = peer.connect();
+            var error = assertThrows(IOException.class,
+                    () -> controller.setCrossoverLowPass(DspChannel.OUT_1, 1000, CrossoverSlope.LR_24, false));
+            assertTrue(error.getMessage().contains("48-byte parameter block reply for 0x1C"), error::getMessage);
+            assertTrue(controller.isConnected());
+        }
+    }
+
+    private static byte[] classicCrossoverSettings() {
+        int[] linkAddresses = {154, 294, 434, 574, 678, 782, 886, 990, 1094, 1198, 1302, 1406};
+        byte[] settings = new byte[1448];
+        for (int index = 0; index < linkAddresses.length; index++) {
+            settings[linkAddresses[index]] = (byte) (1 << (index < 4 ? index : index - 4));
+        }
+        return settings;
+    }
+
+    private static void serveClassicOut1CrossoverPair(PushbackInputStream input, OutputStream output, byte[] block)
+            throws Exception {
+        byte[] settings = classicCrossoverSettings();
+        System.arraycopy(block, 0, settings, 550, block.length);
+        serveClassicOut1Crossover(input, output, settings);
+    }
+
+    private static void serveClassicOut1Crossover(PushbackInputStream input, OutputStream output, byte[] settings)
+            throws Exception {
+        serveClassicCrossoverBlocks(input, output, settings, 11, 13, 15, 17, 19, 21, 23, 26, 28);
+    }
+
+    private static void serveClassicOut2Crossover(PushbackInputStream input, OutputStream output, byte[] settings)
+            throws Exception {
+        serveClassicCrossoverBlocks(input, output, settings, 13, 14, 15, 17, 19, 21, 23, 26, 28);
+    }
+
+    private static void serveClassicCrossoverBlocks(PushbackInputStream input, OutputStream output, byte[] settings,
+                                                    int... selectors) throws Exception {
+        for (int selector : selectors) {
+            int start = selector * 50;
+            serveCrossoverBlock(input, output, selector, Arrays.copyOfRange(settings, start,
+                    Math.min(start + 50, settings.length)));
+        }
     }
 
     @Test
     void lowLevelClientUsesTheV0104CodecOnClassicDsp408() throws Exception {
         try (Peer peer = new Peer((input, output) -> {
             byte[] settings = new byte[50];
-            serveCrossoverBlock(input, output, 0x0B, settings);
+            serveClassicOut1CrossoverPair(input, output, settings);
             assertArrayEquals(new byte[]{0, 1, 5, 0x32, 4, (byte) 171, 0, 19}, read(input));
             write(output, new byte[]{1, 0, 1, 1});
             settings[44] = (byte) 171;
             settings[48] = 19;
-            serveCrossoverBlock(input, output, 0x0B, settings);
+            serveClassicOut1CrossoverPair(input, output, settings);
         })) {
             client(peer.connect()).setCrossoverHighPass(DspChannel.OUT_1, 1011.61945, CrossoverSlope.BS_48, false);
         }
@@ -499,12 +619,12 @@ class DspParameterSessionTest {
     void classicCrossoverKeepsItsFiveByteBody() throws Exception {
         try (Peer peer = new Peer((input, output) -> {
             byte[] settings = new byte[50];
-            serveCrossoverBlock(input, output, 0x0B, settings);
+            serveClassicOut1CrossoverPair(input, output, settings);
             assertArrayEquals(new byte[]{0, 1, 5, 0x31, 0x04, (byte) 170, 0, 10}, read(input));
             write(output, new byte[]{1, 0, 1, 1});
             settings[46] = (byte) 170;
             settings[49] = 10;
-            serveCrossoverBlock(input, output, 0x0B, settings);
+            serveClassicOut1CrossoverPair(input, output, settings);
         })) {
             peer.connect().setCrossoverLowPass(DspChannel.OUT_1, 1000.0, CrossoverSlope.LR_24, false);
         }
@@ -527,18 +647,18 @@ class DspParameterSessionTest {
     void lowLevelV0104CrossoverRetainsBothShortWriteCommandsAndVerifiesThem() throws Exception {
         try (Peer peer = new Peer((input, output) -> {
             byte[] settings = new byte[50];
-            serveCrossoverBlock(input, output, 0x0B, settings);
+            serveClassicOut1CrossoverPair(input, output, settings);
             assertArrayEquals(new byte[]{0, 1, 5, 0x32, 0x04, (byte) 170, 0, 10}, read(input));
             write(output, new byte[]{1, 0, 1, 1});
             settings[44] = (byte) 170;
             settings[48] = 10;
-            serveCrossoverBlock(input, output, 0x0B, settings);
-            serveCrossoverBlock(input, output, 0x0B, settings);
+            serveClassicOut1CrossoverPair(input, output, settings);
+            serveClassicOut1CrossoverPair(input, output, settings);
             assertArrayEquals(new byte[]{0, 1, 5, 0x31, 0x04, (byte) 170, 0, 10}, read(input));
             write(output, new byte[]{1, 0, 1, 1});
             settings[46] = (byte) 170;
             settings[49] = 10;
-            serveCrossoverBlock(input, output, 0x0B, settings);
+            serveClassicOut1CrossoverPair(input, output, settings);
         })) {
             DspClient client = client(peer.connect());
             client.setCrossoverHighPass(DspChannel.OUT_1, 1000.0, CrossoverSlope.LR_24, false);
@@ -550,10 +670,10 @@ class DspParameterSessionTest {
     void lowLevelV0104CrossoverRejectsAnAckWithoutTheSelectedChange() throws Exception {
         try (Peer peer = new Peer((input, output) -> {
             byte[] unchanged = new byte[50];
-            serveCrossoverBlock(input, output, 0x0B, unchanged);
+            serveClassicOut1CrossoverPair(input, output, unchanged);
             assertArrayEquals(new byte[]{0, 1, 5, 0x32, 4, (byte) 170, 0, 10}, read(input));
             write(output, new byte[]{1, 0, 1, 1});
-            serveCrossoverBlock(input, output, 0x0B, unchanged);
+            serveClassicOut1CrossoverPair(input, output, unchanged);
         })) {
             DspClient client = client(peer.connect());
             assertThrows(IOException.class,
@@ -689,18 +809,18 @@ class DspParameterSessionTest {
         settings[47] = 1;
         try (Peer peer = new Peer((input, output) -> {
             serveCrossoverBlock(input, output, 0x0B, settings); // Explicit scan.
-            serveCrossoverBlock(input, output, 0x0B, settings);
+            serveClassicOut1CrossoverPair(input, output, settings);
             assertArrayEquals(new byte[]{0, 1, 5, 0x32, 4, (byte) 170, 0, 20}, read(input));
             write(output, new byte[]{1, 0, 1, 1});
             settings[44] = (byte) 170;
             settings[48] = 20;
-            serveCrossoverBlock(input, output, 0x0B, settings);
-            serveCrossoverBlock(input, output, 0x0B, settings);
+            serveClassicOut1CrossoverPair(input, output, settings);
+            serveClassicOut1CrossoverPair(input, output, settings);
             assertArrayEquals(new byte[]{0, 1, 5, 0x31, 4, (byte) 171, 0, 0}, read(input));
             write(output, new byte[]{1, 0, 1, 1});
             settings[46] = (byte) 171;
             settings[47] = 0;
-            serveCrossoverBlock(input, output, 0x0B, settings);
+            serveClassicOut1CrossoverPair(input, output, settings);
         })) {
             DspController controller = peer.connect();
             controller.scanParameterBlocks(List.of(0x0B));

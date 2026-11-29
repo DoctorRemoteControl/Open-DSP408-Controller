@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.ToIntFunction;
 import java.util.function.UnaryOperator;
 
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
@@ -278,8 +279,13 @@ public final class DspClient implements Closeable {
     }
 
     private byte[] readExactParameterBlockData(int blockIndex, int dataLength) throws IOException {
+        return readExactParameterBlockData(blockIndex, dataLength, null);
+    }
+
+    private byte[] readExactParameterBlockData(int blockIndex, int dataLength, BooleanSupplier current)
+            throws IOException {
         byte[] request = DspProtocol.readParameterBlock(blockIndex);
-        return exactParameterBlockData(request, commandDispatcher.request(request), dataLength);
+        return exactParameterBlockData(request, commandDispatcher.request(request, current), dataLength);
     }
 
     private static byte[] exactParameterBlockData(byte[] request, byte[] response, int dataLength) throws IOException {
@@ -628,7 +634,7 @@ public final class DspClient implements Closeable {
         }
     }
 
-    /** Sends one classic LAN edit and checks the entire high-pass and low-pass record. */
+    /** Sends one classic LAN edit to an independent channel and verifies both filters and its whole link bank. */
     public CrossoverWrite writeVerifiedDsp408V0104Crossover(DspChannel channel, boolean highPass,
                                                             UnaryOperator<CompactCrossoverRecord.Filter> edit,
                                                             BooleanSupplier sessionCurrent) throws IOException {
@@ -639,7 +645,13 @@ public final class DspClient implements Closeable {
             }
             long generation = connectionGeneration;
             BooleanSupplier current = settingsSession(firmware, generation, sessionCurrent);
-            CompactCrossoverRecord before = readDsp408CrossoverPair(channel, current);
+            var bank = channelBank(List.of(DspChannel.values()), channel);
+            var context = readDsp408CrossoverContext(channel, bank, current);
+            if (!context.bank().hasIndependentTarget()) {
+                throw new UnsupportedDspOperationException(
+                        "DSP408 V0104 crossover edits require an independent target and valid bank links");
+            }
+            CompactCrossoverRecord before = context.filters();
             if (!before.highPass().valid() || !before.lowPass().valid()) {
                 throw new UnsupportedDspOperationException("Stored crossover selectors are outside the editor range");
             }
@@ -650,7 +662,11 @@ public final class DspClient implements Closeable {
             byte[] payload = DspProtocol.buildCrossoverRaw(channel, highPass, target.frequency(), slope, bypass);
             try {
                 commandDispatcher.requestAcknowledgedWrite(payload, current);
-                CompactCrossoverRecord after = readDsp408CrossoverPair(channel, current);
+                var readback = readDsp408CrossoverContext(channel, bank, current);
+                if (!readback.bank().words().equals(context.bank().words())) {
+                    throw new IOException("DSP link bank changed during crossover readback");
+                }
+                CompactCrossoverRecord after = readback.filters();
                 if (!after.equals(before.withFilter(highPass, target))) {
                     throw new IOException("DSP crossover readback did not confirm the selected and opposite filters");
                 }
@@ -660,6 +676,25 @@ public final class DspClient implements Closeable {
                 throw error;
             }
         }
+    }
+
+    private record Dsp408CrossoverContext(CompactCrossoverRecord filters, ChannelLinkBank bank) { }
+
+    private Dsp408CrossoverContext readDsp408CrossoverContext(DspChannel channel, List<DspChannel> bank,
+                                                             BooleanSupplier current) throws IOException {
+        int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+        var selectors = new TreeSet<Integer>();
+        for (int block : Dsp408V0104pSettings.crossoverBlocks(channel)) selectors.add(block);
+        for (var member : bank) selectors.add(Dsp408V0104pSettings.linkAddress(member) / blockSize);
+
+        Map<Integer, byte[]> blocks = new HashMap<>();
+        for (int block : selectors) {
+            int size = block == Dsp408V0104pSettings.FINAL_BLOCK ? Dsp408V0104pSettings.FINAL_BLOCK_SIZE : blockSize;
+            blocks.put(block, readExactParameterBlockData(block, size, current));
+        }
+        if (!current.getAsBoolean()) throw new IOException("DSP connection changed during crossover readback");
+        return new Dsp408CrossoverContext(Dsp408V0104pSettings.crossover(blocks, channel),
+                ChannelLinkBank.read(bank, channel, Dsp408V0104pSettings::linkAddress, blocks));
     }
 
     private CompactCrossoverRecord readDsp408CrossoverPair(DspChannel channel, BooleanSupplier current)
@@ -898,7 +933,7 @@ public final class DspClient implements Closeable {
             var replies = readCompactBlocks(profile, blocks, current);
             Map<DspChannel, CompactPeq.Snapshot> snapshots = new HashMap<>();
             for (var channel : channels) {
-                var context = compactWriteContext(profile, channelBank(profile, channel), channel, replies);
+                var context = compactWriteContext(profile, channelBank(channels, channel), channel, replies);
                 snapshots.put(channel, context.peq(profile, channel));
             }
             return snapshots;
@@ -969,7 +1004,7 @@ public final class DspClient implements Closeable {
             }
             int targetWord = value;
             if (scalar == CompactScalar.MUTE) {
-                int bit = 1 << before.targetIndex();
+                int bit = 1 << before.bank().targetIndex();
                 targetWord = value == 0 ? before.word(address) & ~bit : before.word(address) | bit;
             }
             byte[] payload = scalar.buildWrite(profile.channelSelector(channel), value);
@@ -1037,14 +1072,14 @@ public final class DspClient implements Closeable {
     private CompactWriteContext readCompactWriteContext(ClassicMeterOnlyProfile profile, DspChannel channel,
                                                         Set<Integer> dataBlocks, BooleanSupplier current) throws IOException {
         int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
-        var bank = channelBank(profile, channel);
+        var bank = channelBank(profile.channels(), channel);
         var blocks = new TreeSet<>(dataBlocks);
         for (var member : bank) blocks.add(profile.linkAddress(member) / blockSize);
         return compactWriteContext(profile, bank, channel, readCompactBlocks(profile, blocks, current));
     }
 
-    private static List<DspChannel> channelBank(ClassicMeterOnlyProfile profile, DspChannel channel) {
-        return profile.channels().stream().filter(member -> CompactPeq.isInput(member) == CompactPeq.isInput(channel))
+    private static List<DspChannel> channelBank(List<DspChannel> channels, DspChannel channel) {
+        return channels.stream().filter(member -> CompactPeq.isInput(member) == CompactPeq.isInput(channel))
                 .toList();
     }
 
@@ -1063,16 +1098,14 @@ public final class DspClient implements Closeable {
 
     private static CompactWriteContext compactWriteContext(ClassicMeterOnlyProfile profile, List<DspChannel> bank,
                                                             DspChannel channel, Map<Integer, byte[]> replies) {
-        int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
-        List<Integer> links = new ArrayList<>(bank.size());
-        for (var member : bank) {
-            int link = profile.linkAddress(member);
-            links.add(CompactCrossoverRecord.readWord(replies.get(link / blockSize), link % blockSize));
-        }
-        return new CompactWriteContext(replies, List.copyOf(links), bank.indexOf(channel));
+        return new CompactWriteContext(replies, ChannelLinkBank.read(bank, channel, profile::linkAddress, replies));
     }
 
-    private record CompactWriteContext(Map<Integer, byte[]> blocks, List<Integer> links, int targetIndex) {
+    private record CompactWriteContext(Map<Integer, byte[]> blocks, ChannelLinkBank bank) {
+        List<Integer> links() {
+            return bank.words();
+        }
+
         CompactCrossoverRecord filters(int address) {
             int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
             return CompactCrossoverRecord.read(blocks.get(address / blockSize), address % blockSize);
@@ -1101,21 +1134,38 @@ public final class DspClient implements Closeable {
         }
 
         boolean hasIndependentTarget() {
-            if (links.get(targetIndex) != (1 << targetIndex)) return false;
+            return bank.hasIndependentTarget();
+        }
+    }
+
+    private record ChannelLinkBank(List<Integer> words, int targetIndex) {
+        static ChannelLinkBank read(List<DspChannel> members, DspChannel channel, ToIntFunction<DspChannel> address,
+                                    Map<Integer, byte[]> replies) {
+            int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+            List<Integer> words = new ArrayList<>(members.size());
+            for (var member : members) {
+                int link = address.applyAsInt(member);
+                words.add(CompactCrossoverRecord.readWord(replies.get(link / blockSize), link % blockSize));
+            }
+            return new ChannelLinkBank(List.copyOf(words), members.indexOf(channel));
+        }
+
+        boolean hasIndependentTarget() {
+            if (words.get(targetIndex) != (1 << targetIndex)) return false;
             int assigned = 0;
-            for (int index = 0; index < links.size(); index++) {
-                int mask = links.get(index);
+            for (int index = 0; index < words.size(); index++) {
+                int mask = words.get(index);
                 if (mask == 0) continue;
                 int owner = 1 << index;
                 // In each group the first channel owns the mask. Its followers use zero.
                 if ((mask & owner) == 0 || (mask & (owner - 1)) != 0 || (mask & assigned) != 0) return false;
                 assigned |= mask;
             }
-            return assigned == (1 << links.size()) - 1;
+            return assigned == (1 << words.size()) - 1;
         }
     }
 
-    /** Edits a classic DSP408 high-pass and verifies the pair on V0104. */
+    /** Edits a classic DSP408 high-pass and verifies both filters and links on V0104. */
     public void setCrossoverHighPass(DspChannel channel,
                                      double frequencyHz,
                                      CrossoverSlope slope,
@@ -1123,7 +1173,7 @@ public final class DspClient implements Closeable {
         setClassicCrossover(channel, true, frequencyHz, slope, bypass);
     }
 
-    /** Edits a classic DSP408 low-pass and verifies the pair on V0104. */
+    /** Edits a classic DSP408 low-pass and verifies both filters and links on V0104. */
     public void setCrossoverLowPass(DspChannel channel,
                                     double frequencyHz,
                                     CrossoverSlope slope,

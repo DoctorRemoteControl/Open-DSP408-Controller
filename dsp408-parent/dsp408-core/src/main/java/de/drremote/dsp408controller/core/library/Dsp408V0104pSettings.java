@@ -7,10 +7,11 @@ import java.util.stream.IntStream;
 
 import de.drremote.dsp408controller.core.protocol.DspChannel;
 
-/** DSP408 V0104 and V0104P crossover layout, plus V0104P dynamics. */
+/** DSP408 V0104 and V0104P settings layout. */
 public final class Dsp408V0104pSettings {
-    public static final TestToneReadSpec TEST_TONE = new TestToneReadSpec(0x1C, 36, 38);
+    public static final int FINAL_BLOCK = 0x1C;
     public static final int FINAL_BLOCK_SIZE = 48;
+    public static final TestToneReadSpec TEST_TONE = new TestToneReadSpec(FINAL_BLOCK, 36, 38);
     private static final int BLOCK_SIZE = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
     private static final int CROSSOVER_SIZE = 6;
     private static final List<Integer> BLOCKS = Arrays.stream(DspChannel.values())
@@ -27,6 +28,10 @@ public final class Dsp408V0104pSettings {
 
     public static int[] crossoverBlocks(DspChannel channel) {
         return recordBlocks(crossoverAddress(channel), CROSSOVER_SIZE).toArray();
+    }
+
+    public static int linkAddress(DspChannel channel) {
+        return crossoverAddress(channel) + (isInput(channel) ? 12 : 84);
     }
 
     public static int[] dynamicsBlocks(DspChannel channel) {
