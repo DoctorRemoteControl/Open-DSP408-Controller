@@ -301,7 +301,7 @@ public final class DspClient implements Closeable {
     public CompactTestToneSettings readCompactTestTone(String firmware, BooleanSupplier sessionCurrent) throws IOException {
         synchronized (compactWriteLock) {
             var block = compactTestToneBlock(firmware);
-            return readTestToneBlock(block, testToneSession(firmware, connectionGeneration, sessionCurrent));
+            return readTestToneBlock(block, settingsSession(firmware, connectionGeneration, sessionCurrent));
         }
     }
 
@@ -312,7 +312,7 @@ public final class DspClient implements Closeable {
                 throw new UnsupportedDspOperationException("DSP408 V0104P is required");
             }
             return readTestToneBlock(DSP408_TEST_TONE,
-                    testToneSession("DSP408 V0104P", connectionGeneration, sessionCurrent));
+                    settingsSession("DSP408 V0104P", connectionGeneration, sessionCurrent));
         }
     }
 
@@ -320,7 +320,7 @@ public final class DspClient implements Closeable {
         synchronized (compactWriteLock) {
             requireDsp408V0104TestTone();
             return readTestToneBlock(DSP408_TEST_TONE,
-                    testToneSession("DSP408 V0104", connectionGeneration, sessionCurrent));
+                    settingsSession("DSP408 V0104", connectionGeneration, sessionCurrent));
         }
     }
 
@@ -339,7 +339,7 @@ public final class DspClient implements Closeable {
         return new TestToneBlock(profile.peqTailBlock(), profile.peqTailSize(), sourceOffset, sourceOffset + 2);
     }
 
-    private BooleanSupplier testToneSession(String firmware, long generation, BooleanSupplier sessionCurrent) {
+    private BooleanSupplier settingsSession(String firmware, long generation, BooleanSupplier sessionCurrent) {
         return () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
                 && sessionCurrent.getAsBoolean();
     }
@@ -373,7 +373,7 @@ public final class DspClient implements Closeable {
     private byte[] writeVerifiedTestTone(String firmware, TestToneBlock block, int source, Integer newSelector,
                                          boolean compact, BooleanSupplier sessionCurrent) throws IOException {
         long generation = connectionGeneration;
-        BooleanSupplier current = testToneSession(firmware, generation, sessionCurrent);
+        BooleanSupplier current = settingsSession(firmware, generation, sessionCurrent);
         int selector;
         if (newSelector == null) {
             DspProtocol.buildTestToneSource(source); // Validate the source before reading.
@@ -613,6 +613,64 @@ public final class DspClient implements Closeable {
 
     public void setMatrixCrosspointGain(DspChannel output, DspChannel input, double db) throws IOException {
 		levelRoutingCommands.setMatrixCrosspointGain(output, input, db);
+    }
+
+    public record CrossoverWrite(byte[] payload, CompactCrossoverRecord before, CompactCrossoverRecord after) { }
+
+    public CompactCrossoverRecord readDsp408Crossover(String firmware, DspChannel channel,
+                                                      BooleanSupplier sessionCurrent) throws IOException {
+        synchronized (compactWriteLock) {
+            if (!("DSP408 V0104".equals(firmware) || "DSP408 V0104P".equals(firmware))
+                    || !firmware.equals(handshakeDeviceVersion)) {
+                throw new UnsupportedDspOperationException("Crossover readback requires DSP408 V0104 or V0104P");
+            }
+            return readDsp408CrossoverPair(channel, settingsSession(firmware, connectionGeneration, sessionCurrent));
+        }
+    }
+
+    /** Sends one classic LAN edit and checks the entire high-pass and low-pass record. */
+    public CrossoverWrite writeVerifiedDsp408V0104Crossover(DspChannel channel, boolean highPass,
+                                                            UnaryOperator<CompactCrossoverRecord.Filter> edit,
+                                                            BooleanSupplier sessionCurrent) throws IOException {
+        synchronized (compactWriteLock) {
+            String firmware = "DSP408 V0104";
+            if (usesUsb() || meterOnlyProfile != null || !firmware.equals(handshakeDeviceVersion)) {
+                throw new UnsupportedDspOperationException("Checked DSP408 V0104 crossover writes require LAN");
+            }
+            long generation = connectionGeneration;
+            BooleanSupplier current = settingsSession(firmware, generation, sessionCurrent);
+            CompactCrossoverRecord before = readDsp408CrossoverPair(channel, current);
+            if (!before.highPass().valid() || !before.lowPass().valid()) {
+                throw new UnsupportedDspOperationException("Stored crossover selectors are outside the editor range");
+            }
+            var target = edit.apply(before.filter(highPass));
+            if (!target.valid()) throw new IllegalArgumentException("Crossover selector outside the editor range");
+            boolean bypass = target.mode() == 0;
+            CrossoverSlope slope = bypass ? null : CrossoverSlope.fromRaw(target.mode());
+            byte[] payload = DspProtocol.buildCrossoverRaw(channel, highPass, target.frequency(), slope, bypass);
+            try {
+                commandDispatcher.requestAcknowledgedWrite(payload, current);
+                CompactCrossoverRecord after = readDsp408CrossoverPair(channel, current);
+                if (!after.equals(before.withFilter(highPass, target))) {
+                    throw new IOException("DSP crossover readback did not confirm the selected and opposite filters");
+                }
+                return new CrossoverWrite(payload, before, after);
+            } catch (IOException | RuntimeException error) {
+                invalidateCompactWriteSession(generation);
+                throw error;
+            }
+        }
+    }
+
+    private CompactCrossoverRecord readDsp408CrossoverPair(DspChannel channel, BooleanSupplier current)
+            throws IOException {
+        if (!current.getAsBoolean()) throw new IOException("DSP connection changed before crossover readback");
+        Map<Integer, byte[]> blocks = new HashMap<>();
+        for (int block : Dsp408V0104pSettings.crossoverBlocks(channel)) {
+            blocks.put(block, readFullParameterBlockData(block));
+            if (!current.getAsBoolean()) throw new IOException("DSP connection changed during crossover readback");
+        }
+        return Dsp408V0104pSettings.crossover(blocks, channel);
     }
 
     /** Sends one checked LAN edit after reading the active crossover and the entire selected link bank. */
@@ -1057,7 +1115,7 @@ public final class DspClient implements Closeable {
         }
     }
 
-    /** Sends a classic DSP408 high-pass write. FIR408 writes require DspController's readback context. */
+    /** Edits a classic DSP408 high-pass and verifies the pair on V0104. */
     public void setCrossoverHighPass(DspChannel channel,
                                      double frequencyHz,
                                      CrossoverSlope slope,
@@ -1065,7 +1123,7 @@ public final class DspClient implements Closeable {
         setClassicCrossover(channel, true, frequencyHz, slope, bypass);
     }
 
-    /** Sends a classic DSP408 low-pass write. FIR408 writes require DspController's readback context. */
+    /** Edits a classic DSP408 low-pass and verifies the pair on V0104. */
     public void setCrossoverLowPass(DspChannel channel,
                                     double frequencyHz,
                                     CrossoverSlope slope,
@@ -1080,15 +1138,20 @@ public final class DspClient implements Closeable {
         if (!isConnected()) {
             throw new IllegalStateException("DSP is not connected");
         }
-        if (version == null || !version.startsWith("DSP408 ")) {
-            throw new UnsupportedOperationException("Classic crossover writes require a DSP408 handshake. "
-                    + "Use DspController for FIR408 crossover writes.");
+        if (version == null || !version.startsWith("DSP408 ") || "DSP408 V0104P".equals(version)) {
+            throw new UnsupportedDspOperationException("Classic crossover writes require a writable DSP408 profile");
         }
         if (!Double.isFinite(frequencyHz)) {
             throw new IllegalArgumentException("Crossover frequency must be finite");
         }
-        var codec = "DSP408 V0104".equals(version) ? DspCodecRegistry.v0104CrossoverFrequency()
-                : DspCodecRegistry.peqFrequency();
+        if (!bypass && slope == null) throw new IllegalArgumentException("Crossover slope is required when bypass is off");
+        if ("DSP408 V0104".equals(version)) {
+            int raw = DspCodecRegistry.v0104CrossoverFrequency().doubleToRaw(frequencyHz);
+            var target = new CompactCrossoverRecord.Filter(raw, bypass ? 0 : slope.rawValue());
+            writeVerifiedDsp408V0104Crossover(channel, highPass, previous -> target, () -> generation == connectionGeneration);
+            return;
+        }
+        var codec = DspCodecRegistry.peqFrequency();
         byte[] payload = DspProtocol.buildCrossoverRaw(channel, highPass, codec.doubleToRaw(frequencyHz), slope, bypass);
         commandDispatcher.sendWhileCurrent(payload, () -> generation == connectionGeneration);
     }

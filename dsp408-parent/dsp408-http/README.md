@@ -223,6 +223,15 @@ card or press **Read crossover**. Both input and output channels are supported.
 `frequencyHz` and returns `slope: null`. An invalid pass is returned as
 `null`.
 
+On DSP408 V0104 over LAN, `POST /api/v1/channels/{channelId}/crossover/hp`
+and the corresponding `/lp` endpoint support complete edits and the existing
+`/{field}` routes support partial edits. The controller reads both passes
+before editing, uses the stored values for fields omitted from the request,
+and verifies the selected and opposite filter after the DSP ACK. A mismatch
+or missing readback fails the operation and closes the session for
+reconnection. When clearing bypass without supplying a slope, the controller
+uses the session's remembered slope or falls back to LR −48 dB/octave.
+
 ## Compact DSP crossover
 
 On DSP204 and DSP206 V0104 and V0104P, `GET /api/v1/channels/{channelId}`

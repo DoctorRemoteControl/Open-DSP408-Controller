@@ -71,6 +71,12 @@ final class DspCrossoverCommands {
             }
             return writeFir(session, channel, highPass, frequencyHz, slope, bypass);
         }
+        if ("DSP408 V0104".equals(firmware)) {
+            return writeV0104(session, channel, highPass, frequencyHz, slope, bypass);
+        }
+        if ("DSP408 V0104P".equals(firmware)) {
+            throw new UnsupportedDspOperationException("DSP408 V0104P crossover settings are read-only");
+        }
         return writeClassic(session, channel, highPass, frequencyHz, slope, bypass);
     }
 
@@ -109,6 +115,42 @@ final class DspCrossoverCommands {
         }
         return new CompactCrossoverRecord.Filter(DspCodecRegistry.v0104CrossoverFrequency().doubleToRaw(frequency),
                 bypass ? 0 : slope.rawValue());
+    }
+
+    private byte[] writeV0104(DspParameterSession session, DspChannel channel, boolean highPass,
+                               Double frequencyHz, CrossoverSlope slope, Boolean bypass) throws IOException {
+        if (frequencyHz != null && Boolean.FALSE.equals(bypass) && slope == null) {
+            throw new IllegalArgumentException("Crossover slope is required when bypass is off");
+        }
+        var codec = DspCodecRegistry.v0104CrossoverFrequency();
+        var result = session.writeVerifiedDsp408V0104Crossover(channel, highPass, previous -> {
+            int frequency = frequencyHz == null ? previous.frequency() : codec.doubleToRaw(frequencyHz);
+            boolean targetBypass = bypass == null ? previous.mode() == 0 : bypass;
+            if (targetBypass) return new CompactCrossoverRecord.Filter(frequency, 0);
+            if (slope != null) return new CompactCrossoverRecord.Filter(frequency, slope.rawValue());
+            if (previous.mode() != 0) return new CompactCrossoverRecord.Filter(frequency, previous.mode());
+            CrossoverSlope remembered = filterState(channel, highPass).slope();
+            return new CompactCrossoverRecord.Filter(frequency,
+                    (remembered == null ? CrossoverSlope.LR_48 : remembered).rawValue());
+        });
+        session.publishIfCurrent(() -> {
+            String source = "verified DSP408 V0104 crossover readback";
+            var hp = result.after().highPass();
+            var lp = result.after().lowPass();
+            state.markCrossoverHighPassFromDevice(channel, codec.rawToDouble(hp.frequency()),
+                    hp.mode() == 0 ? null : CrossoverSlope.fromRaw(hp.mode()), hp.mode() == 0, source);
+            state.markCrossoverLowPassFromDevice(channel, codec.rawToDouble(lp.frequency()),
+                    lp.mode() == 0 ? null : CrossoverSlope.fromRaw(lp.mode()), lp.mode() == 0, source);
+            if (result.after().filter(highPass).mode() == 0) {
+                int previousMode = result.before().filter(highPass).mode();
+                CrossoverSlope preferred = slope != null ? slope
+                        : previousMode == 0 ? null : CrossoverSlope.fromRaw(previousMode);
+                if (preferred != null) {
+                    filterState(channel, highPass).updateSlope(preferred, "remembered while bypassed", false);
+                }
+            }
+        });
+        return result.payload();
     }
 
     private byte[] writeClassic(DspParameterSession session, DspChannel channel, boolean highPass,

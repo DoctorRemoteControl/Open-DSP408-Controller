@@ -1187,14 +1187,26 @@ class DspParameterWritesTest {
         byte[] bypass = hex.parseHex("00 01 05 31 04 aa 00 00");
         byte[] enabled = hex.parseHex("00 01 05 31 04 aa 00 13");
         try (Peer peer = new Peer("DSP408 V0104", "auto", (socket, input, output) -> {
+            byte[] data = java.util.Arrays.copyOf(new byte[]{1, 0, 52, 0x24, 0x0B}, 55);
+            data[51] = (byte) 200;
+            data[54] = 19;
+            assertBlockRead(read(input), 0x0B);
+            send(output, data);
             assertArrayEquals(bypass, read(input).payload());
             ack(output);
+            data[51] = (byte) 170;
+            data[54] = 0;
+            assertBlockRead(read(input), 0x0B);
+            send(output, data);
+            assertBlockRead(read(input), 0x0B);
+            send(output, data);
             assertArrayEquals(enabled, read(input).payload());
             ack(output);
+            data[54] = 19;
+            assertBlockRead(read(input), 0x0B);
+            send(output, data);
         })) {
             var controller = peer.controller;
-            controller.state().markCrossoverLowPassFromDevice(DspChannel.OUT_1, 2000.0,
-                    CrossoverSlope.BS_48, false, "test");
             var filters = new DspFilterCommands(controller, new DspRuntimeDtoMapper(controller));
             var state = controller.state().crossover(DspChannel.OUT_1).lowPass();
 
@@ -1202,6 +1214,8 @@ class DspParameterWritesTest {
             assertEquals(CrossoverSlope.BS_48, state.slope());
             assertFalse(state.slopeConfirmedFromDevice());
             assertArrayEquals(enabled, hex.parseHex(filters.setCrossoverLowPassBypass("Out1", false).payloadHex()));
+            assertEquals(CrossoverSlope.BS_48, state.slope());
+            assertTrue(state.slopeConfirmedFromDevice());
             peer.awaitScript();
         }
     }

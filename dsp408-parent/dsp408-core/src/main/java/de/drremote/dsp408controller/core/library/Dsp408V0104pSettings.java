@@ -12,7 +12,7 @@ public final class Dsp408V0104pSettings {
     public static final TestToneReadSpec TEST_TONE = new TestToneReadSpec(0x1C, 36, 38);
     public static final int FINAL_BLOCK_SIZE = 48;
     private static final int BLOCK_SIZE = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
-    public static final int CROSSOVER_SIZE = 6;
+    private static final int CROSSOVER_SIZE = 6;
     private static final List<Integer> BLOCKS = Arrays.stream(DspChannel.values())
             .flatMapToInt(channel -> IntStream.concat(
                     recordBlocks(crossoverAddress(channel), CROSSOVER_SIZE),
@@ -23,6 +23,10 @@ public final class Dsp408V0104pSettings {
 
     public static List<Integer> blocks() {
         return BLOCKS;
+    }
+
+    public static int[] crossoverBlocks(DspChannel channel) {
+        return recordBlocks(crossoverAddress(channel), CROSSOVER_SIZE).toArray();
     }
 
     public static int[] dynamicsBlocks(DspChannel channel) {
@@ -39,7 +43,7 @@ public final class Dsp408V0104pSettings {
         return record == null ? null : CompactDynamics.read(record, 0, isInput(channel), false);
     }
 
-    public static int crossoverAddress(DspChannel channel) {
+    private static int crossoverAddress(DspChannel channel) {
         return isInput(channel) ? 142 + 140 * channel.index() : 594 + 104 * outputIndex(channel);
     }
 

@@ -971,7 +971,7 @@ public final class DspController {
 
 	/**
 	 * Writes a complete or partial crossover change and returns the transmitted payload.
-	 * A null setting retains its current value. FIR408 returns after verified readback.
+	 * A null setting retains its current value. DSP408 V0104 and FIR408 return after verified readback.
 	 */
 	public byte[] writeCrossover(DspChannel channel, boolean highPass, Double frequencyHz,
 			CrossoverSlope slope, Boolean bypass) throws IOException {

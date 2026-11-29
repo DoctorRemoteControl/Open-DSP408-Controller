@@ -4,13 +4,13 @@ import java.io.IOException;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
+import java.util.function.UnaryOperator;
 
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
 import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
 import de.drremote.dsp408controller.core.library.CompactCrossoverRecord;
 import de.drremote.dsp408controller.core.library.CompactScalar;
 import de.drremote.dsp408controller.core.library.DspFieldLocation;
-import de.drremote.dsp408controller.core.library.Dsp408V0104pSettings;
 import de.drremote.dsp408controller.core.library.MuteReadSpec;
 import de.drremote.dsp408controller.core.library.PeqFieldLocation;
 import de.drremote.dsp408controller.core.net.DspClient;
@@ -380,14 +380,19 @@ public final class DspParameterSession {
     CompactCrossoverRecord readDsp408Crossover(DspChannel channel) throws IOException {
         synchronized (firWriteLock) {
             requireConnectedSession();
-            String firmware = catalog.deviceVersion();
-            if (catalog.library().hasFirFeatures()
-                    || !("DSP408 V0104".equals(firmware) || "DSP408 V0104P".equals(firmware))) {
-                throw new UnsupportedDspOperationException("Crossover readback requires DSP408 V0104 or V0104P");
+            if (catalog.library().hasFirFeatures()) {
+                throw new UnsupportedDspOperationException("Crossover readback requires the ordinary DSP408 library");
             }
-            byte[] record = readFreshRecord(Dsp408V0104pSettings.crossoverAddress(channel),
-                    Dsp408V0104pSettings.CROSSOVER_SIZE, true);
-            return CompactCrossoverRecord.read(record, 0);
+            return client.readDsp408Crossover(catalog.deviceVersion(), channel, this::isCurrent);
+        }
+    }
+
+    DspClient.CrossoverWrite writeVerifiedDsp408V0104Crossover(DspChannel channel, boolean highPass,
+                                                               UnaryOperator<CompactCrossoverRecord.Filter> edit)
+            throws IOException {
+        synchronized (firWriteLock) {
+            requireConnectedSession();
+            return client.writeVerifiedDsp408V0104Crossover(channel, highPass, edit, this::isCurrent);
         }
     }
 
