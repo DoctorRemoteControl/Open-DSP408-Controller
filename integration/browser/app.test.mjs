@@ -48,10 +48,12 @@ test('monitor renders the selected processor and exposes shared read-only PEQ in
   const {page,api}=await visit(t,{setup(api){compact(api);api.readOnly=true;},width:820,height:390,locale:'de-DE'});
   await ready(page);
   assert.equal(await page.locator('.channel-led').count(),8);
-  assert.equal(await page.locator('#nav-channel').textContent(),'Kanal');
+  assert.equal(await page.locator('#nav-channel').textContent(),'Kanäle');
   assert.equal(await page.locator(strip('Out6')+' .mute').isVisible(),false);
   await page.locator('#nav-channel').click();await page.selectOption('#channel-select','Out6');
-  await page.locator('.channel-tools [data-icon=eq]').click();
+  await page.locator('#nav-eq').click();
+  assert.equal(await page.locator('#channel-select').inputValue(),'Out6');
+  await page.locator('#view-eq .eq-inline canvas').waitFor();
   await page.locator('.eq-point').first().waitFor();
   assert.equal(await page.locator('.eq-point').count(),9);
   assert.ok(await page.locator('.eq-editor input').first().isDisabled());
@@ -74,8 +76,11 @@ test('switching a registered processor preserves the first connection and applie
   await page.locator('#host-connection form select').last().selectOption('second');
   await page.locator('#host-connect').click();await ready(page);
   assert.equal(api.devices.main.connected,true);assert.deepEqual(api.posts(),[]);
-  await page.locator('#nav-diagnostics').click();
-  const panel=page.locator('#presets-panel');await panel.getByRole('button',{name:'Read preset list'}).click();
+  await page.locator('#nav-presets').click();
+  const panel=page.locator('#presets-panel');await panel.waitFor();
+  await page.locator('#nav-overview').click();await page.locator('#open-presets').click();
+  await page.locator('#nav-presets[aria-current=page]').waitFor();
+  await panel.getByRole('button',{name:'Read preset list'}).click();
   await panel.getByLabel('Select preset').selectOption('U09');await panel.getByLabel('New preset name').fill('Hall');
   page.on('dialog',dialog=>dialog.accept());
   const write=page.waitForResponse(r=>r.url().endsWith('/second/preset/store'));
@@ -88,21 +93,22 @@ test('interrupted linked output edits resume only after a new deliberate confirm
     const d=api.devices.main;d.firmware='FIR408 V0115P';d.cache='METER_ONLY';
     d.links=d.channels.map(c=>({channelId:c.id,memberIds:[c.id],ownerId:c.id,storedMask:1}));
   }});
-  page.on('dialog',d=>d.accept());await ready(page);await page.locator('#nav-diagnostics').click();
+  page.on('dialog',d=>d.accept());await ready(page);await page.locator('#nav-channel').click();
   const panel=page.locator('.control-card').filter({has:page.getByRole('heading',{name:'Channel links',exact:true})});
+  const read=panel.getByRole('button',{name:'Read channel links',exact:true});await read.click();
   await panel.getByLabel('Bank').selectOption('outputs');
   await panel.getByLabel('Out2',{exact:true}).check();await panel.getByLabel('Out8',{exact:true}).check();
   await panel.getByRole('button',{name:'Review link edit'}).click();
   const apply=panel.getByRole('button',{name:'Apply or resume saved link edit'});
   await apply.waitFor();api.devices.main.loseLinkReply='before-headers';await apply.click();
   await panel.getByText(/The link plan is still saved/).waitFor();
-  await page.reload();await ready(page);await page.locator('#nav-diagnostics').click();
+  await page.reload();await ready(page);await page.locator('#nav-channel').click();await read.click();
   await apply.waitFor();assert.equal(api.linkAttempts.length,1);
   await apply.click();await panel.getByText('Channel links confirmed by DSP readback.').waitFor();
   assert.equal(api.linkAttempts.length,2);
 });
 
-test('FIR USB channel view applies the reviewed output limiter ratio, timing and knee',async t=>{
+test('FIR USB Dynamics tab applies the reviewed output limiter ratio, timing and knee',async t=>{
   const {api,page}=await visit(t,{setup(api){
     const d=api.devices.main;d.transport='usb';d.usbProcessing={};
     d.links=d.channels.map(c=>({channelId:c.id,ownerId:c.id,memberIds:[c.id],storedMask:1}));
@@ -112,7 +118,8 @@ test('FIR USB channel view applies the reviewed output limiter ratio, timing and
     }
   }});
   await ready(page);
-  await page.locator('#nav-channel').click();await page.selectOption('#channel-select','Out8');
+  await page.locator('#nav-dynamics').click();await page.selectOption('#channel-select','Out8');
+  await page.locator('.processor-tabs').getByRole('button',{name:'Limiter',exact:true}).click();
   const panel=page.locator('#channel-limiter');
   await panel.getByLabel('Threshold (dB)').fill('-7');
   await panel.getByLabel('Ratio',{exact:true}).selectOption('7');

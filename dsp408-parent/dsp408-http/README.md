@@ -140,8 +140,8 @@ The generator is global and the command carries no amplitude setting.
 
 ## Compact DSP dynamics
 
-On DSP204 and DSP206 V0104/V0104P LAN connections, open **Dynamics** on a
-physical channel card. Its controls use these existing GET and POST paths.
+On DSP204 and DSP206 V0104/V0104P LAN connections, open **Dynamics**, select a physical channel
+and choose its gate, compressor or limiter. Its controls use these existing GET and POST paths.
 
 | Channel | Path | POST fields |
 | --- | --- | --- |
@@ -311,8 +311,8 @@ curl -X POST http://localhost:8181/api/v1/dsps/main/channels/out2/gain \
 
 ## JSON Presets
 
-In the LAN browser, **Diagnostics → Configuration** exports the full parameter-block snapshot on
-DSP408 V0104 or FIR408 V0113P. Under **Diagnostics → Presets**, LAN connections also support native recall
+In the LAN browser, **Device settings → Configuration** exports the full parameter-block snapshot on
+DSP408 V0104 or FIR408 V0113P. Under **Presets**, LAN connections also support native recall
 (F00 or U01–U19) and storage (U01–U19, printable ASCII name up to 14 bytes).
 Loading and overwriting require confirmation. The browser sends the reviewed
 control-state ETag with each operation. A stale revision returns HTTP 412.

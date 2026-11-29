@@ -1,7 +1,7 @@
 # Channel link groups
 
 On DSP204, DSP206 and DSP408 V0104/V0104P or FIR408 V0113P/V0115P over
-LAN or USB HID, and Mini/Mini Pro V010 over USB HID, open **Diagnostics → Channel links** and press **Read channel links** to refresh both banks.
+LAN or USB HID, and Mini/Mini Pro V010 over USB HID, open **Channels → Channel links** and press **Read channel links** to refresh both banks.
 `GET /api/v1/links` and `GET /api/v1/dsps/{dspId}/links` return
 `channels` in physical order. A single-member group is independent.
 A linked row gives its group owner and the complete member list even
@@ -26,7 +26,7 @@ group, select the group under **Dissolve link group**.
 The entire group becomes independent and keeps its current processing settings.
 The FIR408 checks the projected total against the original editor's 4096-tap limit.
 
-After a connection loss the browser retains the reviewed plan for the selected device address. Reconnect to the same DSP, open **Diagnostics → Channel links**, review the saved plan and press **Apply or resume saved link edit**.
+After a connection loss the browser retains the reviewed plan for the selected device address. Reconnect to the same DSP, open **Channels → Channel links**, review the saved plan and press **Apply or resume saved link edit**.
 Mini USB plans bind to the verified HID endpoint. While
 the leader and followers still claim the same channel, the affected bank shows
 **Unknown**. Reopening the browser or connecting the DSP sends no link writes.

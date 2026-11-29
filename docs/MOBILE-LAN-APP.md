@@ -51,12 +51,15 @@ The packaged server uses the persistent registry and device auto-connect setting
 
 - **Overview** shows physical channels, device names, meters and indicators. Open a channel's gain
   strip to preview and apply a value. **Soundcheck meters** opens a larger meter view.
-- **Channel** opens available EQ, channel settings, dynamics and crossover controls.
-  **Routing** and **Crossovers** compare physical outputs. The available reads and edits depend on
-  the native firmware profile, transport and current group membership.
-- **Diagnostics** provides supported test-tone controls, preset recall and storage, configuration
-  export and link review. A saved link plan remains scoped to the registered device, its endpoint
-  and firmware. A fresh confirmation resumes an interrupted edit. [Channel links](CHANNEL-LINK-EDITOR.md)
+- **Channels** shows the selected input or output, its basic settings and channel links.
+  Choose the channel once and open **EQ** for its editable response curve or **Dynamics** for its
+  gate, compressor or limiter. The selected channel carries over between these tabs.
+  A saved link plan stays with the registered device, endpoint and firmware. A fresh confirmation
+  resumes an interrupted edit. [Channel links](CHANNEL-LINK-EDITOR.md)
+- **Routing** shows the matrix. **Crossovers** shows each output's filters and frequency response.
+  Available reads and edits depend on the native firmware, transport and group membership.
+- **Presets** recalls and stores presets on supported processors. The preset button in the header
+  opens the same panel. The **Device settings** gear opens test-tone controls and configuration export.
 - The device management page also has **Require readback for every scalar change**. TCP defaults
   to a device ACK. Compact scalars and supported USB writes always require checked readback. The
   console labels acknowledged commands separately from verified readings. A possibly transmitted
@@ -67,7 +70,7 @@ The packaged server uses the persistent registry and device auto-connect setting
 
 ### Direct USB processing
 
-In **Channel**, select a physical input or output and open its EQ or dynamics controls.
+In **EQ** or **Dynamics**, select the physical input or output to edit.
 An independent channel on DSP408 V0104 or FIR408 V0113P supports the edits in the
 [direct USB processing table](../dsp408-parent/dsp408-http/README.md#direct-usb-processing).
 **Apply** sends the reviewed settings. The Controller verifies the stored values after
