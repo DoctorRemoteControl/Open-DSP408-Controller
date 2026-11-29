@@ -95,14 +95,13 @@ test('interrupted linked output edits resume only after a new deliberate confirm
   }});
   page.on('dialog',d=>d.accept());await ready(page);await page.locator('#nav-channel').click();
   const panel=page.locator('.control-card').filter({has:page.getByRole('heading',{name:'Channel links',exact:true})});
-  const read=panel.getByRole('button',{name:'Read channel links',exact:true});await read.click();
   await panel.getByLabel('Bank').selectOption('outputs');
   await panel.getByLabel('Out2',{exact:true}).check();await panel.getByLabel('Out8',{exact:true}).check();
   await panel.getByRole('button',{name:'Review link edit'}).click();
   const apply=panel.getByRole('button',{name:'Apply or resume saved link edit'});
   await apply.waitFor();api.devices.main.loseLinkReply='before-headers';await apply.click();
   await panel.getByText(/The link plan is still saved/).waitFor();
-  await page.reload();await ready(page);await page.locator('#nav-channel').click();await read.click();
+  await page.reload();await ready(page);await page.locator('#nav-channel').click();
   await apply.waitFor();assert.equal(api.linkAttempts.length,1);
   await apply.click();await panel.getByText('Channel links confirmed by DSP readback.').waitFor();
   assert.equal(api.linkAttempts.length,2);
