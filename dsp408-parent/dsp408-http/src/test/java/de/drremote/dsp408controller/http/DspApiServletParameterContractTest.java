@@ -14,6 +14,7 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
@@ -41,6 +42,7 @@ import de.drremote.dsp408.api.ParameterWriteRequestDto;
 import de.drremote.dsp408.api.ParameterWriteResultDto;
 import de.drremote.dsp408.api.ParameterWriteStatus;
 import de.drremote.dsp408.api.RawTxDto;
+import de.drremote.dsp408.api.UsbProcessingRowDto;
 
 /** Exercises the actual servlet, JSON parser and response serialization without hardware. */
 class DspApiServletParameterContractTest {
@@ -308,6 +310,24 @@ class DspApiServletParameterContractTest {
         fixture.assertOtherServiceUnused();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "/dsps/room2"})
+    void usbProcessingRequiresStrongControlRevisionAndStrictNumericFields(String prefix) throws Exception {
+        var fixture = new Fixture(prefix);
+        String path = prefix + "/usb-processing/out8/limiter";
+        String body = """
+                {"band":0,"revision":"reviewed-row","values":{"ratio":8}}
+                """;
+        assertEquals(200, fixture.get(path).status);
+        assertEquals(422, fixture.post(path, body).status);
+        assertEquals(422, fixture.post(path, body, "W/\"stale\"").status);
+        assertEquals(422, fixture.post(path, body.replace("0,", "0.9,"), "\"control\"").status);
+        assertEquals(422, fixture.post(path, body.replace("8}", "\"8\"}"), "\"control\"").status);
+        assertEquals(200, fixture.post(path, body, "\"control\"").status);
+        assertEquals(List.of("readUsbProcessing", "editUsbProcessing"), fixture.target.calls);
+        fixture.assertOtherServiceUnused();
+    }
+
     private static String gainBody() {
         return "{\"channelId\":\"out1\",\"parameter\":\"gain\",\"value\":-12.34}";
     }
@@ -328,13 +348,15 @@ class DspApiServletParameterContractTest {
 
         Response get(String path) throws Exception {
             Response response = new Response();
-            servlet.doGet(request(path, ""), response.proxy);
+            servlet.doGet(request(path, "", null), response.proxy);
             return response;
         }
 
-        Response post(String path, String body) throws Exception {
+        Response post(String path, String body) throws Exception { return post(path, body, null); }
+
+        Response post(String path, String body, String etag) throws Exception {
             Response response = new Response();
-            servlet.doPost(request(path, body), response.proxy);
+            servlet.doPost(request(path, body, etag), response.proxy);
             return response;
         }
 
@@ -371,6 +393,14 @@ class DspApiServletParameterContractTest {
                 case "forDsp":
                     assertEquals("room2", args[0]);
                     return selected.service;
+                case "readUsbProcessing":
+                    calls.add(method.getName());
+                    assertEquals(List.of("out8", "limiter"), List.of(args));
+                    return List.of(new UsbProcessingRowDto(0, "reviewed-row", true, Map.of("ratio", 0d)));
+                case "editUsbProcessing":
+                    calls.add(method.getName());
+                    assertEquals(List.of("out8", "limiter", 0, "reviewed-row", "\"control\"", Map.of("ratio", 8d)), List.of(args));
+                    return new UsbProcessingRowDto(0, "fresh-row", true, Map.of("ratio", 8d));
                 case "getCapabilities":
                     calls.add(method.getName());
                     return MAPPER.readValue("""
@@ -423,7 +453,7 @@ class DspApiServletParameterContractTest {
         }
     }
 
-    private static HttpServletRequest request(String path, String body) {
+    private static HttpServletRequest request(String path, String body, String etag) {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         ByteArrayInputStream input = new ByteArrayInputStream(bytes);
         ServletInputStream stream = new ServletInputStream() {
@@ -436,7 +466,8 @@ class DspApiServletParameterContractTest {
                 HttpServletRequest.class.getClassLoader(), new Class<?>[]{HttpServletRequest.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "getPathInfo" -> path;
-                    case "getHeader" -> null;
+                    case "getHeader" -> "If-Match".equals(args[0]) ? etag : null;
+                    case "getHeaders" -> java.util.Collections.enumeration(List.of(etag));
                     case "getContentLengthLong" -> (long) bytes.length;
                     case "getInputStream" -> stream;
                     default -> throw new AssertionError("Unexpected request method: " + method.getName());

@@ -69,6 +69,12 @@ final class DspUsbClientSession implements DspClientSession {
     @Override public boolean awaitSessionReadyMarker() { return false; }
 
     @Override
+    public boolean supportsProcessingWrites() {
+        Connection connection = current;
+        return isActive(connection) && connection.transport.supportsProcessingWrites();
+    }
+
+    @Override
     public Optional<String> miniLinkEndpoint() {
         Connection connection = current;
         return isActive(connection) ? connection.transport.miniLinkEndpoint() : Optional.empty();
@@ -93,6 +99,11 @@ final class DspUsbClientSession implements DspClientSession {
                     return transport.finishMiniLinkEdit();
                 }
                 throw new IllegalArgumentException("Invalid checked USB channel link command");
+            }
+
+            @Override
+            public byte[] writeProcessing(byte[] payload) throws IOException {
+                return requireActive(connection).writeProcessing(payload);
             }
 
             @Override

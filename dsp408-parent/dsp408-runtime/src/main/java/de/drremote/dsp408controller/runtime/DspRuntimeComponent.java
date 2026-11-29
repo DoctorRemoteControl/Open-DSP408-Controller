@@ -2,6 +2,7 @@ package de.drremote.dsp408controller.runtime;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.nio.file.Path;
 import java.util.Locale;
@@ -16,6 +17,8 @@ import org.osgi.service.metatype.annotations.Designate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import de.drremote.dsp408.api.UsbProcessingRowDto;
+import de.drremote.dsp408controller.core.service.UsbProcessingSettings;
 import de.drremote.dsp408.api.CapabilitiesDto;
 import de.drremote.dsp408.api.ControlStateDto;
 import de.drremote.dsp408.api.DspControlConflictException;
@@ -678,6 +681,33 @@ public final class DspRuntimeComponent implements DspService {
     @Override
     public synchronized PresetStoreResultDto storePresetConditional(String slot, String name, String etag) throws Exception {
         return presets.store(slot, name, () -> admitSettingsEdit(etag));
+    }
+
+    @Override
+    public synchronized List<UsbProcessingRowDto> readUsbProcessing(String channel, String operation) throws Exception {
+        return transactions.withMetersPaused(() -> controller.openParameterSession().usbProcessing()
+                .read(DspChannel.parse(channel), operation).stream().map(DspRuntimeComponent::processingRow).toList());
+    }
+
+    @Override
+    public synchronized UsbProcessingRowDto editUsbProcessing(String channel, String operation, int band,
+            String revision, String etag, Map<String, Double> values) throws Exception {
+        if (etag == null || revision == null || values == null) {
+            throw new IllegalArgumentException("A reviewed row and control state revision are required");
+        }
+        if ("limiter".equals(operation) && getAutoLimitLease().active()) throw new IllegalStateException("Auto-Limit is active");
+        return transactions.withMetersPaused(() -> {
+            var session = controller.openParameterSession().usbProcessing();
+            return processingRow(session.write(DspChannel.parse(channel), operation, band, revision, values, () -> {
+                var state = getControlState();
+                if (!etag.equals(state.etag())) throw new DspControlConflictException(state);
+                controlState.consumeRevision();
+            }));
+        });
+    }
+
+    private static UsbProcessingRowDto processingRow(UsbProcessingSettings.Row row) {
+        return new UsbProcessingRowDto(row.band(), row.revision(), row.writable(), row.values());
     }
 
     private void admitSettingsEdit(String etag) {

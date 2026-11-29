@@ -32,6 +32,10 @@ final class DspCommandDispatcher implements DspPayloadTransport {
             return write(payload);
         }
 
+        default byte[] writeProcessing(byte[] payload) throws IOException {
+            throw new IllegalArgumentException("Checked processing write requires a USB session");
+        }
+
         default byte[] writeOut8Gain(byte[] payload) throws IOException {
             throw new IllegalArgumentException("Verified USB Out8 gain requires a USB session");
         }
@@ -116,6 +120,10 @@ final class DspCommandDispatcher implements DspPayloadTransport {
             throw new IllegalArgumentException("A captured gain command requires the verified USB entry point");
         }
         return requestCaptured(payload, false, false, current, RequestScope.STANDARD, WriteRoute.STANDARD);
+    }
+
+    byte[] requestUsbProcessing(byte[] payload, BooleanSupplier current) throws IOException {
+        return requestCaptured(payload, false, false, current, RequestScope.STANDARD, WriteRoute.USB_PROCESSING);
     }
 
     byte[] requestUsbOut8Gain(byte[] payload, boolean interactive) throws IOException {
@@ -344,6 +352,7 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 		ensureCurrentWorker();
 		byte[] frame = switch (route) {
             case STANDARD -> workerWriter.write(payload);
+            case USB_PROCESSING -> workerWriter.writeProcessing(payload);
             case USB_OUT8_GAIN -> workerWriter.writeOut8Gain(payload);
             case CHANNEL_LINK -> workerWriter.writeChannelLinkCommand(payload);
         };

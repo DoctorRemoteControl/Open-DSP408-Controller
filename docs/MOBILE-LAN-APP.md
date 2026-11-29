@@ -65,6 +65,15 @@ The packaged server uses the persistent registry and device auto-connect setting
   revision and the native request key. A concurrent edit can produce a revision conflict before
   transmission. [Parameter writes](PARAMETER-API.md) · [Live updates](LIVE-UPDATES.md)
 
+### Direct USB processing
+
+In **Channel**, select a physical input or output and open its EQ or dynamics controls.
+An independent channel on DSP408 V0104 or FIR408 V0113P supports the edits in the
+[direct USB processing table](../dsp408-parent/dsp408-http/README.md#direct-usb-processing).
+**Apply** sends the reviewed settings. The Controller verifies the stored values after
+the acknowledgement. If the channel becomes linked or another editor changes the row,
+reload it before applying a new draft.
+
 ## Update the packaged UI
 
 Edit DSP screens, styles and translations in `web/` of

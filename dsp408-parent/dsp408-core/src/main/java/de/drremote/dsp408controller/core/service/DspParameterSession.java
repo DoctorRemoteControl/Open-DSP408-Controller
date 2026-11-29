@@ -47,6 +47,13 @@ public final class DspParameterSession {
 
     public boolean isCurrent() { return guard.run(() -> { }); }
 
+    public UsbProcessingSettings usbProcessing() {
+        if (!catalog.connected() || !catalog.firmwareRecognized() || !catalog.requiresWriteVerification() || !client.supportsUsbProcessingWrites()) {
+            throw new UnsupportedDspOperationException("Checked processing requires DSP408 V0104 or FIR408 V0113P USB");
+        }
+        return new UsbProcessingSettings(catalog.library(), catalog.deviceVersion(), client, this::isCurrent);
+    }
+
     /** A normal return means an actual ACK. A later identity change only suppresses state publication. */
     public void write(DspChannel channel, DspParameter parameter, Object value) throws IOException {
         write(channel, parameter, value, false);

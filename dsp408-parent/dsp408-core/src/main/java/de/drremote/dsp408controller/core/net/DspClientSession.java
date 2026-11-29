@@ -22,6 +22,8 @@ interface DspClientSession {
     void setDisconnectHandler(Consumer<Object> handler);
     CloseState beginClose();
 
+    default boolean supportsProcessingWrites() { return false; }
+
     default Optional<String> miniLinkEndpoint() { return Optional.empty(); }
 
     default void finishClose(CloseState state) {

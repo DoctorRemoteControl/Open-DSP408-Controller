@@ -76,6 +76,7 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     await init();
     if(identity!==scope())bind();
     const description={connected:session.connected, label:session.deviceId||'Java', target:{id:session.deviceId,transport:'registered'},
+      transport:session.connected ? session.selectedDevice?.transport ?? 'tcp' : undefined,
       transports:['registered'], targets:targets(), inputs:inputs(),outputs:outputs(),readOnly,
       ...operations()};
     if(!readOnly)host.manage=()=>globalThis.location.assign(new URL('../registry.html',import.meta.url));
@@ -152,7 +153,13 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     if(operation==='meters')return meters();
     if(session.streamStatus!=='live')await session.pollSnapshot();
     current();
-    if(operation==='capabilities')return capabilities();
+    if(operation==='capabilities'){
+      if(session.capabilities?.usbProcessingWritable){
+        try {await session.readChannelLinks();} catch { /* Unknown links disable processing edits. */ }
+        current();
+      }
+      return capabilities();
+    }
     if(!operations().reads.includes(operation))throw new Error('This operation is unavailable on the selected processor.');
     if(operation==='status') {
       reviewedRevision=session.revision;
@@ -239,7 +246,8 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
       processing.clear();lastNames.clear();
       return {ok:true,outcome:store?'verified':'acknowledged'};
     }
-    return processing.write(op,id,b);
+    try {return await processing.write(op,id,b);}
+    finally {if(session.uncertain)preferences?.setItem(recoveryKey(),'1');}
   }
   const host={describe,listTargets:async()=>{await session.loadDevices();return targets();},connect,disconnect,
     async request(operation,{method='GET',query={},body={},signal}={}) {

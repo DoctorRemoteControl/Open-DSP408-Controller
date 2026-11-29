@@ -14,6 +14,60 @@ const filter=f=>({frequency_hz:f?.frequencyHz??null,mode:mode(f)});
 const differed=()=>Object.assign(new Error('Settings changed. Read the current values before applying the edit.'),{httpStatus:409});
 export function createProcessing(s,current){
   const previous=new Map();
+  const usbChecked=()=>s.selectedDevice?.transport==='usb' && s.capabilities?.usbProcessingWritable===true;
+  const usbOp=kind=>kind==='compressor'?'output-compressor':kind;
+  function usbSupports(kind,id) {
+    if(!usbChecked())return false;
+    const input=id.startsWith('in'), fir=s.capabilities.deviceVersion==='FIR408 V0113P';
+    switch(usbOp(kind)) {
+      case 'peq':return true;
+      case 'gate':return input;
+      case 'input-compressor':return input&&fir;
+      case 'output-compressor':return !input&&!fir;
+      case 'limiter':return !input;
+      default:return false;
+    }
+  }
+  const usbPath=(kind,id)=>'/usb-processing/'+id+'/'+usbOp(kind);
+  function usbResult(kind,id,rows) {
+    const channel=physical(id);
+    if(kind==='peq')return {channel,bands:rows.map(({band,values:v})=>({band,frequency_hz:v.frequencyHz,q:v.q,
+      gain_db:v.gainDb,type:Object.values(types)[v.type]??'unknown',bypass:v.bypass==null?null:v.bypass===1}))};
+    const {values:v}=rows[0];
+    return {channel,threshold_db:v.thresholdDb,attack_ms:v.attackMs,release_ms:v.releaseMs,hold_ms:v.holdMs,
+      ratio:v.ratio,knee_db:v.kneeDb,frequency_hz:v.frequencyHz,type:v.type};
+  }
+  async function readUsb(kind,id) {
+    const rows=await s.settingsRequest(usbPath(kind,id),{timeout:30000});
+    current();
+    if(!Array.isArray(rows)||!rows.length)throw new Error('Missing USB processing readback.');
+    previous.set(kind+':'+id,{rows,revision:s.revision});
+    return usbResult(kind,id,rows);
+  }
+  async function writeUsb(kind,id,b) {
+    const selected=previous.get(kind+':'+id);
+    const band=kind==='peq'?Number(b.value):0;
+    const row=selected?.rows?.find(item=>item.band===band);
+    if(!row?.writable || selected.revision!==s.revision)throw differed();
+    let values;
+    if(kind==='peq'){
+      const type=Object.values(types).indexOf(b.arg4);
+      if(type<0||!['on','off'].includes(b.arg5))throw new Error('Invalid PEQ filter or bypass.');
+      values={frequencyHz:Number(b.arg1),q:Number(b.arg2),gainDb:Number(b.arg3),type,bypass:b.arg5==='on'?1:0};
+    }else{
+      const fields=kind==='gate'?['thresholdDb','attackMs','releaseMs','holdMs']:
+        kind==='input-compressor'?['thresholdDb','ratio','attackMs','releaseMs','kneeDb','frequencyHz','type']:
+        kind==='limiter'&&s.capabilities.deviceVersion==='DSP408 V0104'?['thresholdDb','attackMs','releaseMs','kneeDb']:
+        ['thresholdDb','ratio','attackMs','releaseMs','kneeDb'];
+      values=Object.fromEntries(fields.map((field,i)=>[field,Number(i?b['arg'+i]:b.value)]));
+    }
+    const confirmed=await s.conditionalEdit(usbPath(kind,id),{band,revision:row.revision,values},selected.revision);
+    current();
+    if(confirmed?.band!==band||!confirmed.revision||!confirmed.values)throw new Error('Missing verified USB readback.');
+    const rows=selected.rows.map(r=>r.band===band?confirmed:r);
+    previous.delete(kind+':'+id);
+    return {ok:true,outcome:'verified',readback:usbResult(kind,id,rows)};
+  }
   const ids=rows=>rows.map(c=>physical(c.id));
   function readChannels(){
     const ch=s.channels,full=s.capabilities?.firmwareRecognized&&!s.readOnlySettings;
@@ -21,11 +75,15 @@ export function createProcessing(s,current){
     return {'peq-json':ids(ch.filter(c=>c.compactPeqAvailable||full)),'matrix-json':ids(ch.filter(c=>c.id.startsWith('out')&&(c.compactMatrixAvailable||full))),
       'crossovers-json':ids(ch.filter(c=>s.canReadCrossover(c.id))),
       'gates-json':ids(dyn.filter(c=>c.id.startsWith('in'))),
-      'input-compressors-json':full?ids(ch.filter(c=>c.id.startsWith('in'))):[],
+      'input-compressors-json':full&&s.capabilities.deviceVersion==='FIR408 V0113P'?ids(ch.filter(c=>c.id.startsWith('in'))):[],
       'compressors-json':ids(dyn.filter(c=>c.id.startsWith('out')&&(c.compactDynamicsAvailable||s.capabilities?.deviceVersion==='DSP408 V0104'))),'limiters-json':ids(dyn.filter(c=>c.id.startsWith('out')))};
   }
   function writable(kind,c) {
     const record=previous.get(kind+':'+c.id);
+    if(usbChecked()&&['peq','gate','input-compressor','compressor','limiter'].includes(kind)){
+      return usbSupports(kind,c.id)&&s.independent(c.id)&&(!record||record.rows.some(row=>row.writable));
+    }
+    if(kind==='input-compressor')return false;
     switch(kind){
       case 'peq':return c.compactPeqAvailable&&record?.compactBandWritable!==false;
       case 'matrix':return c.compactMatrixAvailable&&record?.compactWritable!==false;
@@ -37,7 +95,7 @@ export function createProcessing(s,current){
   }
   function writeChannels(){
     const channels={};
-    for(const op of ['peq','gate','compressor','limiter','crossover','route','matrix-gain']){
+    for(const op of ['peq','gate','compressor','input-compressor','limiter','crossover','route','matrix-gain']){
       const kind=['route','matrix-gain'].includes(op)?'matrix':op;
       channels[op]=ids(s.channels.filter(c=>writable(kind,c)));
     }
@@ -72,7 +130,9 @@ export function createProcessing(s,current){
     const rows=[];
     for(const channel of channels){
       if(!supported.includes(channel))throw new Error('Unsupported channel.');
-      const id=channel.toLowerCase(),row=await fetchRow(kind,id);
+      const id=channel.toLowerCase();
+      if(usbSupports(kind,id)){rows.push(await readUsb(kind,id));continue;}
+      const row=await fetchRow(kind,id);
       previous.set(kind+':'+id,row);rows.push(project(kind,id,row));
     }
     const firmware=s.capabilities.deviceVersion;
@@ -91,7 +151,9 @@ export function createProcessing(s,current){
     return data;
   }
   async function write(op,id,b) {
-    const kind=['route','matrix-gain'].includes(op)?'matrix':op, selected=previous.get(kind+':'+id);
+    const kind=['route','matrix-gain'].includes(op)?'matrix':op;
+    if(usbSupports(kind,id))return writeUsb(kind,id,b);
+    const selected=previous.get(kind+':'+id);
     if(!selected)throw differed();
     const before=await fetchRow(kind,id);
     if(JSON.stringify(project(kind,id,selected))!==JSON.stringify(project(kind,id,before)))throw differed();

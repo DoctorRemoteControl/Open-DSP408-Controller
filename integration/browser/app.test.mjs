@@ -101,3 +101,24 @@ test('interrupted linked output edits resume only after a new deliberate confirm
   await apply.click();await panel.getByText('Channel links confirmed by DSP readback.').waitFor();
   assert.equal(api.linkAttempts.length,2);
 });
+
+test('FIR USB channel view applies the reviewed output limiter ratio, timing and knee',async t=>{
+  const {api,page}=await visit(t,{setup(api){
+    const d=api.devices.main;d.transport='usb';d.usbProcessing={};
+    d.links=d.channels.map(c=>({channelId:c.id,ownerId:c.id,memberIds:[c.id],storedMask:1}));
+    for(const c of d.channels.filter(c=>c.id.startsWith('out'))){
+      d.usbProcessing[c.id+'/limiter']=[{band:0,revision:'original-'+c.id,writable:true,
+        values:{thresholdDb:-4,ratio:15,attackMs:5,releaseMs:100,kneeDb:1}}];
+    }
+  }});
+  await ready(page);
+  await page.locator('#nav-channel').click();await page.selectOption('#channel-select','Out8');
+  const panel=page.locator('#channel-limiter');
+  await panel.getByLabel('Threshold (dB)').fill('-7');
+  await panel.getByLabel('Ratio',{exact:true}).selectOption('7');
+  const posted=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/usb-processing/out8/limiter'));
+  await panel.getByRole('button',{name:'Apply',exact:true}).click();
+  assert.equal((await posted).status(),200);
+  assert.deepEqual(api.posts().map(r=>r.body),[{band:0,revision:'original-out8',
+    values:{thresholdDb:-7,ratio:7,attackMs:5,releaseMs:100,kneeDb:1}}]);
+});

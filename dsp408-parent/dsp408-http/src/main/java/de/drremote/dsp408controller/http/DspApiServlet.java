@@ -37,6 +37,7 @@ public final class DspApiServlet extends HttpServlet {
     private final DspHttpResponses responses = new DspHttpResponses(mapper);
     private final DspGetRouteHandler getRoutes = new DspGetRouteHandler(responses);
     private final DspDeviceRegistryHandler registryRoutes = new DspDeviceRegistryHandler(mapper, responses);
+    private final DspUsbProcessingHandler usbProcessing = new DspUsbProcessingHandler(mapper, responses);
     private final DspParameterPostHandler parameterPosts = new DspParameterPostHandler(mapper, responses);
     private final JsonPresetApplier presetApplier = new JsonPresetApplier();
     private final DspAdministrationPostHandler administrationPosts = new DspAdministrationPostHandler(
@@ -111,7 +112,8 @@ public final class DspApiServlet extends HttpServlet {
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
         try {
             RequestContext context = requestContext(req);
-            if (!registryRoutes.get(context.path(), context.dsp(), resp)
+            if (!usbProcessing.handle(context.path(), context.dsp(), null, resp)
+                    && !registryRoutes.get(context.path(), context.dsp(), resp)
                     && !getRoutes.handle(context.path(), context.dsp(), resp)) {
                 sendError(resp, 404, "not_found", "Unknown endpoint.");
             }
@@ -154,7 +156,7 @@ public final class DspApiServlet extends HttpServlet {
                 return;
             }
 
-            if (parameterPosts.handle(path, dsp, req, resp)) {
+            if (usbProcessing.handle(path, dsp, req, resp) || parameterPosts.handle(path, dsp, req, resp)) {
                 return;
             }
 

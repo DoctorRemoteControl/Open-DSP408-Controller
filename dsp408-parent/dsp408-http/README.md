@@ -554,3 +554,34 @@ mvn -pl dsp408-http -am test
 ## Notes
 
 This bundle does not authenticate requests. Put it behind a trusted network boundary or reverse proxy if exposing it beyond localhost/LAN.
+
+## Direct USB processing
+
+On a selected USB HID endpoint, DSP408 V0104 supports individual PEQ bands,
+input gates, output compressors and output limiters. FIR408 V0113P supports
+individual PEQ bands, input gates, input compressors and output limiters.
+These operations use the firmware-specific field library. The Controller
+identifies the HID peer before advertising `usbProcessingWritable`.
+
+Read `GET /api/v1/dsps/{id}/usb-processing/{channel}/{operation}`. Use a lower-case
+channel ID such as `ina` or `out8` and one of the operations in the table.
+Each returned row contains its band number, an opaque revision, a `writable`
+flag and the stored values. PEQ uses bands 1–8 on inputs and 1–9 on outputs.
+Dynamics use band 0.
+
+| Operation | Complete values object for one row |
+| --- | --- |
+| `peq` | `frequencyHz`, `q`, `gainDb`, `type` (filter index 0–8), `bypass` (0 or 1) |
+| `gate` | `thresholdDb`, `attackMs`, `releaseMs`, `holdMs` |
+| `input-compressor` | `thresholdDb`, `ratio`, `attackMs`, `releaseMs`, `kneeDb`, `frequencyHz`, `type` (side-chain index 0–9) |
+| `output-compressor` | `thresholdDb`, `ratio`, `attackMs`, `releaseMs`, `kneeDb` |
+| `limiter` | `thresholdDb`, `attackMs`, `releaseMs`, `kneeDb`, and `ratio` on FIR408 |
+
+POST the band's `band`, `revision` and edited `values` back to the same URL.
+Send the exact strong ETag from that device's `/control-state` in `If-Match`.
+The backend rereads the addressed parameter blocks and link masks, requires
+an independent channel, sends one frame, and checks the acknowledged edit
+against fresh blocks and link masks. The FIR input compressor preserves its
+stored side-chain context byte. After an uncertain write, reread the settings
+before submitting another edit. USB processing writes were tested with
+simulated HID reports on both firmware profiles.

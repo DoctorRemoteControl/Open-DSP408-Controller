@@ -129,3 +129,35 @@ test('tone source uses fresh readback and respects transport-specific editing li
   d.testTone.writable=false;await assert.rejects(change({value:'1'}));
   assert.equal(api.posts().length,1);
 });
+
+test('direct FIR USB scopes complete EQ and dynamics edits to the reviewed row and native revision',async t=>{
+  const {api,host}=await setup(t), d=api.devices.main;
+  d.transport='usb';d.firmware='FIR408 V0113P';
+  d.links=d.channels.map(c=>({channelId:c.id,ownerId:c.id,memberIds:[c.id],storedMask:1}));
+  d.links[1]={channelId:'inb',ownerId:'ina',memberIds:['ina','inb'],storedMask:0};
+  d.usbProcessing={
+    'out8/limiter':[{band:0,revision:'lim',writable:true,values:{thresholdDb:-5,ratio:15,attackMs:3,releaseMs:100,kneeDb:1}}],
+    'ina/input-compressor':[{band:0,revision:'comp',writable:true,values:{thresholdDb:-18,ratio:5,attackMs:3,releaseMs:100,kneeDb:1,frequencyHz:1000,type:2}}],
+    'out8/peq':[{band:9,revision:'eq9',writable:true,values:{frequencyHz:1000,gainDb:-2,q:1.3,type:2,bypass:1}}]
+  };
+  assert.equal((await host.describe()).transport,'usb');
+  const caps=await host.request('capabilities');
+  assert.ok(caps.write_channels['--set-limiter'].includes('Out8'));
+  assert.ok(!caps.write_channels['--set-input-compressor'].includes('InB'));
+  const edit=(op,body)=>host.request(op,{method:'POST',body});
+  const read=(op,channel)=>host.request(op,{query:{channel}});
+  assert.equal((await read('limiters-json','Out8')).outputs[0].ratio,15);
+  const lim=await edit('limiter',{channel:'Out8',value:'-6',arg1:'8',arg2:'10',arg3:'75',arg4:'2'});
+  assert.equal(lim.outcome,'verified');
+  assert.deepEqual(api.posts().at(-1).body,{band:0,revision:'lim',values:{thresholdDb:-6,ratio:8,attackMs:10,releaseMs:75,kneeDb:2}});
+  assert.match(api.posts().at(-1).ifMatch,/^"fixture-main-1\.\d+"$/);
+  await read('input-compressors-json','InA');
+  await edit('input-compressor',{channel:'InA',value:'-9',arg1:'2',arg2:'4',arg3:'60',arg4:'3',arg5:'800',arg6:'7'});
+  assert.equal(api.posts().at(-1).body.values.type,7);assert.equal(api.posts().at(-1).body.values.frequencyHz,800);
+  const eq=await read('peq-json','Out8');
+  assert.equal(eq.bands[0].type,'high-shelf');
+  const body={channel:'Out8',value:'9',arg1:'1200',arg2:'1.2',arg3:'-3',arg4:'low-shelf',arg5:'off'};
+  await edit('peq',body);assert.deepEqual(api.posts().at(-1).body.values,{frequencyHz:1200,q:1.2,gainDb:-3,type:1,bypass:0});
+  await read('peq-json','Out8'); d.usbProcessing['out8/peq'][0].revision='external-editor';
+  await assert.rejects(edit('peq',body),error=>error.httpStatus===409);
+});

@@ -36,8 +36,12 @@ public final class MiniUsbFixture implements DspUsbTransport {
     }
 
     public DspClient newClient() {
+        return clientFor(this);
+    }
+
+    public static DspClient clientFor(DspUsbTransport transport) {
         return new DspClient(DspConnectionConfig.usb(Optional.empty()), null,
-                new DspUsbClientSession(Optional.empty(), null, selector -> this));
+                new DspUsbClientSession(Optional.empty(), null, selector -> transport));
     }
 
     public synchronized List<Integer> commands() {

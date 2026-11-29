@@ -649,6 +649,24 @@ public final class DspClient implements Closeable {
         return config.transport() == DspConnectionConfig.Transport.USB;
     }
 
+    public boolean supportsUsbProcessingWrites() {
+        return usesUsb() && isConnected()
+                && ("FIR408 V0113P".equals(handshakeDeviceVersion) || "DSP408 V0104".equals(handshakeDeviceVersion))
+                && session.supportsProcessingWrites();
+    }
+
+    public Map<Integer, byte[]> readUsbProcessingBlocks(Set<Integer> selectors, BooleanSupplier current) throws IOException {
+        if (!supportsUsbProcessingWrites()) throw new UnsupportedDspOperationException("USB processing unavailable");
+        var firmware = handshakeDeviceVersion;
+        return readDsp408SettingsBlocks(selectors, settingsSession(firmware, connectionGeneration, current),
+                DspChannelLinkLayout.forVersion(firmware));
+    }
+
+    public void writeUsbProcessingForReadback(byte[] payload, BooleanSupplier current) throws IOException {
+        if (!supportsUsbProcessingWrites()) throw new UnsupportedDspOperationException("USB processing unavailable");
+        commandDispatcher.requestUsbProcessing(payload, settingsSession(handshakeDeviceVersion, connectionGeneration, current));
+    }
+
     /** Low-level USB gain send. The caller must verify the ACKed value with a fresh readback. */
     public void writeUsbOut8GainForReadback(double db, boolean interactive) throws IOException {
         if (!usesUsb()) throw new IllegalArgumentException("Out8 USB gain requires a USB session");

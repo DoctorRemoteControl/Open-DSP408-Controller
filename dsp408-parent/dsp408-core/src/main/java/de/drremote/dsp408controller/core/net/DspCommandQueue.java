@@ -25,7 +25,7 @@ final class DspCommandQueue {
         }
     }
 
-    enum WriteRoute { STANDARD, USB_OUT8_GAIN, CHANNEL_LINK }
+    enum WriteRoute { STANDARD, USB_OUT8_GAIN, CHANNEL_LINK, USB_PROCESSING }
 
     static final class ResponseCapture {
         final boolean firPreset;

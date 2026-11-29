@@ -262,6 +262,11 @@ public final class DspController {
 		return current != null && isConnected() && !current.usesUsb() && supportsCompactCrossoverReads();
 	}
 
+    public boolean supportsUsbProcessingWrites() {
+        DspClient current = client;
+        return current != null && current.supportsUsbProcessingWrites();
+    }
+
     public boolean hasCompactDynamics() {
         var profile = ClassicMeterOnlyProfile.forVersion(reportedDeviceVersion());
         return profile != null && profile.supportsCompactDynamics();

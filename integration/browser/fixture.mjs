@@ -24,7 +24,7 @@ export async function fixture() {
   const compact=name=>d.compactScalars&&d.transport!=='usb'&&name!=='phase';
   const mini=d.transport==='usb'&&['4x4MINI V010','4x4MINIPRO V010'].includes(firmwareVersion(d));
   return {dspId:id,connected:d.connected,firmwareRecognized:recognized,
-   deviceVersion:firmwareVersion(d),
+   deviceVersion:firmwareVersion(d),usbProcessingWritable:!!d.usbProcessing,
    channelLinksWritable:!state.unknownFirmware&&d.connected&&(mini?d.miniLinkWrites===true:d.transport!=='usb'
     &&/^(DSP(?:204|206|408) V0104P?|FIR408 V0115P)$/.test(firmwareVersion(d))),
    presetExportSupported:d.connected&&recognized&&!mini,nativePresetWritable:d.connected&&recognized&&d.transport!=='usb',
@@ -124,6 +124,15 @@ export async function fixture() {
       else return send({message:'Unknown test tone command'},404);
       return send({connected:true});
      }
+    }
+    if(suffix.startsWith('/usb-processing/')&&d.usbProcessing) {
+     const [, ,channel,kind]=suffix.split('/'),rows=d.usbProcessing[channel+'/'+kind];
+     if(!rows)return send({message:'Unavailable record'},409);
+     if(req.method==='GET')return send(rows);
+     const row=rows.find(r=>r.band===body.band);
+     if(req.headers['if-match']!==`"${d.instanceId}.${d.revision}"`)return send({message:'Stale control state'},412);
+     if(!row?.writable||body.revision!==row.revision)return send({message:'Stale record'},409);
+     d.revision++;row.revision+='-updated';row.values=body.values;return send(row);
     }
     if(suffix==='/links'&&req.method==='GET'&&d.links) {
      if(d.rejectLinks)return send({message:'Link readback failed'},500);

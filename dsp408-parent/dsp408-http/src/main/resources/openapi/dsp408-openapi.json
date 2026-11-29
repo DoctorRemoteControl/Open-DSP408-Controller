@@ -33,6 +33,26 @@
     {"name": "debug"}
   ],
   "paths": {
+    "/api/v1/dsps/{dspId}/usb-processing/{channelId}/{operation}": {
+      "parameters": [
+        {"$ref": "#/components/parameters/dspId"}, {"$ref": "#/components/parameters/channelId"},
+        {"name": "operation", "in": "path", "required": true, "schema": {"type": "string", "enum": ["peq", "gate", "input-compressor", "output-compressor", "limiter"]}}
+      ],
+      "get": {
+        "tags": ["channels"], "summary": "Read the selected USB processing records and link-aware edit permissions",
+        "responses": {"200": {"description": "One row per PEQ band, or one dynamics row", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/UsbProcessingRow"}}}}}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}, "409": {"description": "Operation unavailable"}}
+      },
+      "post": {
+        "tags": ["channels"], "summary": "Edit one reviewed USB processing row and verify fresh addressed blocks",
+        "parameters": [{"name": "If-Match", "in": "header", "required": true, "schema": {"type": "string"}, "description": "Exact strong ETag of the selected device control state"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["band", "revision", "values"], "properties": {
+          "band": {"type": "integer", "minimum": 0, "maximum": 9}, "revision": {"type": "string"}, "values": {"type": "object", "additionalProperties": {"type": "number"}}
+        }}}}},
+        "responses": {"200": {"description": "Confirmed post-write row", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UsbProcessingRow"}}}},
+          "400": {"description": "Invalid JSON"}, "403": {"description": "Monitoring server or foreign origin"}, "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"}, "409": {"description": "Stored row changed, linked channel, active Auto-Limit lease or unsupported operation"},
+          "412": {"$ref": "#/components/responses/ControlRevisionConflictResponse"}, "422": {"description": "Invalid fields or missing revision"}, "500": {"description": "Write or device readback could not be confirmed"}}
+      }
+    },
     "/api/v1/control-state": {
       "get": {
         "tags": [
@@ -1330,6 +1350,12 @@
       }
     },
     "schemas": {
+      "UsbProcessingRow": {
+        "type": "object", "required": ["band", "revision", "writable", "values"],
+        "properties": {"band": {"type": "integer", "description": "1-based PEQ band or zero for dynamics"},
+          "revision": {"type": "string", "description": "Opaque token for this native record and its link bank"},
+          "writable": {"type": "boolean"}, "values": {"type": "object", "additionalProperties": {"type": "number"}}}
+      },
       "ControlStateDto": {
         "type": "object",
         "required": [
@@ -1628,6 +1654,7 @@
           },
           "nativePresetWritable": {"type":"boolean","description":"Checked native preset recall and store are available over LAN."},
           "channelNameWritable": {"type":"boolean","description":"Channel names support checked rename over LAN."},
+          "usbProcessingWritable": {"type":"boolean","description":"An identified USB endpoint accepts checked processing edits. Read each channel and row to discover its current write permission."},
           "channelLinksWritable": {"type":"boolean","description":"This connected LAN or Mini USB profile can create and dissolve checked channel link groups."},
           "presetExportSupported": {"type":"boolean","description":"The full settings snapshot can be read."},
           "unavailableReason": {

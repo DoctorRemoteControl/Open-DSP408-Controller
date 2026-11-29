@@ -7,7 +7,14 @@ public record CapabilitiesDto(String dspId, boolean connected, boolean firmwareR
         String deviceVersion, String libraryType, List<String> parameterNames,
         List<ChannelCapabilitiesDto> channels, String unavailableReason,
         boolean presetExportSupported, boolean nativePresetWritable, boolean channelNameWritable,
-        boolean channelLinksWritable) {
+        boolean channelLinksWritable, boolean usbProcessingWritable) {
+    public CapabilitiesDto(String dspId, boolean connected, boolean firmwareRecognized, String deviceVersion,
+            String libraryType, List<String> parameterNames, List<ChannelCapabilitiesDto> channels, String unavailableReason,
+            boolean presetExportSupported, boolean nativePresetWritable, boolean channelNameWritable, boolean channelLinksWritable) {
+        this(dspId, connected, firmwareRecognized, deviceVersion, libraryType, parameterNames, channels, unavailableReason,
+                presetExportSupported, nativePresetWritable, channelNameWritable, channelLinksWritable, false);
+    }
+
     public CapabilitiesDto(String dspId, boolean connected, boolean firmwareRecognized, String deviceVersion,
             String libraryType, List<String> parameterNames, List<ChannelCapabilitiesDto> channels, String unavailableReason,
             boolean presetExportSupported, boolean nativePresetWritable, boolean channelNameWritable) {

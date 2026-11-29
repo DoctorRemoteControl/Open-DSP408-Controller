@@ -46,6 +46,7 @@ class DspRuntimeMiniUsbTest {
             assertEquals(CHANNEL_IDS, runtime.getChannels().stream().map(ChannelDto::id).toList());
             assertFalse(capabilities.presetExportSupported());
             assertFalse(capabilities.nativePresetWritable());
+            assertFalse(capabilities.usbProcessingWritable());
             assertFalse(capabilities.channelNameWritable());
             for (var channel : capabilities.channels()) {
                 for (var parameter : channel.parameters()) {

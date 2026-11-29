@@ -1,0 +1,147 @@
+package de.drremote.dsp408controller.core.service;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.*;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import de.drremote.dsp408.protocol.DecodedFrame;
+import de.drremote.dsp408.protocol.DspFrameCodec;
+import de.drremote.dsp408.usb.hid.DspUsbTransport;
+import de.drremote.dsp408controller.core.library.DspLibraryLoader;
+import de.drremote.dsp408controller.core.net.MiniUsbFixture;
+import de.drremote.dsp408controller.core.protocol.DspChannel;
+
+class UsbProcessingSettingsTest {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void writesExactProcessingRecordsAndRequiresFreshReadback(boolean fir) throws Exception {
+        var peer = new Peer(fir);
+        try (var client = MiniUsbFixture.clientFor(peer)) {
+            client.connect();
+            var operations = new UsbProcessingSettings(fir ? DspLibraryLoader.loadFir408() : DspLibraryLoader.loadDefault(),
+                    peer.firmware, client, () -> true);
+            for (var physical : DspChannel.values()) {
+                boolean inputChannel = physical.index() < 4;
+                var rows = operations.read(physical, "peq");
+                assertEquals(inputChannel ? 8 : 9, rows.size(), physical.displayName());
+                assertTrue(rows.stream().allMatch(UsbProcessingSettings.Row::writable), physical.displayName());
+                assertEquals(1, operations.read(physical, inputChannel ? "gate" : "limiter").size());
+                if (inputChannel == fir) {
+                    assertEquals(1, operations.read(physical, fir ? "input-compressor" : "output-compressor").size());
+                }
+            }
+            assertEquals(0, peer.writes);
+            var channel = DspChannel.OUT_8;
+            var peq = operations.read(channel, "peq");
+            assertEquals(9, peq.size());
+            var eqValues = Map.of("frequencyHz", 1000d, "gainDb", -3d, "q", 1.3d, "type", 2d, "bypass", 1d);
+            assertThrows(IllegalStateException.class, () -> operations.write(channel, "peq", 9,
+                    peq.getLast().revision(), eqValues, () -> { throw new IllegalStateException("Control revision changed"); }));
+            assertEquals(0, peer.writes);
+            var band = operations.write(channel, "peq", 9, peq.getLast().revision(), eqValues, () -> {});
+            assertEquals(1000d, band.values().get("frequencyHz"));
+            assertEquals(1d, band.values().get("bypass"));
+            assertEquals("00010a330b085a00aa00150201", peer.lastPayload);
+            assertThrows(IllegalStateException.class, () -> operations.write(channel, "peq", 9, peq.getLast().revision(), eqValues, () -> {}));
+
+            var common = new HashMap<>(Map.of("attackMs", 5d, "releaseMs", 50d, "kneeDb", 3d, "thresholdDb", -4d));
+            if (fir) common.put("ratio", 8d);
+            var limiter = operations.read(channel, "limiter").getFirst();
+            operations.write(channel, "limiter", 0, limiter.revision(), common, () -> {});
+            assertEquals(fir ? "00010c3f0b0800040031000300ac00" : "00010a3f0b040031000300ac00", peer.lastPayload);
+            var compressor = fir ? DspChannel.IN_A : DspChannel.OUT_8;
+            String name = fir ? "input-compressor" : "output-compressor";
+            var input = operations.read(compressor, name).getFirst();
+            common.put("ratio", 6d);
+            if (fir) { common.put("type", 3d); common.put("frequencyHz", 1000d); }
+            operations.write(compressor, name, 0, input.revision(), common, () -> {});
+            assertEquals(fir ? "00011030000600040031000300ac00aa005a03" : "00010c300b0600040031000300ac00", peer.lastPayload);
+            var gate = operations.read(DspChannel.IN_A, "gate").getFirst();
+            var gates = Map.of("attackMs", 2d, "releaseMs", 40d, "holdMs", 30d, "thresholdDb", -10d);
+            operations.write(DspChannel.IN_A, "gate", 0, gate.revision(), gates, () -> {});
+            assertEquals("00010a3e00010027001d00a000", peer.lastPayload);
+            assertEquals(4, peer.writes);
+
+            limiter = operations.read(channel, "limiter").getFirst();
+            var saved = limiter;
+            var attempt = new HashMap<>(saved.values());
+            attempt.put("attackMs", 8d);
+            peer.ignoreWrite = true;
+            assertThrows(IOException.class, () -> operations.write(channel, "limiter", 0, saved.revision(), attempt, () -> {}));
+            assertEquals(5, peer.writes);
+            peer.linkLastOutputs();
+            assertFalse(operations.read(channel, "limiter").getFirst().writable());
+            assertThrows(IllegalStateException.class, () -> operations.write(channel, "limiter", 0, saved.revision(), attempt, () -> {}));
+            assertEquals(5, peer.writes);
+        }
+    }
+
+    /** Synthetic addressed USB replies. Firmware layout addresses are independent of the Java catalogs under test. */
+    private static final class Peer implements DspUsbTransport {
+        final boolean fir;
+        final String firmware;
+        final byte[] config;
+        final LinkedBlockingQueue<DecodedFrame> replies = new LinkedBlockingQueue<>();
+        boolean ignoreWrite;
+        int writes;
+        String lastPayload;
+        Peer(boolean fir) {
+            this.fir = fir;
+            firmware = fir ? "FIR408 V0113P" : "DSP408 V0104";
+            config = new byte[fir ? 1556 : 1448];
+            for (int i = 0; i < 4; i++) config[(fir ? 152 + 138*i : 154 + 140*i)] = (byte)(1 << i);
+            for (int i = 0; i < 8; i++) config[outputLinks(i)] = (byte)(1 << i);
+            if (fir) config[140] = 0x5a; // Side-chain context in the InA compressor record.
+        }
+        int outputLinks(int index) { return fir ? 674 + 108*index : 678 + 104*index; }
+        void linkLastOutputs() { config[outputLinks(6)] = (byte)0xc0; config[outputLinks(7)] = 0; }
+        @Override public byte[] writePayload(byte[] payload) {
+            switch (payload[3]) {
+                case 0x10 -> reply(new byte[]{1,0,2,0x10,0x1e});
+                case 0x13 -> {
+                    byte[] id = firmware.getBytes(StandardCharsets.US_ASCII);
+                    byte[] response = Arrays.copyOf(new byte[]{1,0,(byte)(1+id.length),0x13}, 4+id.length);
+                    System.arraycopy(id,0,response,4,id.length); reply(response);
+                }
+                case 0x2c -> reply(new byte[]{1,0,8,0x2c,0,0,0,0,0,0,1});
+                case 0x27 -> {
+                    int offset = Byte.toUnsignedInt(payload[4])*50, size = Math.min(50, config.length-offset);
+                    byte[] response = Arrays.copyOf(new byte[]{1,0,(byte)(2+size),0x24,payload[4]},size+5);
+                    System.arraycopy(config,offset,response,5,size); reply(response);
+                }
+                case 0x12 -> reply(new byte[]{1,0,1,1});
+                default -> throw new AssertionError("Unexpected generic USB write: " + HexFormat.of().formatHex(payload));
+            }
+            return DspFrameCodec.encode(payload);
+        }
+        @Override public boolean supportsProcessingWrites() { return true; }
+        @Override public byte[] writeProcessing(byte[] payload) {
+            writes++;
+            lastPayload = HexFormat.of().formatHex(payload);
+            if (!ignoreWrite) switch (payload[3]) {
+                case 0x33 -> {
+                    System.arraycopy(payload,6,config,fir ? 1408 : 1376,6);
+                    config[fir ? 1459 : 1435] = payload[12];
+                }
+                case 0x3f -> System.arraycopy(payload,5,config,fir ? 1414 : 1392,payload.length-5);
+                case 0x30 -> System.arraycopy(payload,5,config,fir ? 128 : 1382,payload.length-5);
+                case 0x3e -> System.arraycopy(payload,5,config,24,payload.length-5);
+                default -> throw new AssertionError("Unexpected processing command");
+            }
+            reply(new byte[]{1,0,1,1});
+            return DspFrameCodec.encode(payload);
+        }
+        void reply(byte[] payload) { replies.add(DspFrameCodec.decode(DspFrameCodec.encode(payload))); }
+        @Override public Optional<DecodedFrame> readFrame(Duration timeout) throws IOException {
+            try { return Optional.ofNullable(replies.poll(timeout.toMillis(),TimeUnit.MILLISECONDS)); }
+            catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IOException(interrupted); }
+        }
+        @Override public void close() {}
+    }
+}
