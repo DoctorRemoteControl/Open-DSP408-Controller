@@ -7,6 +7,8 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.stream.IntStream;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -689,6 +691,124 @@ public final class DspClient implements Closeable {
 
     public record StoredChannelLink(DspChannel channel, int storedMask, DspChannel owner, List<DspChannel> members) { }
 
+    public record LinkEditPlan(String operation, List<String> channels, String firmware, String endpoint,
+                               List<Integer> beforeMasks, String configHash, String presetSignature,
+                               int activeSlot, List<String> memberIds) { }
+
+    private record LinkEditSnapshot(int slot, byte[] configuration, Map<Integer, byte[]> blocks) { }
+
+    public LinkEditPlan planChannelLinkEdit(String operation, List<String> ids, BooleanSupplier sessionCurrent)
+            throws IOException {
+        synchronized (compactWriteLock) {
+            String firmware = requireLinkEditFirmware();
+            var layout = ChannelLinkLayout.forFirmware(firmware);
+            var current = settingsSession(firmware, connectionGeneration, sessionCurrent);
+            var snapshot = readLinkEditSnapshot(layout, current);
+            var channels = ids.stream().map(DspChannel::parse).toList();
+            boolean fir = layout == ChannelLinkLayout.FIR;
+            var masks = DspChannelLinkEdit.masks(snapshot.configuration(), fir);
+            var edit = DspChannelLinkEdit.plan(operation, channels, masks);
+            if (fir) edit.verifyFirBudget(snapshot.configuration());
+            return new LinkEditPlan(operation, channelIds(edit.create() ? edit.members() : channels), firmware,
+                    config.endpointDescription(), masks,
+                    DspChannelLinkEdit.hash(snapshot.configuration()), edit.recoverySignature(snapshot.configuration(), fir),
+                    snapshot.slot(), channelIds(edit.members()));
+        }
+    }
+
+    public List<StoredChannelLink> applyChannelLinkEdit(LinkEditPlan plan, BooleanSupplier sessionCurrent)
+            throws IOException {
+        synchronized (compactWriteLock) {
+            String firmware = requireLinkEditFirmware();
+            if (!firmware.equals(plan.firmware()) || !config.endpointDescription().equals(plan.endpoint())) {
+                throw new IllegalStateException("The saved link plan belongs to a different DSP endpoint");
+            }
+            var layout = ChannelLinkLayout.forFirmware(firmware);
+            boolean fir = layout == ChannelLinkLayout.FIR;
+            long generation = connectionGeneration;
+            var current = settingsSession(firmware, generation, sessionCurrent);
+            var edit = DspChannelLinkEdit.plan(plan.operation(),
+                    plan.channels().stream().map(DspChannel::parse).toList(), plan.beforeMasks());
+            if (!channelIds(edit.members()).equals(plan.memberIds())) {
+                throw new IllegalArgumentException("The saved group members do not match the link plan");
+            }
+            var snapshot = readLinkEditSnapshot(layout, current);
+            int step = edit.progress(DspChannelLinkEdit.masks(snapshot.configuration(), fir));
+            requireLinkEditSnapshot(plan, edit, snapshot, fir, step);
+            if (fir) edit.verifyFirBudget(snapshot.configuration());
+
+            try {
+                for (var row : edit.rows().subList(step, edit.rows().size())) {
+                    if (readLinkEditSlot(layout, current) != plan.activeSlot()) {
+                        throw new IOException("The active preset changed during the link edit");
+                    }
+                    byte[] command = {0, 1, 3, 0x3B, (byte) row.channel().index(), (byte) row.mask()};
+                    commandDispatcher.requestAcknowledgedWrite(command, current);
+                    var channels = List.of(DspChannel.values());
+                    var blocks = readDsp408LinkBlocks(channels, layout, current);
+                    var words = ChannelLinkBank.readWords(channels, layout.address, blocks);
+                    if (!edit.masksAfter(++step).equals(words)) {
+                        throw new IOException("The DSP did not confirm the expected link edit step");
+                    }
+                }
+                // The explicit 0x12 completion uses the same strict ACK path as FIR preset completion.
+                commandDispatcher.requestFirPreset(DspProtocol.keepAlive(), current);
+                snapshot = readLinkEditSnapshot(layout, current);
+                if (!edit.masksAfter(step).equals(DspChannelLinkEdit.masks(snapshot.configuration(), fir))) {
+                    throw new IOException("The completed link banks do not match the plan");
+                }
+                requireLinkEditSnapshot(plan, edit, snapshot, fir, step);
+                return describeDsp408Links(List.of(DspChannel.values()), snapshot.blocks(), layout);
+            } catch (IOException | RuntimeException failure) {
+                invalidateCompactWriteSession(generation);
+                throw new IOException("Link edit needs readback. Reconnect and apply the saved plan to continue.", failure);
+            }
+        }
+    }
+
+    private String requireLinkEditFirmware() {
+        String firmware = handshakeDeviceVersion;
+        if (usesUsb() || !("DSP408 V0104".equals(firmware) || "FIR408 V0115P".equals(firmware))) {
+            throw new UnsupportedDspOperationException("Link edits require a DSP408 V0104 or FIR408 V0115P LAN connection");
+        }
+        return firmware;
+    }
+
+    private static void requireLinkEditSnapshot(LinkEditPlan plan, DspChannelLinkEdit edit, LinkEditSnapshot snapshot,
+                                                boolean fir, int step) {
+        if (snapshot.slot() != plan.activeSlot()
+                || !edit.recoverySignature(snapshot.configuration(), fir).equals(plan.presetSignature())
+                || step == 0 && !DspChannelLinkEdit.hash(snapshot.configuration()).equals(plan.configHash())) {
+            throw new IllegalStateException("The active settings or preset changed since the link plan was prepared");
+        }
+    }
+
+    private LinkEditSnapshot readLinkEditSnapshot(ChannelLinkLayout layout, BooleanSupplier current) throws IOException {
+        int slot = readLinkEditSlot(layout, current);
+        var selectors = new TreeSet<>(IntStream.rangeClosed(0, layout.finalBlock).boxed().toList());
+        var blocks = readDsp408SettingsBlocks(selectors, current, layout);
+        if (readLinkEditSlot(layout, current) != slot) {
+            throw new IllegalStateException("The active preset changed during the link settings read");
+        }
+        int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+        byte[] configuration = new byte[layout.finalBlock * blockSize + layout.finalBlockSize];
+        blocks.forEach((index, data) -> System.arraycopy(data, 0, configuration, index * blockSize, data.length));
+        return new LinkEditSnapshot(slot, configuration, blocks);
+    }
+
+    private int readLinkEditSlot(ChannelLinkLayout layout, BooleanSupplier current) throws IOException {
+        var reply = commandDispatcher.request(DspProtocol.startupStatusRequest(), current);
+        int slot = Byte.toUnsignedInt(reply[4]);
+        if (slot > (layout == ChannelLinkLayout.FIR ? 19 : 20)) {
+            throw new IOException("Invalid active preset selector for link editing");
+        }
+        return slot;
+    }
+
+    private static List<String> channelIds(List<DspChannel> channels) {
+        return channels.stream().map(channel -> channel.displayName().toLowerCase(Locale.ROOT)).toList();
+    }
+
     public static boolean supportsChannelLinkReadback(String firmware, boolean fir) {
         var layout = ChannelLinkLayout.forFirmware(firmware);
         return layout != null && fir == (layout == ChannelLinkLayout.FIR);
@@ -704,12 +824,17 @@ public final class DspClient implements Closeable {
             var channels = ClassicMeterOnlyProfile.channelsForVersion(firmware);
             var blocks = readDsp408LinkBlocks(channels, layout,
                     settingsSession(firmware, connectionGeneration, sessionCurrent));
-            int firstOutput = channels.indexOf(DspChannel.OUT_1);
-            var rows = new ArrayList<StoredChannelLink>(channels.size());
-            rows.addAll(describeDsp408LinkBank(channels.subList(0, firstOutput), blocks, layout.address));
-            rows.addAll(describeDsp408LinkBank(channels.subList(firstOutput, channels.size()), blocks, layout.address));
-            return List.copyOf(rows);
+            return describeDsp408Links(channels, blocks, layout);
         }
+    }
+
+    private static List<StoredChannelLink> describeDsp408Links(List<DspChannel> channels, Map<Integer, byte[]> blocks,
+                                                               ChannelLinkLayout layout) {
+        int firstOutput = channels.indexOf(DspChannel.OUT_1);
+        var rows = new ArrayList<StoredChannelLink>(channels.size());
+        rows.addAll(describeDsp408LinkBank(channels.subList(0, firstOutput), blocks, layout.address));
+        rows.addAll(describeDsp408LinkBank(channels.subList(firstOutput, channels.size()), blocks, layout.address));
+        return List.copyOf(rows);
     }
 
     public List<StoredChannelLink> readFir408CrossoverLinks(BooleanSupplier sessionCurrent) throws IOException {
@@ -738,11 +863,7 @@ public final class DspClient implements Closeable {
         DSP206(ClassicMeterOnlyProfile.DSP206),
         CLASSIC(Dsp408V0104pSettings::linkAddress, Dsp408V0104pSettings.FINAL_BLOCK,
                 Dsp408V0104pSettings.FINAL_BLOCK_SIZE),
-        FIR(channel -> {
-            int index = channel.index();
-            int firstOutput = DspChannel.OUT_1.index();
-            return index < firstOutput ? 152 + 138 * index : 674 + 108 * (index - firstOutput);
-        }, 0x1F, 6);
+        FIR(channel -> DspChannelLinkEdit.address(channel, true), 0x1F, 6);
 
         private final ToIntFunction<DspChannel> address;
         private final int finalBlock;
@@ -1285,16 +1406,7 @@ public final class DspClient implements Closeable {
         }
 
         static boolean isValid(List<Integer> words) {
-            int assigned = 0;
-            for (int index = 0; index < words.size(); index++) {
-                int mask = words.get(index);
-                if (mask == 0) continue;
-                int owner = 1 << index;
-                // In each group the first channel owns the mask. Its followers use zero.
-                if ((mask & owner) == 0 || (mask & (owner - 1)) != 0 || (mask & assigned) != 0) return false;
-                assigned |= mask;
-            }
-            return assigned == (1 << words.size()) - 1;
+            return DspChannelLinkEdit.validBank(words);
         }
     }
 

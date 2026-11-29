@@ -11,6 +11,7 @@ final class DspCommandPolicy {
 	private static final long READ_RESPONSE_TIMEOUT_MS = 1_000L;
 	private static final long METER_RESPONSE_TIMEOUT_MS = 150L;
 	private static final long FIR_GENERATOR_RESPONSE_TIMEOUT_MS = 3_000L;
+	private static final long CHANNEL_LINK_RESPONSE_TIMEOUT_MS = 10_000L;
 	private static final long FIR_TRANSFER_RESPONSE_TIMEOUT_MS = 1_000L;
 	private static final long PRESET_RECALL_RESPONSE_TIMEOUT_MS = 6_000L;
 	// Store may remain silent for approximately eight seconds while writing flash.
@@ -67,6 +68,7 @@ final class DspCommandPolicy {
 		return switch (commandByte(request)) {
 			case 0x20 -> PRESET_RECALL_RESPONSE_TIMEOUT_MS;
 			case 0x21 -> PRESET_STORE_RESPONSE_TIMEOUT_MS;
+			case 0x3B -> CHANNEL_LINK_RESPONSE_TIMEOUT_MS;
 			case 0x4B -> FIR_GENERATOR_RESPONSE_TIMEOUT_MS;
 			case 0x4E, 0x4F -> FIR_TRANSFER_RESPONSE_TIMEOUT_MS;
 			case 0x40 -> METER_RESPONSE_TIMEOUT_MS;

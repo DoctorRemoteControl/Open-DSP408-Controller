@@ -9,38 +9,35 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
-import de.drremote.dsp408.api.ParameterWriteRequestDto;
-import de.drremote.dsp408.api.ParameterWriteResultDto;
-
 /** Servlet-local delivery protection; completed outcomes and failures are retained. */
-final class DspParameterRequestCache {
+final class DspWriteRequestCache<T> {
     private static final int CAPACITY = 4096;
     private static final long COMPLETED_TTL_NANOS = TimeUnit.MINUTES.toNanos(2);
-    private final Map<String, Entry> entries = new HashMap<>();
+    private final Map<String, Entry<T>> entries = new HashMap<>();
     private final LongSupplier clock;
 
-    DspParameterRequestCache() {
+    DspWriteRequestCache() {
         this(System::nanoTime);
     }
 
-    DspParameterRequestCache(LongSupplier clock) {
+    DspWriteRequestCache(LongSupplier clock) {
         this.clock = clock;
     }
 
-    ParameterWriteResultDto execute(String key, String dspId, ParameterWriteRequestDto request,
-                                   WriteOperation operation) throws Exception {
+    T execute(String key, String dspId, Object request,
+                                   WriteOperation<T> operation) throws Exception {
         return execute(key, dspId, null, request, operation);
     }
 
-    ParameterWriteResultDto execute(String key, String dspId, Object targetIdentity,
-                                   ParameterWriteRequestDto request, WriteOperation operation) throws Exception {
+    T execute(String key, String dspId, Object targetIdentity,
+                                   Object request, WriteOperation<T> operation) throws Exception {
         return execute(key, dspId, targetIdentity, null, null, request, operation);
     }
 
-    ParameterWriteResultDto execute(String key, String dspId, Object targetIdentity, String instanceId,
-                                   String condition, ParameterWriteRequestDto request,
-                                   WriteOperation operation) throws Exception {
-        Entry entry;
+    T execute(String key, String dspId, Object targetIdentity, String instanceId,
+                                   String condition, Object request,
+                                   WriteOperation<T> operation) throws Exception {
+        Entry<T> entry;
         boolean owner;
         synchronized (entries) {
             long now = clock.getAsLong();
@@ -50,21 +47,21 @@ final class DspParameterRequestCache {
             owner = entry == null;
             if (owner) {
                 if (entries.size() >= CAPACITY) {
-                    throw new RejectedExecutionException("Parameter request cache is full. Try again later.");
+                    throw new RejectedExecutionException("Write request cache is full. Try again later.");
                 }
-                entry = new Entry(dspId, targetIdentity, instanceId, condition, request);
+                entry = new Entry<>(dspId, targetIdentity, instanceId, condition, request);
                 entries.put(key, entry);
             } else if (!Objects.equals(entry.dspId, dspId) || entry.targetIdentity != targetIdentity
                     || !Objects.equals(entry.instanceId, instanceId) || !Objects.equals(entry.condition, condition)
                     || !entry.request.equals(request)) {
-                throw new IllegalStateException("Idempotency-Key was already used for another parameter request.");
+                throw new IllegalStateException("Idempotency-Key was already used for another write request.");
             }
         }
 
         // Device I/O and duplicate waiting must never hold the admission lock.
         if (owner) {
             try {
-                entry.outcome.complete(Objects.requireNonNull(operation.execute(), "Parameter result is required."));
+                entry.outcome.complete(Objects.requireNonNull(operation.execute(), "Write result is required."));
             } catch (Exception | Error failure) {
                 entry.outcome.completeExceptionally(failure);
             } finally {
@@ -77,7 +74,7 @@ final class DspParameterRequestCache {
         return await(entry.outcome);
     }
 
-    private static ParameterWriteResultDto await(CompletableFuture<ParameterWriteResultDto> outcome)
+    private static <T> T await(CompletableFuture<T> outcome)
             throws Exception {
         try {
             return outcome.get();
@@ -88,27 +85,27 @@ final class DspParameterRequestCache {
             Throwable cause = failed.getCause();
             if (cause instanceof Exception exception) throw exception;
             if (cause instanceof Error error) throw error;
-            throw new IllegalStateException("Unexpected parameter request failure.", cause);
+            throw new IllegalStateException("Unexpected write request failure.", cause);
         }
     }
 
     @FunctionalInterface
-    interface WriteOperation {
-        ParameterWriteResultDto execute() throws Exception;
+    interface WriteOperation<T> {
+        T execute() throws Exception;
     }
 
-    private static final class Entry {
+    private static final class Entry<T> {
         final String dspId;
         final Object targetIdentity;
         final String instanceId;
         final String condition;
-        final ParameterWriteRequestDto request;
-        final CompletableFuture<ParameterWriteResultDto> outcome = new CompletableFuture<>();
+        final Object request;
+        final CompletableFuture<T> outcome = new CompletableFuture<>();
         long completedAt;
         boolean completed;
 
         Entry(String dspId, Object targetIdentity, String instanceId, String condition,
-                ParameterWriteRequestDto request) {
+                Object request) {
             this.dspId = dspId;
             this.targetIdentity = targetIdentity;
             this.instanceId = instanceId;

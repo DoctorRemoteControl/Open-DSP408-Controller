@@ -27,6 +27,7 @@ import de.drremote.dsp408.api.AutoLimitLeaseDto;
 import de.drremote.dsp408.api.AutoLimitStatusDto;
 import de.drremote.dsp408.api.ChannelDto;
 import de.drremote.dsp408.api.ChannelLinkDto;
+import de.drremote.dsp408.api.ChannelLinkEditPlanDto;
 import de.drremote.dsp408.api.CrossoverDto;
 import de.drremote.dsp408.api.CompressorDto;
 import de.drremote.dsp408.api.DeviceInfoDto;
@@ -53,6 +54,7 @@ import de.drremote.dsp408.api.SettingsCacheDto;
 import de.drremote.dsp408.api.StateDto;
 import de.drremote.dsp408.api.TestToneDto;
 import de.drremote.dsp408.api.TrafficStatusDto;
+import de.drremote.dsp408controller.core.net.DspClient;
 import de.drremote.dsp408controller.core.net.DspConnectionConfig;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
 import de.drremote.dsp408controller.core.protocol.DspProtocol;
@@ -685,6 +687,31 @@ public final class DspRuntimeComponent implements DspService {
             throw new UnsupportedOperationException("This edit requires a recognized LAN processor");
         }
         controlState.consumeRevision();
+    }
+
+    @Override
+    public synchronized ChannelLinkEditPlanDto planChannelLinkEdit(String operation, List<String> channels) throws Exception {
+        var plan = transactions.withMetersPaused(
+                () -> controller.openParameterSession().planChannelLinkEdit(operation, channels));
+        return new ChannelLinkEditPlanDto(plan.operation(), plan.channels(), plan.firmware(), plan.endpoint(),
+                plan.beforeMasks(), plan.configHash(), plan.presetSignature(), plan.activeSlot(), plan.memberIds());
+    }
+
+    @Override
+    public synchronized List<ChannelLinkDto> applyChannelLinkEdit(ChannelLinkEditPlanDto plan) throws Exception {
+        var requested = new DspClient.LinkEditPlan(plan.operation(), plan.channels(), plan.firmware(), plan.endpoint(),
+                plan.beforeMasks(), plan.configHash(), plan.presetSignature(), plan.activeSlot(), plan.memberIds());
+        try {
+            var result = transactions.withMetersPaused(
+                    () -> controller.openParameterSession().applyChannelLinkEdit(requested));
+            controlState.consumeRevision();
+            return result.stream().map(DspRuntimeDtoMapper::channelLink).toList();
+        } catch (IOException uncertain) {
+            controlState.consumeRevision();
+            if (controller.isConnected()) settingsCache.markStale("Link edit requires fresh readback.");
+            else settingsCache.markDisconnected();
+            throw uncertain;
+        }
     }
 
     @Override

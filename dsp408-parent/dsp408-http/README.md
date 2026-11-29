@@ -222,6 +222,34 @@ masks returns `ownerId: null` and an empty `memberIds` for its rows.
 The read requires complete replies for the addressed link-word blocks. Block
 `0x1C` is 48 bytes on DSP408 V0104/V0104P and 50 bytes on both FIR versions.
 
+On **DSP408 V0104** and **FIR408 V0115P** over LAN, choose **Create group**
+and select at least two independent channels from the same bank. The lowest
+physical channel becomes the leader. After confirmation, the device copies
+its processing settings to the other members, including FIR coefficients on
+FIR408. To dissolve a group, select any of its members under **Dissolve group**.
+The entire group becomes independent and keeps its current processing settings.
+The FIR408 checks the projected total against the original editor's 4096-tap limit.
+
+The browser retains a pending edit after a connection loss. Reconnect to the
+same DSP and use **Resume saved link change** after reading the current groups.
+The Controller checks the active preset, stable parts of its configuration and
+both banks' raw masks against the saved plan. It starts at the first unfinished
+row and verifies the completed banks. The firmware writes rows one at a time.
+Recovery was checked for interrupted connections in firmware emulation.
+Power loss during a firmware write and physical flash timing remain unverified.
+
+For API clients, send `{"operation":"create","channels":["out2","out8"]}` to
+`POST /api/v1/dsps/{dspId}/links/plan`. For dissolution, use `"dissolve"`
+and a single member in `channels`. The response contains the full group
+(`memberIds`) and the settings evidence for the edit. Send that response as
+the body of `POST /api/v1/dsps/{dspId}/links/apply` with an `Idempotency-Key`
+of 16–128 letters, digits or `._~-`. A successful apply returns freshly
+read `channels`. Within the two-minute cache window, a repeated delivery of
+the same key returns the original outcome. If the connection is interrupted
+or the server returns `link_edit_readback_required`, reconnect, read the
+groups and explicitly submit the same plan with a new key.
+A conflicting preset or mask pattern requires a fresh review before proceeding.
+
 ## DSP408 crossover readback
 
 On DSP408 and DSP204/206 V0104 or V0104P, open **Crossover** on a physical

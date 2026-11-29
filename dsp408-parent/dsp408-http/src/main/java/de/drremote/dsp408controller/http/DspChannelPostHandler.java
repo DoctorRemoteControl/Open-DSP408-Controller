@@ -1,11 +1,14 @@
 package de.drremote.dsp408controller.http;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
+import de.drremote.dsp408.api.ChannelLinkDto;
+import de.drremote.dsp408.api.ChannelLinkEditPlanDto;
 import de.drremote.dsp408.api.DspService;
 import de.drremote.dsp408.api.StateDto;
 
@@ -13,6 +16,7 @@ import de.drremote.dsp408.api.StateDto;
 final class DspChannelPostHandler {
     private final DspHttpRequestParser requestParser;
     private final DspHttpResponses responses;
+    private final DspWriteRequestCache<List<ChannelLinkDto>> linkEdits = new DspWriteRequestCache<>();
 
     DspChannelPostHandler(DspHttpRequestParser requestParser, DspHttpResponses responses) {
         this.requestParser = requestParser;
@@ -25,6 +29,27 @@ final class DspChannelPostHandler {
             HttpServletRequest request,
             HttpServletResponse response
     ) throws Exception {
+        if (path.equals("/links/plan")) {
+            var body = requestParser.readJsonBody(request);
+            responses.writeJson(response, 200, dsp.planChannelLinkEdit(requestParser.requireString(body, "operation"),
+                    requestParser.requireStringList(body, "channels")));
+            return true;
+        }
+        if (path.equals("/links/apply")) {
+            String key = request.getHeader("Idempotency-Key");
+            if (key == null || !key.matches("[A-Za-z0-9._~-]{16,128}")) {
+                throw new IllegalArgumentException("Link edits require an Idempotency-Key with 16 to 128 safe ASCII token characters.");
+            }
+            var plan = linkEditPlan(requestParser.readJsonBody(request));
+            try {
+                var links = linkEdits.execute(key, dsp.dspId(), dsp, dsp.getControlState().instanceId(),
+                        null, plan, () -> dsp.applyChannelLinkEdit(plan));
+                responses.writeJson(response, 200, Map.of("channels", links));
+            } catch (IOException error) {
+                responses.sendError(response, 502, "link_edit_readback_required", error.getMessage());
+            }
+            return true;
+        }
         if (path.equals("/delay-unit")) {
             Map<String, Object> body = requestParser.readJsonBody(request);
             responses.writeJson(
@@ -160,6 +185,24 @@ final class DspChannelPostHandler {
 
     static boolean isDirectChannelGainPath(String path) {
         return path != null && path.matches("/channels/[^/]+/gain");
+    }
+
+    private ChannelLinkEditPlanDto linkEditPlan(Map<String, Object> body) {
+        Object values = body.get("beforeMasks");
+        if (!(values instanceof List<?> list) || list.size() != 12
+                || list.stream().anyMatch(mask -> !(mask instanceof Integer value) || value < 0 || value > 255)) {
+            throw new IllegalArgumentException("The link plan must have twelve mask bytes");
+        }
+        String hash = requestParser.requireString(body, "configHash");
+        String signature = requestParser.requireString(body, "presetSignature");
+        if (!hash.matches("[0-9a-f]{64}") || !signature.matches("[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("Invalid link plan settings signatures");
+        }
+        return new ChannelLinkEditPlanDto(requestParser.requireString(body, "operation"),
+                requestParser.requireStringList(body, "channels"), requestParser.requireString(body, "firmware"),
+                requestParser.requireString(body, "endpoint"), list.stream().map(Integer.class::cast).toList(),
+                hash, signature, requestParser.requireInt(body, "activeSlot"),
+                requestParser.requireStringList(body, "memberIds"));
     }
 
     private void sendDisconnected(HttpServletResponse response, DspService dsp) throws IOException {

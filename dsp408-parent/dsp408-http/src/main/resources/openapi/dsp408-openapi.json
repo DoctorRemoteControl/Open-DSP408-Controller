@@ -343,6 +343,49 @@
         }
       }
     },
+    "/api/v1/dsps/{dspId}/links/plan": {
+      "post": {
+        "tags": ["dsps", "channels"],
+        "summary": "Preview creating or dissolving a group on DSP408 V0104 or FIR408 V0115P over LAN",
+        "description": "Reads the active configuration and both channel banks. Creating requires independent channels in one bank and copies the lowest channel's processing settings when applied. Dissolving by any member retains the group's current settings. The FIR408 verifies the projected 4096-tap limit.",
+        "parameters": [{"$ref": "#/components/parameters/dspId"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChannelLinkIntent"}}}
+        },
+        "responses": {
+          "200": {"description": "The complete edit plan.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChannelLinkEditPlan"}}}},
+          "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"},
+          "409": {"description": "Disconnected or unsupported DSP, changed preset during planning, or projected FIR budget exceeded."},
+          "422": {"description": "Invalid operation, channel selection or stored link banks."},
+          "500": {"description": "The DSP did not supply complete settings replies."},
+          "503": {"$ref": "#/components/responses/DspOverloadedResponse"}
+        }
+      }
+    },
+    "/api/v1/dsps/{dspId}/links/apply": {
+      "post": {
+        "tags": ["dsps", "channels"],
+        "summary": "Apply or explicitly resume the saved link edit plan",
+        "description": "Send the original plan. The Controller checks the preset and both raw banks and starts at the first unfinished row of a matching sequence. A successful response follows strict ACK and settings readback. Within two minutes, duplicate deliveries with the same key replay the original result. To resume after an interrupted connection, reconnect, read the groups and submit the saved plan with a new key.",
+        "parameters": [
+          {"$ref": "#/components/parameters/dspId"},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9._~-]{16,128}$"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChannelLinkEditPlan"}}}
+        },
+        "responses": {
+          "200": {"$ref": "#/components/responses/ChannelLinksResponse"},
+          "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"},
+          "409": {"description": "The edit conflicts with the live state, firmware, endpoint or idempotency key."},
+          "422": {"description": "Invalid plan or missing or invalid idempotency key."},
+          "502": {"description": "link_edit_readback_required. Read the DSP state before attempting recovery."},
+          "503": {"$ref": "#/components/responses/DspOverloadedResponse"}
+        }
+      }
+    },
     "/api/v1/traffic": {"get": {"tags": ["debug"], "summary": "Get command queue, central meter poller and ACK retry diagnostics", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/settings-cache": {"get": {"tags": ["device", "blocks"], "summary": "Get server-side DSP settings cache status", "description": "READY means normal settings reads are served completely from RAM without DSP parameter requests.", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/preset/export": {"get": {"tags": ["preset", "blocks"], "summary": "Read all active parameter blocks and export the complete DSP state as JSON", "description": "The response contains all authoritative raw blocks (29 for DSP408 V0104 or 32 for FIR408 V0113P), their SHA-256 digest, and the decoded controller view. Exact restore is performed with a native U01..U19 DSP slot because FIR408 has no raw block-write command.", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
@@ -1428,6 +1471,32 @@
             "oneOf": [{"$ref": "#/components/schemas/CrossoverDto"}, {"type": "null"}]
           }
         }
+      },
+      "ChannelLinkIntent": {
+        "type": "object",
+        "required": ["operation", "channels"],
+        "properties": {
+          "operation": {"type": "string", "enum": ["create", "dissolve"]},
+          "channels": {"type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": {"type": "string"}, "description": "Independent channels of one bank to create a group, or a single member to dissolve its group."}
+        }
+      },
+      "ChannelLinkEditPlan": {
+        "allOf": [
+          {"$ref": "#/components/schemas/ChannelLinkIntent"},
+          {
+            "type": "object",
+            "required": ["firmware", "endpoint", "beforeMasks", "configHash", "presetSignature", "activeSlot", "memberIds"],
+            "properties": {
+              "firmware": {"type": "string", "enum": ["DSP408 V0104", "FIR408 V0115P"]},
+              "endpoint": {"type": "string"},
+              "beforeMasks": {"type": "array", "minItems": 12, "maxItems": 12, "items": {"type": "integer", "minimum": 0, "maximum": 255}},
+              "configHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "presetSignature": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "activeSlot": {"type": "integer", "minimum": 0, "maximum": 20},
+              "memberIds": {"type": "array", "minItems": 2, "maxItems": 8, "uniqueItems": true, "items": {"type": "string"}, "description": "Full group in physical order, with the leader first."}
+            }
+          }
+        ]
       },
       "ChannelLinkDto": {
         "type": "object",

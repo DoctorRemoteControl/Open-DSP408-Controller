@@ -14,16 +14,16 @@ import de.drremote.dsp408.api.ParameterWriteRequestDto;
 import de.drremote.dsp408.api.ParameterWriteResultDto;
 import de.drremote.dsp408.api.ParameterWriteStatus;
 
-class DspParameterRequestCacheTest {
+class DspWriteRequestCacheTest {
     private static final long TTL = TimeUnit.MINUTES.toNanos(2);
     private static final ParameterWriteRequestDto REQUEST = new ParameterWriteRequestDto("out1", "gain", -12.0);
 
     @Test
     void completedOutcomeExpiresTwoMinutesAfterCompletionRatherThanAdmission() throws Exception {
         AtomicLong clock = new AtomicLong(100);
-        DspParameterRequestCache cache = new DspParameterRequestCache(clock::get);
+        DspWriteRequestCache<ParameterWriteResultDto> cache = new DspWriteRequestCache<>(clock::get);
         AtomicInteger writes = new AtomicInteger();
-        DspParameterRequestCache.WriteOperation operation = () -> result(writes.incrementAndGet());
+        DspWriteRequestCache.WriteOperation<ParameterWriteResultDto> operation = () -> result(writes.incrementAndGet());
         ParameterWriteResultDto first = cache.execute("key", "main", REQUEST, () -> {
             clock.addAndGet(TimeUnit.MINUTES.toNanos(9));
             return operation.execute();
@@ -42,10 +42,10 @@ class DspParameterRequestCacheTest {
     @Test
     void completedFailureKeepsItsIdentityAndExpiresAfterTwoMinutes() throws Exception {
         AtomicLong clock = new AtomicLong();
-        DspParameterRequestCache cache = new DspParameterRequestCache(clock::get);
+        DspWriteRequestCache<ParameterWriteResultDto> cache = new DspWriteRequestCache<>(clock::get);
         AtomicInteger writes = new AtomicInteger();
         Exception original = new Exception("original synthetic failure");
-        DspParameterRequestCache.WriteOperation operation = () -> {
+        DspWriteRequestCache.WriteOperation<ParameterWriteResultDto> operation = () -> {
             writes.incrementAndGet();
             throw original;
         };
@@ -64,7 +64,7 @@ class DspParameterRequestCacheTest {
     @Test
     void expiredCompletedEntriesFreeCapacityForNewRequests() throws Exception {
         AtomicLong clock = new AtomicLong();
-        DspParameterRequestCache cache = new DspParameterRequestCache(clock::get);
+        DspWriteRequestCache<ParameterWriteResultDto> cache = new DspWriteRequestCache<>(clock::get);
         for (int i = 0; i < 4096; i++) {
             cache.execute("key-" + i, "main", REQUEST, () -> result(1));
         }
@@ -76,7 +76,7 @@ class DspParameterRequestCacheTest {
     @Test
     void inFlightEntryNeverExpiresAndDoesNotBlockOtherAdmissionOrIo() throws Exception {
         AtomicLong clock = new AtomicLong();
-        DspParameterRequestCache cache = new DspParameterRequestCache(clock::get);
+        DspWriteRequestCache<ParameterWriteResultDto> cache = new DspWriteRequestCache<>(clock::get);
         AtomicInteger writes = new AtomicInteger();
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -109,7 +109,7 @@ class DspParameterRequestCacheTest {
 
     @Test
     void normalLiveInteractionBeyond256ChangesDoesNotExhaustDeliveryProtection() throws Exception {
-        DspParameterRequestCache cache = new DspParameterRequestCache(() -> 0L);
+        DspWriteRequestCache<ParameterWriteResultDto> cache = new DspWriteRequestCache<>(() -> 0L);
         AtomicInteger operations = new AtomicInteger();
         for (int i = 0; i < 512; i++) {
             cache.execute("live-change-" + i, "main", REQUEST, () -> result(operations.incrementAndGet()));

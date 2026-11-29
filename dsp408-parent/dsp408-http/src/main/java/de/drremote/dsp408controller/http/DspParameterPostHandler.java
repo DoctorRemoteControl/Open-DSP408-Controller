@@ -23,7 +23,7 @@ final class DspParameterPostHandler {
 
     private final ObjectMapper bodyMapper;
     private final DspHttpResponses responses;
-    private final DspParameterRequestCache requests = new DspParameterRequestCache();
+    private final DspWriteRequestCache<ParameterWriteResultDto> requests = new DspWriteRequestCache<>();
 
     DspParameterPostHandler(ObjectMapper mapper, DspHttpResponses responses) {
         // Keep legacy endpoints' coercion and duplicate-key behavior unchanged.
@@ -46,7 +46,7 @@ final class DspParameterPostHandler {
             String condition = condition(request);
             ParameterWriteRequestDto write = readRequest(request);
             boolean interactive = interactive(request.getHeader("Prefer"));
-            DspParameterRequestCache.WriteOperation operation = () -> condition != null
+            DspWriteRequestCache.WriteOperation<ParameterWriteResultDto> operation = () -> condition != null
                     ? dsp.writeParameterConditional(write, condition, interactive)
                     : interactive ? dsp.writeParameterInteractive(write) : dsp.writeParameter(write);
             // Instance identity is stable across revisions; sampling it never

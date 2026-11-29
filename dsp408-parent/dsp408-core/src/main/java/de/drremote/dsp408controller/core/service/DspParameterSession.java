@@ -406,6 +406,28 @@ public final class DspParameterSession {
         return readFreshRecord(address, length, false);
     }
 
+    public DspClient.LinkEditPlan planChannelLinkEdit(String operation, List<String> channels) throws IOException {
+        synchronized (firWriteLock) {
+            requireConnectedSession();
+            requireLinkEditLibrary();
+            return client.planChannelLinkEdit(operation, channels, this::isCurrent);
+        }
+    }
+
+    public List<DspClient.StoredChannelLink> applyChannelLinkEdit(DspClient.LinkEditPlan plan) throws IOException {
+        synchronized (firWriteLock) {
+            requireConnectedSession();
+            requireLinkEditLibrary();
+            return client.applyChannelLinkEdit(plan, this::isCurrent);
+        }
+    }
+
+    private void requireLinkEditLibrary() {
+        if (!DspClient.supportsChannelLinkReadback(catalog.deviceVersion(), catalog.library().hasFirFeatures())) {
+            throw new UnsupportedDspOperationException("Link edits require the matching DSP parameter library");
+        }
+    }
+
     List<DspClient.StoredChannelLink> readDsp408ChannelLinks() throws IOException {
         synchronized (firWriteLock) {
             requireConnectedSession();

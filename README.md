@@ -81,6 +81,12 @@ crossovers are read-only in the browser. **Compare output
 crossovers** reads the physical outputs and lets you choose the rows to display.
 [Crossover and link readback](dsp408-parent/dsp408-http/README.md#dsp408-crossover-readback)
 
+On **DSP408 V0104** and **FIR408 V0115P** over LAN, **Channel links**
+also creates and dissolves groups after a preview. Creating a group copies
+the lowest channel's processing settings to its new members, including FIR
+coefficients on the FIR408. Dissolving keeps each member's current settings.
+[Link editor and API](dsp408-parent/dsp408-http/README.md#dsp408-channel-links)
+
 On recognized DSP408 V0104 and FIR408 V0113P processors, **Presets** exports
 a JSON snapshot. Over LAN it can recall F00 or U01–U19 and store into U01–U19.
 **Channel name** reads the device label and verifies a rename over LAN.

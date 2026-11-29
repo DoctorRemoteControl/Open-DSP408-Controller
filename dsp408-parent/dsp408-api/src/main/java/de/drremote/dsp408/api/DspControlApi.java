@@ -32,6 +32,14 @@ public interface DspControlApi {
 
     RawTxDto setChannelName(String channelId, String name) throws Exception;
 
+    default ChannelLinkEditPlanDto planChannelLinkEdit(String operation, List<String> channels) throws Exception {
+        throw new UnsupportedOperationException("Checked channel link editing is unavailable");
+    }
+
+    default List<ChannelLinkDto> applyChannelLinkEdit(ChannelLinkEditPlanDto plan) throws Exception {
+        throw new UnsupportedOperationException("Checked channel link editing is unavailable");
+    }
+
     default String readChannelName(String channelId) throws Exception {
         throw new UnsupportedOperationException("Channel name readback unavailable");
     }
