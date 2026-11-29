@@ -1,8 +1,13 @@
 package de.drremote.dsp408controller.http;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.InputStream;
+import java.util.HashSet;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -10,6 +15,21 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 class OpenApiJsonPresetContractTest {
+
+    @Test
+    void separatesPresetCrossoverInputsFromChannelCapabilities() throws Exception {
+        try (InputStream in = getClass().getResourceAsStream("/openapi/dsp408-openapi.json")) {
+            assertNotNull(in);
+            JsonNode schemas = new ObjectMapper().readTree(in).at("/components/schemas");
+            JsonNode preset = schemas.path("JsonPresetCrossover");
+            var required = new HashSet<String>();
+            preset.path("required").forEach(field -> required.add(field.asText()));
+
+            assertEquals(Set.of("highPass", "lowPass"), required);
+            assertFalse(preset.path("properties").has("lanWriteSupported"));
+            assertTrue(schemas.path("CrossoverDto").path("properties").has("lanWriteSupported"));
+        }
+    }
 
     @Test
     void documentsJsonPresetValidationAndApplyEndpoints() throws Exception {

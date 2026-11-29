@@ -204,14 +204,14 @@ final class DspFilterPostHandler {
         Map<String, Object> body = requestParser.readJsonBody(request);
 
         if (field.isBlank()) {
-            responses.writeJson(response, 200, dsp.setOutputPeq(
-                    channelId,
-                    peqIndex,
-                    requestParser.requireString(body, "type"),
-                    requestParser.requireDouble(body, "hz"),
-                    requestParser.requireDouble(body, "q"),
-                    requestParser.requireDouble(body, "gainDb")
-            ));
+            String type = requestParser.requireString(body, "type");
+            double hz = requestParser.requireDouble(body, "hz");
+            double q = requestParser.requireDouble(body, "q");
+            double gain = requestParser.requireDouble(body, "gainDb");
+            boolean compactBypass = body.containsKey("bypass") && dsp.getChannel(channelId).compactPeqAvailable();
+            responses.writeJson(response, 200, compactBypass
+                    ? dsp.setOutputPeq(channelId, peqIndex, type, hz, q, gain, requestParser.requireBoolean(body, "bypass"))
+                    : dsp.setOutputPeq(channelId, peqIndex, type, hz, q, gain));
             return true;
         }
         if ("q".equalsIgnoreCase(field) && parts.length == 6) {

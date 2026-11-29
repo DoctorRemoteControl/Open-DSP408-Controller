@@ -404,6 +404,11 @@ Disable the test tone:
 dsp408:toneoff
 ```
 
+On DSP204 and DSP206 V0104 and V0104P, these LAN commands check both
+source and sine selector against the final configuration block.
+A source change preserves the stored sine selector. Returning to analog
+recovers an invalid selector by selecting zero.
+
 ## Volume Helper
 
 Show volume status:

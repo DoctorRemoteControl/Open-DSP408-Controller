@@ -32,6 +32,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import de.drremote.dsp408.api.AutoLimitLeaseDto;
 import de.drremote.dsp408.api.CapabilitiesDto;
 import de.drremote.dsp408.api.ChannelDto;
 import de.drremote.dsp408.api.DspService;
@@ -39,6 +40,7 @@ import de.drremote.dsp408.api.ParameterReadbackDto;
 import de.drremote.dsp408.api.ParameterWriteRequestDto;
 import de.drremote.dsp408.api.ParameterWriteResultDto;
 import de.drremote.dsp408.api.ParameterWriteStatus;
+import de.drremote.dsp408.api.RawTxDto;
 
 /** Exercises the actual servlet, JSON parser and response serialization without hardware. */
 class DspApiServletParameterContractTest {
@@ -57,6 +59,75 @@ class DspApiServletParameterContractTest {
         assertTrue(response.json().get("firmwareRecognized").asBoolean());
         assertEquals(List.of("getCapabilities"), fixture.target.calls);
         fixture.assertOtherServiceUnused();
+    }
+
+    @ParameterizedTest
+    @MethodSource("matrixRequests")
+    void forwardsCompleteRoutesAndOneCrosspointGain(String prefix, String operation, String body, String method,
+                                                    List<Object> arguments) throws Exception {
+        var fixture = new Fixture(prefix);
+        Response response = fixture.post(prefix + "/matrix/" + operation, body);
+
+        assertEquals(200, response.status);
+        assertEquals("matrix-payload", response.json().get("payloadHex").asText());
+        assertEquals(List.of(method), fixture.target.calls);
+        assertEquals(arguments, fixture.target.matrixArguments);
+        fixture.assertOtherServiceUnused();
+    }
+
+    private static Stream<Arguments> matrixRequests() {
+        return PREFIXES.stream().flatMap(prefix -> Stream.of(
+                Arguments.of(prefix, "route", "{\"output\":\"out4\",\"inputs\":[]}",
+                        "setMatrixRoutes", List.of("out4", List.of())),
+                Arguments.of(prefix, "route", "{\"output\":\"out4\",\"inputs\":[\"ina\",\"inb\"]}",
+                        "setMatrixRoutes", List.of("out4", List.of("ina", "inb"))),
+                Arguments.of(prefix, "crosspoint-gain", "{\"output\":\"out4\",\"input\":\"inb\",\"db\":-20.9}",
+                        "setMatrixCrosspointGain", List.of("out4", "inb", -20.9))));
+    }
+
+    @ParameterizedTest
+    @MethodSource("compactDynamicsRequests")
+    void limiterAcceptsKneeOnlyForCompactLan(String prefix, boolean compact) throws Exception {
+        var fixture = new Fixture(prefix);
+        fixture.target.compactDynamics = compact;
+
+        Response response = fixture.post(prefix + "/channels/out1/limiter",
+                """
+                {"thresholdDb":-15,"attackMs":18,"releaseMs":200,"kneeDb":11}
+                """);
+
+        assertEquals(200, response.status);
+        assertEquals("limiter-payload", response.json().get("payloadHex").asText());
+        assertEquals(compact ? List.of("out1", -15.0, 18.0, 200.0, 11.0)
+                : List.of("out1", -15.0, 18.0, 200.0), fixture.target.limiterArguments);
+        assertEquals(List.of("getChannel", "setLimiter"), fixture.target.calls);
+        fixture.assertOtherServiceUnused();
+    }
+
+    private static Stream<Arguments> compactDynamicsRequests() {
+        return PREFIXES.stream().flatMap(prefix -> Stream.of(Arguments.of(prefix, false), Arguments.of(prefix, true)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("compactPeqRequests")
+    void outputPeqAcceptsExplicitBypassOnlyForTheCompactLanPath(String prefix, boolean compact) throws Exception {
+        Fixture fixture = new Fixture(prefix);
+        fixture.target.compactPeq = compact;
+
+        Response response = fixture.post(prefix + "/channels/out1/peq/9",
+                """
+                {"type":"Peak","hz":1000,"q":1,"gainDb":-3.19,"bypass":true}
+                """);
+
+        assertEquals(200, response.status);
+        assertEquals(compact ? List.of("out1", 9, "Peak", 1000.0, 1.0, -3.19, true)
+                : List.of("out1", 9, "Peak", 1000.0, 1.0, -3.19), fixture.target.peqArguments);
+        assertEquals(List.of("getChannel", "setOutputPeq"), fixture.target.calls);
+        fixture.assertOtherServiceUnused();
+    }
+
+    private static Stream<Arguments> compactPeqRequests() {
+        return PREFIXES.stream().flatMap(prefix -> Stream.of(Arguments.of(prefix, false), Arguments.of(prefix, true)));
     }
 
     @ParameterizedTest
@@ -284,6 +355,11 @@ class DspApiServletParameterContractTest {
         boolean acknowledged = true;
         Boolean transmitted = true;
         boolean readback;
+        boolean compactPeq;
+        boolean compactDynamics;
+        List<Object> limiterArguments;
+        List<Object> peqArguments;
+        List<Object> matrixArguments;
 
         RecordingDsp(String id) { this.id = id; }
 
@@ -303,6 +379,26 @@ class DspApiServletParameterContractTest {
                              "parameterNames":["gain","mute","phase","delay"],"channels":[],
                              "unavailableReason":null}
                             """.formatted(id), CapabilitiesDto.class);
+                case "getChannel":
+                    calls.add(method.getName());
+                    assertEquals("out1", args[0]);
+                    return new ChannelDto("out1", "Out1", 4, null, null, null, null,
+                            false, false, false, false, false, false, false, false,
+                            null, null, null, null, null, compactPeq, false, compactDynamics);
+                case "setMatrixRoutes", "setMatrixCrosspointGain":
+                    calls.add(method.getName());
+                    matrixArguments = List.of(args);
+                    return new RawTxDto("matrix-payload", "", 6, 0);
+                case "getAutoLimitLease":
+                    return new AutoLimitLeaseDto(false, false, null, null, null, null);
+                case "setLimiter":
+                    calls.add(method.getName());
+                    limiterArguments = List.of(args);
+                    return new RawTxDto("limiter-payload", "", 13, 0);
+                case "setOutputPeq":
+                    calls.add(method.getName());
+                    peqArguments = List.of(args);
+                    return new RawTxDto("", "", 13, 0);
                 case "writeParameter":
                     calls.add(method.getName());
                     request = (ParameterWriteRequestDto) args[0];

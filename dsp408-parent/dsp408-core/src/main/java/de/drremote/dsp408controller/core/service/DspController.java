@@ -3,17 +3,25 @@ package de.drremote.dsp408controller.core.service;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry.FilterCodecs;
+import de.drremote.dsp408controller.core.decode.CrossoverBlockDecoder;
 import de.drremote.dsp408controller.core.decode.DspPayloadRouter;
 import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
+import de.drremote.dsp408controller.core.library.CompactDynamics;
+import de.drremote.dsp408controller.core.library.CompactDynamics.Control;
+import de.drremote.dsp408controller.core.library.CompactDynamics.Field;
+import de.drremote.dsp408controller.core.library.CompactMatrix;
+import de.drremote.dsp408controller.core.library.CompactPeq;
 import de.drremote.dsp408controller.core.library.DspFieldLocation;
 import de.drremote.dsp408controller.core.library.DspLibrary;
 import de.drremote.dsp408controller.core.library.DspLibraryLoader;
@@ -42,6 +50,7 @@ public final class DspController {
 
 	private final DspState state = new DspState();
 	private final Object firWriteLock = new Object();
+    private final Object compactSettingsLock = new Object();
 	private volatile DspLibrary library;
 	private final DspChannelCommands channelCommands = new DspChannelCommands(
 			state,
@@ -49,8 +58,9 @@ public final class DspController {
 			this::requireVerifiedWrite
 	);
 	private final DspPresetCommands presetCommands = new DspPresetCommands(this::requireClient, firWriteLock);
-	private final DspMatrixCommands matrixCommands = new DspMatrixCommands(state, this::requireClient, this::deviceVersion);
+	private final DspMatrixCommands matrixCommands = new DspMatrixCommands(this, state, this::requireClient);
 	private final DspPeqCommands peqCommands = new DspPeqCommands(
+			this,
 			state,
 			this::requireClient,
 			() -> library,
@@ -62,6 +72,7 @@ public final class DspController {
 			this::openParameterSession
 	);
 	private final DspDynamicsCommands dynamicsCommands = new DspDynamicsCommands(
+			this,
 			state,
 			this::requireClient,
 			() -> library,
@@ -140,7 +151,8 @@ public final class DspController {
 	}
 
 	public FilterCodecs filterCodecs() {
-		return library.filterCodecs(deviceVersion);
+        var profile = ClassicMeterOnlyProfile.forVersion(deviceVersion);
+		return library.filterCodecs(profile != null && profile.supportsCompactPeq() ? "DSP408 V0104" : deviceVersion);
 	}
 
 	public String libraryType() {
@@ -185,6 +197,202 @@ public final class DspController {
 		return ClassicMeterOnlyProfile.forVersion(reportedDeviceVersion()) != null;
 	}
 
+	public boolean supportsCompactCrossoverReads() {
+		var profile = ClassicMeterOnlyProfile.forVersion(reportedDeviceVersion());
+		return profile != null && !profile.crossoverBlocks().isEmpty();
+	}
+
+	public boolean supportsCompactCrossoverLanWrites() {
+		DspClient current = client;
+		return current != null && isConnected() && !current.usesUsb() && supportsCompactCrossoverReads();
+	}
+
+    public boolean hasCompactDynamics() {
+        var profile = ClassicMeterOnlyProfile.forVersion(reportedDeviceVersion());
+        return profile != null && profile.supportsCompactDynamics();
+    }
+
+    public boolean supportsCompactDynamicsLan(DspChannel channel) {
+        DspClient current = client;
+        var profile = ClassicMeterOnlyProfile.forVersion(reportedDeviceVersion());
+        return profile != null && profile.supportsCompactDynamics() && profile.channels().contains(channel)
+                && current != null && !current.usesUsb() && isConnected();
+    }
+
+    public void refreshCompactDynamics(DspChannel channel) throws IOException {
+        synchronized (compactSettingsLock) {
+            var current = requireClient();
+            var firmware = reportedDeviceVersion();
+            var snapshot = current.readCompactDynamics(firmware, channel, () -> isCurrentCompactSession(current, firmware));
+            publishCompactDynamics(current, firmware, channel, snapshot);
+        }
+    }
+
+    byte[] writeCompactDynamics(DspChannel channel, CompactDynamics.Edit edit) throws IOException {
+        synchronized (compactSettingsLock) {
+            var current = requireClient();
+            var firmware = reportedDeviceVersion();
+            try {
+                var result = current.writeVerifiedCompactDynamics(firmware, channel, edit, state.compactDynamics(channel),
+                        () -> isCurrentCompactSession(current, firmware));
+                publishCompactDynamics(current, firmware, channel, result.snapshot());
+                return result.payload();
+            } catch (IOException | RuntimeException error) {
+                synchronized (lifecycleLock) {
+                    if (client == current && !current.isConnected()) {
+                        state.clearCompactDynamics(channel);
+                        meterOnlySettings = Map.of();
+                    }
+                }
+                throw error;
+            }
+        }
+    }
+
+    private void publishCompactDynamics(DspClient current, String firmware, DspChannel channel,
+                                        CompactDynamics.Snapshot snapshot) throws IOException {
+        synchronized (lifecycleLock) {
+            if (!isCurrentCompactSession(current, firmware)) {
+                throw new IOException("DSP connection changed during dynamics readback");
+            }
+            state.markCompactDynamics(channel, snapshot, library::compressorRatioName);
+        }
+    }
+
+    public byte[] writeCompactOutputCompressor(DspChannel output, double thresholdDb, String ratioLabel,
+                                                double attackMs, double releaseMs, double kneeDb) throws IOException {
+        var control = Control.COMPRESSOR;
+        return writeCompactDynamics(output, CompactDynamics.Edit.full(control,
+                DspProtocol.compressorRatioLabelToRaw(ratioLabel), control.raw(Field.ATTACK, attackMs),
+                control.raw(Field.RELEASE, releaseMs), control.raw(Field.KNEE, kneeDb),
+                control.raw(Field.THRESHOLD, thresholdDb)));
+    }
+
+    public byte[] writeCompactOutputLimiter(DspChannel output, double thresholdDb, double attackMs,
+                                             double releaseMs, Double kneeDb) throws IOException {
+        var control = Control.LIMITER;
+        var fields = new java.util.EnumMap<Field, Integer>(Field.class);
+        fields.put(Field.ATTACK, control.raw(Field.ATTACK, attackMs));
+        fields.put(Field.RELEASE, control.raw(Field.RELEASE, releaseMs));
+        fields.put(Field.THRESHOLD, control.raw(Field.THRESHOLD, thresholdDb));
+        if (kneeDb != null) fields.put(Field.KNEE, control.raw(Field.KNEE, kneeDb));
+        return writeCompactDynamics(output, new CompactDynamics.Edit(control, fields));
+    }
+
+    public boolean supportsCompactMatrixLan(DspChannel output) {
+        DspClient current = client;
+        var profile = ClassicMeterOnlyProfile.forVersion(reportedDeviceVersion());
+        return output != null && output.index() >= DspChannel.OUT_1.index()
+                && profile != null && profile.supportsCompactMatrix() && profile.channels().contains(output)
+                && current != null && !current.usesUsb() && isConnected();
+    }
+
+    public void refreshCompactMatrix(DspChannel output) throws IOException {
+        refreshCompactMatrices(List.of(output));
+    }
+
+    public void refreshCompactMatrices() throws IOException {
+        refreshCompactMatrices(physicalChannels().stream()
+                .filter(channel -> channel.index() >= DspChannel.OUT_1.index()).toList());
+    }
+
+    private void refreshCompactMatrices(Collection<DspChannel> outputs) throws IOException {
+        synchronized (compactSettingsLock) {
+            var current = requireClient();
+            var firmware = reportedDeviceVersion();
+            var rows = current.readCompactMatrices(firmware, outputs, () -> isCurrentCompactSession(current, firmware));
+            synchronized (lifecycleLock) {
+                if (!isCurrentCompactSession(current, firmware)) {
+                    throw new IOException("DSP connection changed during matrix readback");
+                }
+                rows.forEach(state::markCompactMatrix);
+            }
+        }
+    }
+
+    byte[] writeCompactMatrix(DspChannel output, CompactMatrix.Edit edit) throws IOException {
+        synchronized (compactSettingsLock) {
+            var current = requireClient();
+            var firmware = reportedDeviceVersion();
+            try {
+                var result = current.writeVerifiedCompactMatrix(firmware, output, edit,
+                        () -> isCurrentCompactSession(current, firmware));
+                synchronized (lifecycleLock) {
+                    if (!isCurrentCompactSession(current, firmware)) {
+                        throw new IOException("DSP connection changed during matrix readback");
+                    }
+                    state.markCompactMatrix(output, result.row());
+                }
+                return result.payload();
+            } catch (IOException | RuntimeException error) {
+                synchronized (lifecycleLock) {
+                    if (client == current && !current.isConnected()) state.clearCompactMatrix(output);
+                }
+                throw error;
+            }
+        }
+    }
+
+    public boolean supportsCompactPeqLan(DspChannel channel) {
+        DspClient current = client;
+        var profile = ClassicMeterOnlyProfile.forVersion(reportedDeviceVersion());
+        return profile != null && profile.supportsCompactPeq() && profile.channels().contains(channel)
+                && current != null && !current.usesUsb() && isConnected();
+    }
+
+    public void refreshCompactPeq(DspChannel channel) throws IOException {
+        synchronized (compactSettingsLock) {
+            var current = requireClient();
+            var firmware = reportedDeviceVersion();
+            var codecs = filterCodecs();
+            var snapshot = current.readCompactPeq(firmware, channel, () -> isCurrentCompactSession(current, firmware));
+            publishCompactPeq(current, firmware, Map.of(channel, snapshot), codecs);
+        }
+    }
+
+    public void refreshCompactPeqs() throws IOException {
+        synchronized (compactSettingsLock) {
+            var current = requireClient();
+            var firmware = reportedDeviceVersion();
+            var codecs = filterCodecs();
+            var snapshots = current.readCompactPeqs(firmware, () -> isCurrentCompactSession(current, firmware));
+            publishCompactPeq(current, firmware, snapshots, codecs);
+        }
+    }
+
+    void writeCompactPeq(DspChannel channel, int band, UnaryOperator<CompactPeq.Band> edit) throws IOException {
+        synchronized (compactSettingsLock) {
+            var current = requireClient();
+            var firmware = reportedDeviceVersion();
+            var codecs = filterCodecs();
+            try {
+                var snapshot = current.writeVerifiedCompactPeq(firmware, channel, band, edit,
+                        () -> isCurrentCompactSession(current, firmware));
+                publishCompactPeq(current, firmware, Map.of(channel, snapshot), codecs);
+            } catch (IOException | RuntimeException error) {
+                synchronized (lifecycleLock) {
+                    if (client == current && !current.isConnected()) state.clearCompactPeq(channel);
+                }
+                throw error;
+            }
+        }
+    }
+
+    private boolean isCurrentCompactSession(DspClient current, String firmware) {
+        return client == current && startupReady && current.isConnected()
+                && Objects.equals(firmware, reportedDeviceVersion());
+    }
+
+    private void publishCompactPeq(DspClient current, String firmware,
+                                   Map<DspChannel, CompactPeq.Snapshot> snapshots, FilterCodecs codecs) throws IOException {
+        synchronized (lifecycleLock) {
+            if (!isCurrentCompactSession(current, firmware)) {
+                throw new IOException("DSP connection changed during PEQ readback");
+            }
+            snapshots.forEach((channel, snapshot) -> state.markCompactPeq(channel, snapshot, codecs));
+        }
+    }
+
 	public List<DspChannel> physicalChannels() {
 		return ClassicMeterOnlyProfile.channelsForVersion(reportedDeviceVersion());
 	}
@@ -226,6 +434,12 @@ public final class DspController {
 		if (channel == null || channel.index() < DspChannel.OUT_1.index() || !profile.channels().contains(channel)) {
 			return null;
 		}
+        var dynamics = state.compactDynamics(channel);
+        if (dynamics != null && profile.supportsCompactDynamics()) {
+            // The panel compares the stored words directly against its bypass values.
+            return wordOffset == 0 ? dynamics.raw(Control.COMPRESSOR, Field.RATIO)
+                    : dynamics.raw(Control.LIMITER, Field.THRESHOLD);
+        }
 		int address = profile.ratioAddress(channel) + wordOffset;
 		byte[] block = meterOnlySettings.get(address / ClassicMeterOnlyProfile.BLOCK_DATA_SIZE);
 		int offset = address % ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
@@ -324,6 +538,7 @@ public final class DspController {
                 throw new UnsupportedDspOperationException(
                         "Firmware " + version + " requires a matching controller profile.");
             }
+            boolean compactScalars = !candidate.usesUsb() && ClassicMeterOnlyProfile.forScalarVersion(version) != null;
             Map<Integer, byte[]> meterSettings = new HashMap<>();
             if (meterOnly == null) {
                 candidate.sendObservedStartupSequence(library.hasFirFeatures());
@@ -333,12 +548,25 @@ public final class DspController {
                     ensureCurrentClient(candidate);
                     meterSettings.put(block, candidate.readFullParameterBlockData(block));
                 }
+                for (int block : meterOnly.crossoverBlocks()) {
+                    ensureCurrentClient(candidate);
+                    meterSettings.put(block, candidate.readFullParameterBlockData(block));
+                }
+                if (compactScalars) {
+                    ensureCurrentClient(candidate);
+                    // InA's delay word follows the crossover/gain block.
+                    meterSettings.put(3, candidate.readFullParameterBlockData(3));
+                }
             }
             synchronized (lifecycleLock) {
                 ensureCurrentClient(candidate);
                 if (!candidate.isConnected()) {
                     throw new IOException("DSP connection closed during startup");
                 }
+                if (meterOnly != null && !meterOnly.crossoverBlocks().isEmpty()) {
+                    CrossoverBlockDecoder.decodeCompact(state, meterOnly, meterSettings);
+                }
+                if (compactScalars) DspParameterSession.publishCompactScalars(state, meterOnly, meterSettings);
                 meterOnlySettings = Map.copyOf(meterSettings);
                 startupReady = true;
             }
@@ -426,7 +654,7 @@ public final class DspController {
 	}
 
 	public void setGain(DspChannel channel, double db) throws IOException {
-		if ("DSP408 V0104".equals(deviceVersion)) {
+		if ("DSP408 V0104".equals(deviceVersion) || ClassicMeterOnlyProfile.forScalarVersion(deviceVersion) != null) {
 			openParameterSession().writeGainAndUpdateCache(channel, db, "tx");
 			return;
 		}
@@ -446,6 +674,10 @@ public final class DspController {
 	}
 
 	public void setDelay(DspChannel channel, double ms) throws IOException {
+		if (ClassicMeterOnlyProfile.forScalarVersion(deviceVersion) != null) {
+			openParameterSession().write(channel, DspParameter.DELAY, ms);
+			return;
+		}
 		if ("DSP408 V0104".equals(deviceVersion)) {
 			openParameterSession().write(channel, DspParameter.DELAY, DspCodecRegistry.clampDelayMs(ms));
 			return;
@@ -503,6 +735,10 @@ public final class DspController {
 	}
 
 	public void setMute(DspChannel channel, boolean muted) throws IOException {
+		if (ClassicMeterOnlyProfile.forScalarVersion(deviceVersion) != null) {
+			openParameterSession().write(channel, DspParameter.MUTE, muted);
+			return;
+		}
 		channelCommands.setMute(channel, muted);
 		mirrorMuteIntoCachedBlock(channel, muted);
 	}
@@ -638,8 +874,12 @@ public final class DspController {
 	}
 
 	public void setMatrixRoutes(DspChannel output, java.util.Collection<DspChannel> inputs) throws IOException {
-		matrixCommands.setRoutes(output, inputs);
+		writeMatrixRoutes(output, inputs);
 	}
+
+    public byte[] writeMatrixRoutes(DspChannel output, Collection<DspChannel> inputs) throws IOException {
+        return matrixCommands.setRoutes(output, inputs);
+    }
 
 	public void setMatrixCrosspointGain(DspChannel output, DspChannel input, double db) throws IOException {
 		writeMatrixCrosspointGain(output, input, db);
@@ -693,7 +933,8 @@ public final class DspController {
 	}
 
 	public boolean supportsOutputCompressor(DspChannel output) {
-		return "DSP408 V0104".equals(deviceVersion)
+		return output != null && output.index() >= DspChannel.OUT_1.index() && supportsCompactDynamicsLan(output)
+                || "DSP408 V0104".equals(deviceVersion)
 				&& output != null && output.index() >= DspChannel.OUT_1.index()
 				&& library.compressorReadLocation(output) != null;
 	}
@@ -701,7 +942,11 @@ public final class DspController {
 	public void setCompressor(DspChannel channel, double thresholdDb, String ratioLabel, double attackMs,
 			double releaseMs, double kneeDb) throws IOException {
 		if (channel != null && channel.index() >= DspChannel.OUT_1.index()) {
-			openParameterSession().writeOutputCompressor(channel, thresholdDb, ratioLabel, attackMs, releaseMs, kneeDb);
+            if (hasCompactDynamics()) {
+                writeCompactOutputCompressor(channel, thresholdDb, ratioLabel, attackMs, releaseMs, kneeDb);
+            } else {
+			    openParameterSession().writeOutputCompressor(channel, thresholdDb, ratioLabel, attackMs, releaseMs, kneeDb);
+            }
 		} else {
 			dynamicsCommands.setCompressor(channel, thresholdDb, ratioLabel, attackMs, releaseMs, kneeDb);
 		}
@@ -709,15 +954,28 @@ public final class DspController {
 
 	public void setLimiter(DspChannel output, double thresholdDb, double attackMs, double releaseMs)
 			throws IOException {
-		dynamicsCommands.setLimiter(openParameterSession(), output, thresholdDb, attackMs, releaseMs);
+        if (hasCompactDynamics()) {
+            writeCompactOutputLimiter(output, thresholdDb, attackMs, releaseMs, null);
+        } else {
+		    dynamicsCommands.setLimiter(openParameterSession(), output, thresholdDb, attackMs, releaseMs);
+        }
 	}
+
+    public void setLimiter(DspChannel output, double thresholdDb, double attackMs, double releaseMs, double kneeDb)
+            throws IOException {
+        writeCompactOutputLimiter(output, thresholdDb, attackMs, releaseMs, kneeDb);
+    }
 
 	public void setLimiter(DspChannel output,
 			int attackRaw,
 			int releaseRaw,
 			int kneeRaw,
 			int thresholdRaw) throws IOException {
-		openParameterSession().writeLimiter(output, attackRaw, releaseRaw, kneeRaw, thresholdRaw, "tx");
+        if (hasCompactDynamics()) {
+            writeCompactDynamics(output, CompactDynamics.Edit.full(Control.LIMITER, attackRaw, releaseRaw, kneeRaw, thresholdRaw));
+        } else {
+		    openParameterSession().writeLimiter(output, attackRaw, releaseRaw, kneeRaw, thresholdRaw, "tx");
+        }
 	}
 
 	public void enableTestTone(double frequencyHz) throws IOException {
@@ -742,6 +1000,9 @@ public final class DspController {
 		// Preset recall can replace the generator settings between the read and the source write.
 		synchronized (firWriteLock) {
 			DspParameterSession session = openParameterSession();
+            if (ClassicMeterOnlyProfile.forScalarVersion(session.catalog().deviceVersion()) != null) {
+                return sendCompactTestTone(session, sourceIndex, null);
+            }
 			int currentSelector;
 			if ("DSP408 V0104".equals(session.catalog().deviceVersion())) {
 				currentSelector = session.readV0104TestToneSelector();
@@ -755,9 +1016,41 @@ public final class DspController {
 
 	public byte[] setTestToneSineFrequencyRaw(int selector) throws IOException {
 		synchronized (firWriteLock) {
-			return sendTestTone(openParameterSession(), DspProtocol.buildTestToneSineFrequencyRaw(selector));
+			byte[] payload = DspProtocol.buildTestToneSineFrequencyRaw(selector);
+            DspParameterSession session = openParameterSession();
+            if (ClassicMeterOnlyProfile.forScalarVersion(session.catalog().deviceVersion()) != null) {
+                return sendCompactTestTone(session, 3, selector);
+            }
+            return sendTestTone(session, payload);
 		}
 	}
+
+    private byte[] sendCompactTestTone(DspParameterSession session, int source, Integer selector) throws IOException {
+        DspClient current;
+        synchronized (lifecycleLock) {
+            if (!session.isCurrent()) throw new IOException("DSP connection changed before compact test-tone write");
+            current = client;
+        }
+        final byte[] payload;
+        try {
+            payload = current.writeVerifiedCompactTestTone(session.catalog().deviceVersion(), source, selector, session::isCurrent);
+        } catch (IOException | RuntimeException error) {
+            synchronized (lifecycleLock) {
+                if (client == current && !current.isConnected()) state.testToneState().reset();
+            }
+            throw error;
+        }
+        synchronized (lifecycleLock) {
+            if (!session.isCurrent()) throw new IOException("DSP connection changed after compact test-tone readback");
+            int confirmedSelector = Byte.toUnsignedInt(payload[5]);
+            synchronized (state) {
+                state.markTestToneSourceFromDevice(source, DspProtocol.testToneSourceLabel(source), "readback");
+                state.markTestToneSineFrequencyFromDevice(confirmedSelector,
+                        DspProtocol.testToneSineFrequencyHz(confirmedSelector), "readback");
+            }
+        }
+        return payload;
+    }
 
 	private byte[] sendTestTone(DspParameterSession session, byte[] payload) throws IOException {
 		session.sendAcknowledged(payload);

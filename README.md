@@ -1,6 +1,6 @@
 # open-DSP-408
 
-Java 21 / OSGi controller for t.racks DSP 408 and FIR408 processors. The Maven
+Java 21 / OSGi controller for t.racks DSP 204, DSP 206, DSP 408 and FIR408. The Maven
 reactor is in [`dsp408-parent`](dsp408-parent/README.md); it contains the core
 protocol client, runtime service, shell, HTTP API, Matrix integration and Karaf
 features.
@@ -10,32 +10,66 @@ multiple DSPs through its persistent HTTP API. The server runs without a display
 or browser. The [mobile LAN controller](docs/MOBILE-LAN-APP.md) is optional.
 
 The server connects to processors over TCP or [USB HID](dsp408-parent/dsp408-runtime/README.md#direct-usb-on-linux-and-windows).
-USB supports identification, settings reads and meters on Linux and Windows.
+On Linux and Windows, USB reads the operations listed for the connected firmware.
 On Linux, FIR408 V0113P also supports verified Out8 gain changes over USB.
 See the [hardware validation](docs/HARDWARE-VALIDATION.md#direct-usb-bench-checks-2026-11-27)
 for the scope of the physical tests.
 
 ## Firmware profiles
 
-| Identity | Runtime catalog | Configuration readback |
+| Identity | TCP | USB HID reads |
 | --- | --- | --- |
-| `DSP408 V0104` | [DspLib-408.json](dsp408-parent/docs/protocol-spec/DspLib-408.json) | 29 blocks through `0x1C`, final data length 48 bytes |
-| `FIR408 V0113P` | [DspLib-408-fir.json](dsp408-parent/docs/protocol-spec/DspLib-408-fir.json) | 32 blocks through `0x1F`, final data length six bytes |
+| `DSP408 V0104` | Live meters and firmware-gated settings reads and writes | Live meters and settings reads |
+| `FIR408 V0113P` | Live meters and firmware-gated settings reads and writes | Live meters and settings reads |
+| DSP204 and DSP206 V0104 / V0104P | Live meters and crossover reads. Checked crossover edits on independent channels. | Live meters and crossover reads |
+| `DSP408 V0104P` | Live meters | Live meters |
 
-The controller selects its catalog from the device identity. The preceding
-blocks carry 50 data bytes on both profiles. For V0104, a complete matrix
+The controller selects its catalog from the device identity.
+[DSP408 V0104](dsp408-parent/docs/protocol-spec/DspLib-408.json) parameter
+readback uses 29 blocks through `0x1C`, ending in 48 data bytes.
+[FIR408 V0113P](dsp408-parent/docs/protocol-spec/DspLib-408-fir.json) uses
+32 blocks through `0x1F`, ending in six data bytes. The preceding blocks carry
+50 bytes on both profiles. For DSP408 V0104, a complete matrix
 gain word above 280 is unknown and unconfirmed, and the read source retains
 the raw value. Use the [capabilities API](docs/PARAMETER-API.md) to check
 which parameters can be written on the connected device.
 
-DSP204 and DSP206 V0104 and V0104P, and DSP408 V0104P, have read-only
-meter sessions over TCP or USB with the ordinary DSP library.
-The Controller shows the physical inputs and outputs and reads the
-model's output ratio and limiter threshold blocks on connection for
-the front-panel LIMIT indicators. The settings cache reports
-`METER_ONLY` and all configuration controls are disabled. Reconnect
-to refresh the LIMIT settings. These profiles have been verified
-offline against firmware replies.
+For the restricted profiles, the Controller shows the physical inputs and
+outputs and reads the model's output ratio and limiter threshold blocks on
+connection for the front-panel LIMIT indicators. On DSP204 and DSP206, the channel API includes
+the read-back high-pass and low-pass frequencies, slopes and bypass states.
+The settings cache reports `METER_ONLY` for these restricted sessions.
+On DSP204 and DSP206 over TCP, Gain, Mute and Delay are available on the
+physical channels only. Each write requires an independent target and
+verifies the stored setting and every link word in the selected bank after
+the ACK. Phase and full settings operations are unavailable on these
+profiles. Reconnect to refresh the stored values and LIMIT settings. These
+profiles have been verified offline against firmware replies.
+
+On DSP204 and DSP206 over TCP, the shell crossover actions and
+`POST /api/v1/channels/{channelId}/crossover/hp` or `/lp` support checked
+edits. Each edit compares both stored filters with the last confirmed
+settings and checks the selected bank's link masks before sending. The target
+must be independent. The Controller checks both filters and every link mask
+again after the ACK. Set an active slope and clear bypass in one edit when
+enabling a bypassed filter. See the [HTTP request and readback](dsp408-parent/dsp408-http/README.md#compact-dsp-crossover).
+
+On DSP204 and DSP206 V0104/V0104P over TCP, the browser's **Parametric EQ**
+section and the individual PEQ HTTP and shell actions read and edit the eight
+input bands or nine output bands of each physical channel. Each edit requires
+an independent target and verifies the complete channel, bypass masks and link
+bank after the ACK. [PEQ requests and readback](dsp408-parent/dsp408-http/README.md#compact-dsp-parametric-eq)
+
+On DSP204 and DSP206 V0104/V0104P over TCP, each output card's **Routing
+matrix** section and the matrix API and shell actions read and edit its InA
+and InB routes and mix gains. The Controller verifies the full row and the output bank's
+link words after each ACK. [Matrix requests and readback](dsp408-parent/dsp408-http/README.md#compact-dsp-matrix)
+
+On DSP204 and DSP206 V0104/V0104P over TCP, the **Dynamics** section on
+each physical channel card exposes the input gate or the output compressor
+and limiter. The same controls are available through the API and shell.
+Edits require an independent channel and verified full-record readback.
+[Dynamics controls and readback](dsp408-parent/dsp408-http/README.md#compact-dsp-dynamics)
 
 ## Install a server
 

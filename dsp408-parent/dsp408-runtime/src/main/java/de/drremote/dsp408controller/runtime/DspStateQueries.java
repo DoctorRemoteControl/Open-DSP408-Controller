@@ -1,5 +1,7 @@
 package de.drremote.dsp408controller.runtime;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.List;
 
 import de.drremote.dsp408.api.ChannelDto;
@@ -42,24 +44,63 @@ final class DspStateQueries {
     }
 
     List<MatrixOutputDto> matrixOutputs() {
+        if (controller.supportsCompactMatrixLan(DspChannel.OUT_1)) {
+            try {
+                controller.refreshCompactMatrices();
+            } catch (IOException error) {
+                throw new UncheckedIOException("Compact matrix rows could not be read", error);
+            }
+        }
+        return cachedMatrixOutputs();
+    }
+
+    List<MatrixOutputDto> cachedMatrixOutputs() {
         return dtoMapper.matrixOutputs();
     }
 
     MatrixOutputDto matrixOutput(String outputId) {
-        DspChannel output = requireOutput(outputId);
+        DspChannel output = physicalChannel(requireOutput(outputId));
+        if (controller.supportsCompactMatrixLan(output)) {
+            try {
+                controller.refreshCompactMatrix(output);
+            } catch (IOException error) {
+                throw new UncheckedIOException("Compact matrix row could not be read", error);
+            }
+        }
         return dtoMapper.matrixOutput(controller.state().matrixOutput(output));
     }
 
     List<PeqChannelDto> peqChannels() {
+        if (controller.supportsCompactPeqLan(DspChannel.IN_A)) {
+            try {
+                controller.refreshCompactPeqs();
+            } catch (IOException error) {
+                throw new UncheckedIOException("Compact PEQ settings could not be read", error);
+            }
+        }
         return dtoMapper.peqChannels();
     }
 
     PeqChannelDto peqChannel(String channelId) {
-        return dtoMapper.peqChannel(DspChannel.parse(channelId));
+        var channel = physicalChannel(channelId);
+        if (controller.supportsCompactPeqLan(channel)) {
+            try {
+                controller.refreshCompactPeq(channel);
+            } catch (IOException error) {
+                throw new UncheckedIOException("Compact PEQ settings could not be read", error);
+            }
+        }
+        return dtoMapper.peqChannel(channel);
     }
 
     List<InputGateDto> inputGates() {
         return dtoMapper.inputGates();
+    }
+
+    InputGateDto inputGate(String channelId) {
+        var input = physicalChannel(requireInput(channelId));
+        refreshCompactDynamics(input);
+        return dtoMapper.inputGate(controller.state().inputGate(input));
     }
 
     List<InputCompressorDto> inputCompressors() {
@@ -68,6 +109,9 @@ final class DspStateQueries {
 
     InputCompressorDto inputCompressor(String channelId) {
         DspChannel input = requireInput(channelId);
+        if (controller.hasCompactDynamics()) {
+            throw new IllegalArgumentException("This compact DSP has no supported input compressor");
+        }
         return dtoMapper.inputCompressor(controller.state().compressor(input));
     }
 
@@ -78,11 +122,12 @@ final class DspStateQueries {
     CompressorDto compressor(String channelId) {
         DspChannel channel = DspChannel.parse(channelId);
         if (channel.index() < DspChannel.OUT_1.index()) {
-            return dtoMapper.inputCompressor(controller.state().compressor(channel));
+            return inputCompressor(channelId);
         }
         if (!controller.supportsOutputCompressor(channel)) {
             throw new IllegalArgumentException("Output compressor is unavailable for " + channel.displayName());
         }
+        refreshCompactDynamics(channel);
         return dtoMapper.outputCompressor(controller.state().compressor(channel));
     }
 
@@ -91,8 +136,19 @@ final class DspStateQueries {
     }
 
     LimiterDto limiter(String channelId) {
-        DspChannel output = requireOutput(channelId);
-        return dtoMapper.limiter(controller.state().limiter(physicalChannel(output)));
+        DspChannel output = physicalChannel(requireOutput(channelId));
+        refreshCompactDynamics(output);
+        return dtoMapper.limiter(controller.state().limiter(output));
+    }
+
+    private void refreshCompactDynamics(DspChannel channel) {
+        if (controller.supportsCompactDynamicsLan(channel)) {
+            try {
+                controller.refreshCompactDynamics(channel);
+            } catch (IOException error) {
+                throw new UncheckedIOException("Compact dynamics settings could not be read", error);
+            }
+        }
     }
 
     MeterStateDto meters() {

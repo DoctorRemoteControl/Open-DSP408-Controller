@@ -57,6 +57,67 @@
       <div class="gain-section"><div class="control-heading"><label class="gain-label">Gain</label><output class="gain-value mono">— dB</output></div><input class="gain-slider" type="range" min="-60" max="12" step="any" value="-60" disabled><div class="gain-meta"><span>−60 dB</span><span class="gain-evidence">Unknown</span><span>+12 dB</span></div></div>
       <div class="switches"><button type="button" class="mute-toggle" aria-pressed="false" disabled>Mute</button><button type="button" class="phase-toggle" aria-pressed="false" disabled>Phase 0°</button></div>
       <form class="delay-form"><label class="delay-label">Delay <span>ms</span><input class="delay-input mono" type="number" inputmode="decimal" min="0" max="680" step="any" placeholder="—" disabled></label><button type="submit" class="delay-apply" disabled>Apply</button></form>
+      <details class="dynamics-editor" hidden>
+        <summary>Dynamics</summary>
+        <div class="dynamics-picker">
+          <label>Processor <select aria-label="Processor"></select></label>
+          <button type="button" class="dynamics-refresh">Read dynamics</button>
+        </div>
+        <p class="dynamics-state"></p>
+        <p class="dynamics-status" role="status" aria-live="polite"></p>
+        <form class="dynamics-form" hidden>
+          <fieldset disabled>
+            <label>Dynamics threshold (dB) <input type="number" name="thresholdDb" min="-90" max="20" step="0.5" required></label>
+            <label>Attack (ms) <input type="number" name="attackMs" min="1" max="999" step="1" required></label>
+            <label>Release (ms) <input type="number" name="releaseMs" min="10" max="3000" step="1" required></label>
+            <label>Hold (ms) <input type="number" name="holdMs" min="10" max="999" step="1" required></label>
+            <label>Knee (dB) <input type="number" name="kneeDb" min="0" max="12" step="1" required></label>
+            <label>Compressor ratio <select name="ratio" required></select></label>
+            <button type="submit">Apply dynamics</button>
+          </fieldset>
+        </form>
+      </details>
+      <details class="matrix-editor" hidden>
+        <summary>Routing matrix</summary>
+        <p class="matrix-status" role="status" aria-live="polite"></p>
+        <button type="button" class="matrix-refresh">Read routing</button>
+        <form class="matrix-routes" hidden>
+          <fieldset disabled>
+            <legend>Sources</legend>
+            <label><input type="checkbox" name="ina"> InA</label>
+            <label><input type="checkbox" name="inb"> InB</label>
+            <button type="submit">Apply routes</button>
+          </fieldset>
+        </form>
+        <form class="matrix-gain" hidden>
+          <fieldset disabled>
+            <legend>Mix gain</legend>
+            <label>Mix input <select name="source"><option value="ina">InA</option><option value="inb">InB</option></select></label>
+            <label>Mix gain (dB) <input type="number" name="db" min="-60" max="0" step="any" required></label>
+            <button type="submit">Apply mix gain</button>
+          </fieldset>
+        </form>
+      </details>
+      <details class="peq-editor" hidden>
+        <summary>Parametric EQ</summary>
+        <p class="peq-global"></p>
+        <p class="peq-status" role="status" aria-live="polite"></p>
+        <div class="peq-band-picker">
+          <label>Band <select name="band" aria-label="Band" disabled></select></label>
+          <button type="button" class="peq-refresh">Read bands</button>
+        </div>
+        <form class="peq-form" hidden>
+          <fieldset disabled>
+            <legend>Selected PEQ band</legend>
+            <label>Filter type <select name="type" required></select></label>
+            <label>Frequency (Hz) <input type="number" name="hz" step="any" required></label>
+            <label>Q <input type="number" name="q" min="0.4" max="128" step="any" required></label>
+            <label>PEQ gain (dB) <input type="number" name="gainDb" min="-12" max="12" step="any" required></label>
+            <label class="peq-bypass"><input type="checkbox" name="bypass"> Band bypass</label>
+            <button type="submit">Apply PEQ band</button>
+          </fieldset>
+        </form>
+      </details>
       <p class="card-feedback">Waiting for device state</p>
     </article>
   </template>

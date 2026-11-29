@@ -5,6 +5,7 @@ import java.util.List;
 
 import de.drremote.dsp408.api.RawTxDto;
 import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
+import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
 import de.drremote.dsp408controller.core.protocol.DspProtocol;
 import de.drremote.dsp408controller.core.protocol.FirFilterType;
@@ -101,6 +102,16 @@ final class DspFilterCommands {
         DspChannel channel = DspChannel.parse(channelId);
         PeqFilterType type = PeqFilterType.parse(filterType);
         controller.setOutputPeq(channel, peqIndex, type, frequencyHz, q, gainDb);
+        return buildOutputPeqRawTxDto(channel, peqIndex);
+    }
+
+    RawTxDto setOutputPeq(String channelId, int peqIndex, String filterType, double frequencyHz,
+                          double q, double gainDb, boolean bypass) throws Exception {
+        DspChannel channel = DspChannel.parse(channelId);
+        if (!controller.supportsCompactPeqLan(channel)) {
+            throw new UnsupportedOperationException("The combined PEQ and bypass action requires a supported compact LAN channel");
+        }
+        controller.setOutputPeq(channel, peqIndex, PeqFilterType.parse(filterType), frequencyHz, q, gainDb, bypass);
         return buildOutputPeqRawTxDto(channel, peqIndex);
     }
 
@@ -269,6 +280,11 @@ final class DspFilterCommands {
     }
 
     private RawTxDto buildPeqRawTxDto(DspChannel channel, int peqIndex, PeqBandState band) {
+        var compact = controller.state().compactPeq(channel);
+        if (compact != null) {
+            var profile = ClassicMeterOnlyProfile.forVersion(controller.deviceVersion());
+            return buildRawTxDto(compact.bands().get(peqIndex - 1).payload(profile.channelSelector(channel), peqIndex - 1));
+        }
         var codecs = controller.filterCodecs();
         return buildRawTxDto(DspProtocol.buildPeqWithQSelector(channel, peqIndex, band.gainDb(),
                 band.frequencyHz(), band.qSelector(codecs.q()), band.filterType(), band.bypass(), codecs));

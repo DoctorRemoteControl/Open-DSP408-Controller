@@ -88,7 +88,7 @@ export function nextGainValue(value,direction,capability) {
   return gainValueAt(Math.max(capability.minimum,Math.min(capability.maximum,current+direction*band.step)),capability);
 }
 
-/** Owns one browser's selected device. All GETs are cache reads, never physical read commands. */
+/** Owns one browser's selected device. Only explicitly opened PEQ controls request fresh parameter blocks. */
 export class DspSession {
   constructor(api=new HttpApi()) {
     this._uncertainDevices=new Set();this._mutationRevision=0;this._retiredInstances=new Set();this._nextWriteAt=0;this.streamStatus='idle';
@@ -105,6 +105,35 @@ export class DspSession {
   _emit() {for(const listener of this.listeners)listener(this);}
   _path(suffix, id=this.deviceId) {if(!id)throw new Error('Select a device first.');return `/api/v1/dsps/${encodeURIComponent(id)}${suffix}`;}
   _current(generation) {return generation===this.generation;}
+  readDynamics(channel,processor,device=this.deviceId) {
+    return this.api.request(this._path(`/channels/${encodeURIComponent(channel)}/${processor}`,device),{timeout:15000});
+  }
+
+  writeDynamics(channel,processor,body,device=this.deviceId) {
+    return this.api.request(this._path(`/channels/${encodeURIComponent(channel)}/${processor}`,device),{method:'POST',body,timeout:20000});
+  }
+
+  readMatrixOutput(output,device=this.deviceId) {
+    return this.api.request(this._path(`/matrix/${encodeURIComponent(output)}`,device),{timeout:15000});
+  }
+
+  writeMatrixRoutes(output,inputs,device=this.deviceId) {
+    return this.api.request(this._path('/matrix/route',device),{method:'POST',body:{output,inputs},timeout:20000});
+  }
+
+  writeMatrixGain(output,input,db,device=this.deviceId) {
+    return this.api.request(this._path('/matrix/crosspoint-gain',device),{method:'POST',body:{output,input,db},timeout:20000});
+  }
+
+  readPeq(channel,device=this.deviceId) {
+    return this.api.request(this._path(`/peq/${encodeURIComponent(channel)}`,device),{timeout:15000});
+  }
+
+  writePeq(channel,input,band,body,device=this.deviceId) {
+    return this.api.request(this._path(`/channels/${encodeURIComponent(channel)}/${input?'input-peq':'peq'}/${band}`,device),
+      {method:'POST',body,timeout:20000});
+  }
+
   async loadDevices() {
     if(this._devicesFlight)return this._devicesFlight;
     const run=(async()=>{
@@ -146,7 +175,17 @@ export class DspSession {
     this.deviceId=id;this.generation++;this._reset();this._snapshotFlight=null;this._meterFlight=null;this._emit();
   }
   get selectedDevice() {return this.devices.find(device=>device.id===this.deviceId);}
-  get requiresVerification() {return this.selectedDevice?.transport==='usb';}
+  get compactLanProfile() {
+    return this.selectedDevice?.transport!=='usb' && /^(DSP204|DSP206) V0104P?$/.test(this.capabilities?.deviceVersion??'');
+  }
+  get compactControls() {
+    return this.compactLanProfile&&!!this.capabilities?.channels.some(channel=>channel.parameters.some(
+      parameter=>parameter.name!=='phase'&&parameter.writable&&parameter.readbackSupported));
+  }
+  recognizedControl(parameter) {
+    return this.capabilities?.firmwareRecognized||(this.compactControls&&['gain','mute','delay'].includes(parameter));
+  }
+  get requiresVerification() {return this.selectedDevice?.transport==='usb'||this.compactControls;}
   get verifyChanges() {return this.requiresVerification||this._verifyChanges;}
   setVerification(enabled) {this._verifyChanges=enabled===true;this._emit();}
   capability(id, parameter) {return this.capabilities?.channels?.find(c=>c.id===id)?.parameters?.find(p=>p.name===parameter);}
@@ -154,7 +193,7 @@ export class DspSession {
   canControl(id, parameter) {
     const cap=this.capability(id,parameter);
     return !!(this.snapshotHealthy&&this.serverReachable&&this.connected&&this.capabilities?.connected
-      &&this.capabilities.firmwareRecognized&&cap?.writable&&!this.uncertain&&!this.pending&&!this.actionBusy&&!this.rateLimited&&['idle','live','fallback'].includes(this.streamStatus)
+      &&this.recognizedControl(parameter)&&cap?.writable&&!this.uncertain&&!this.pending&&!this.actionBusy&&!this.rateLimited&&['idle','live','fallback'].includes(this.streamStatus)
       &&(parameter!=='gain'||gainBands(cap).length>0)&&(!this.verifyChanges||cap.readbackSupported)&&(fieldView(this.channel(id),parameter).value!==null||parameter==='mute'));
   }
   get rateLimited() {return performance.now()<this._nextWriteAt;}
@@ -255,7 +294,12 @@ export class DspSession {
     const id=this.deviceId,generation=this.generation;this.actionBusy=true;this.notice=null;this._emit();
     try {
       await this.api.request(this._path(`/connection/${action}`,id),{method:'POST',body:{},timeout:60000});
-      if(this._current(generation))await this.pollSnapshot();
+      if(this._current(generation)) {
+        await this.pollSnapshot();
+        if(action!=='disconnect'&&this.connected&&this.compactControls&&this.cache.phase==='METER_ONLY') {
+          this._uncertainDevices.delete(id);this.uncertain=false;
+        }
+      }
     } catch(error) {if(this._current(generation)){this.error=error.message;this.snapshotHealthy=false;}throw error;}
     finally {this.actionBusy=false;this._emit();}
   }
@@ -306,7 +350,7 @@ export class DspSession {
         throw new Error('This value changed elsewhere. Review the current value and try again.');
       }
       const freshCapability=this.capability(id,parameter);
-      if(!['idle','live','fallback'].includes(this.streamStatus)||!this.capabilities?.firmwareRecognized||!freshCapability?.writable||(!freshCapability.readbackSupported&&this.verifyChanges))throw new Error('This control is unavailable with the current live connection or firmware capabilities.');
+      if(!['idle','live','fallback'].includes(this.streamStatus)||!this.recognizedControl(parameter)||!freshCapability?.writable||(!freshCapability.readbackSupported&&this.verifyChanges))throw new Error('This control is unavailable with the current live connection or firmware capabilities.');
       const request={channelId:id,parameter,value,verify:this.verifyChanges};
       requestKey=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
       transmitted=true;this._nextWriteAt=performance.now()+150;setTimeout(()=>this._emit(),160);
@@ -328,7 +372,7 @@ export class DspSession {
       if(!this._current(generation))return null;
       this.lastResult=response;
       if(response.status==='UNCERTAIN')this.uncertain=true;
-      if(response.status!=='REJECTED'&&(writeRevision===null||this.revision<=writeRevision))this.cache={...this.cache,phase:'STALE',ready:false};
+      if(response.status!=='REJECTED'&&!this.compactControls&&(writeRevision===null||this.revision<=writeRevision))this.cache={...this.cache,phase:'STALE',ready:false};
       if((response.status==='VERIFIED'||response.status==='ACKNOWLEDGED')&&(writeRevision===null||this.revision<=writeRevision)) {
         if(writeRevision!==null)this._ackFloor=writeRevision;
         const channel=this.channel(id);
@@ -342,7 +386,7 @@ export class DspSession {
     } catch(error) {
       if(transmitted)this._uncertainDevices.add(device);
       if(this._current(generation)) {
-        if(transmitted){this.uncertain=true;this.cache={...this.cache,phase:'STALE',ready:false};}
+        if(transmitted){this.uncertain=true;if(!this.compactControls)this.cache={...this.cache,phase:'STALE',ready:false};}
         this.notice={tone:'error',message:transmitted?'The write outcome is unknown. Do not retry; reconnect if needed, then refresh.':error.message};
         if(!transmitted&&error instanceof ApiError){this.serverReachable=false;this.snapshotHealthy=false;}
       }
@@ -365,7 +409,7 @@ export class DspSession {
         ||(typeof request.value==='boolean'?typeof response.normalizedValue!=='boolean':!numeric(response.normalizedValue)))throw new Error('Invalid ACK outcome.');
     }
     if(request.verify&&response.status==='ACKNOWLEDGED')throw new Error('Requested readback was not verified.');
-    if(response.status==='VERIFIED'&&(!request.verify||!response.readback||!Object.is(response.readback.value,response.normalizedValue)
+    if(response.status==='VERIFIED'&&(!response.readback||!Object.is(response.readback.value,response.normalizedValue)
       ||!(response.readback.receiveRevision>0)||!(response.readback.observedAtEpochMs>0)))throw new Error('Readback confirmation is incomplete.');
     if(response.status==='REJECTED'&&(response.acknowledged!==false||response.transmitted!==false))throw new Error('Rejection has uncertain transmission.');
   }

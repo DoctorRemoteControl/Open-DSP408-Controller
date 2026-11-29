@@ -26,7 +26,7 @@ final class DspHttpResponses {
                 Map.entry("channels", dsp.getChannels()),
                 Map.entry("settingsCache", dsp.getSettingsCacheStatus()),
                 Map.entry("cachedBlockIndices", dsp.getCachedBlockIndices()),
-                Map.entry("matrixOutputs", dsp.getMatrixOutputs()),
+                Map.entry("matrixOutputs", dsp.getCachedMatrixOutputs()),
                 Map.entry("inputGates", dsp.getInputGates()),
                 Map.entry("inputCompressors", dsp.getInputCompressors()),
                 Map.entry("outputCompressors", dsp.getOutputCompressors()),

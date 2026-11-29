@@ -52,6 +52,27 @@ test('USB requires verification even with the optional setting disabled',async()
  assert.equal(f.calls.at(-1).body.verify,true);
 });
 
+test('compact LAN advertises only scoped verified scalar operations',async()=>{
+ const f=fixture(),original=f.api.request;
+ f.api.request=async(path,options)=>{
+  const data=await original(path,options);
+  if(path.endsWith('/capabilities'))return {...data,deviceVersion:'DSP206 V0104P',firmwareRecognized:false,
+    channels:[{id:'out6',parameters:['gain','mute','delay','phase'].map(capability)}]};
+  if(path.endsWith('/channels'))return {...data,channels:[{...channel,id:'out6',index:9}]};
+  if(path.endsWith('/settings-cache'))return {phase:'METER_ONLY',ready:false};
+  return data;
+ };
+ await ready(f,false);
+ assert.equal(f.session.canControl('out6','phase'),false);
+ assert.equal(f.session.canControl('out6','gain'),true);
+ assert.equal(f.session.canControl('out6','delay'),true);
+ assert.equal(f.session.canControl('out6','mute'),true);
+ const response=await f.session.write('out6','gain',-3,-6);
+ assert.equal(response.status,'VERIFIED');
+ assert.equal(f.session.cache.phase,'METER_ONLY');
+ assert.deepEqual(f.calls.at(-1).body,{channelId:'out6',parameter:'gain',value:-3,verify:true});
+});
+
 test('managed USB registration leaves an empty selector out of the request and does not connect',async()=>{
  const f=fixture(),request=f.api.request;
  let registration;

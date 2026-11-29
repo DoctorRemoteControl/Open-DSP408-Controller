@@ -61,8 +61,11 @@ final class DspSettingsCache {
     SettingsCacheDto beginMeterOnly(BooleanSupplier sessionCurrent) throws IOException {
         synchronized (statusLock) {
             ensureCurrent(invalidationEpoch, sessionCurrent);
+            String message = controller.parameterCatalog().compactScalarLanProfile()
+                    ? "The DSP is connected for meters and verified compact LAN controls."
+                    : "The DSP is connected for live meters.";
             status = new SettingsCacheDto("METER_ONLY", false, 0, 0, List.of(), null, null,
-                    generation.incrementAndGet(), "The DSP is connected for read-only live meters.");
+                    generation.incrementAndGet(), message);
             return status;
         }
     }

@@ -2,13 +2,19 @@ package de.drremote.dsp408controller.core.decode;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
+import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
+import de.drremote.dsp408controller.core.library.CompactCrossoverRecord;
 import de.drremote.dsp408controller.core.library.CrossoverChannelLocation;
 import de.drremote.dsp408controller.core.library.DspLibrary;
 import de.drremote.dsp408controller.core.library.PeqFieldLocation;
 import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
+import de.drremote.dsp408controller.core.protocol.DspChannel;
+import de.drremote.dsp408controller.core.state.CrossoverFilterState;
 import de.drremote.dsp408controller.core.state.DspState;
 
 public final class CrossoverBlockDecoder implements BlockDecoder {
@@ -27,6 +33,38 @@ public final class CrossoverBlockDecoder implements BlockDecoder {
         this.log = log;
         this.library = library;
         this.deviceVersion = deviceVersion;
+    }
+
+    /** Decodes request-matched blocks without putting compact settings in the DSP408 block cache. */
+    public static void decodeCompact(DspState state, ClassicMeterOnlyProfile profile, Map<Integer, byte[]> blocks) {
+        for (DspChannel channel : profile.channels()) {
+            int address = profile.crossoverAddress(channel);
+            int block = address / ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+            int offset = address % ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+            byte[] data = blocks.get(block);
+            if (data != null && offset + 6 <= data.length) {
+                publishCompact(state, channel, CompactCrossoverRecord.read(data, offset),
+                        "compact crossover block %02X".formatted(block));
+            }
+        }
+    }
+
+    public static void publishCompact(DspState state, DspChannel channel, CompactCrossoverRecord record, String source) {
+        synchronized (state) {
+            var settings = state.crossover(channel);
+            publishCompactPass(settings.highPass(), record.highPass(), source);
+            publishCompactPass(settings.lowPass(), record.lowPass(), source);
+        }
+    }
+
+    private static void publishCompactPass(CrossoverFilterState state,
+                                           CompactCrossoverRecord.Filter filter, String source) {
+        if (!filter.valid()) return;
+
+        boolean bypass = filter.mode() == 0;
+        CrossoverSlope slope = bypass ? null : CrossoverSlope.fromRaw(filter.mode());
+        double hz = DspCodecRegistry.v0104CrossoverFrequency().rawToDouble(filter.frequency());
+        state.updateFromCompact(hz, slope, bypass, source);
     }
 
     @Override

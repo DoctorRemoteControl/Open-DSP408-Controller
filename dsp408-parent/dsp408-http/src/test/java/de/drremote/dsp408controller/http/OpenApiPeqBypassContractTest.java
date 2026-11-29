@@ -1,5 +1,6 @@
 package de.drremote.dsp408controller.http;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.io.InputStream;
@@ -25,6 +26,9 @@ class OpenApiPeqBypassContractTest {
             assertNotNull(root.at("/components/schemas/PeqBandDto/properties/bypass"));
             assertNotNull(root.at("/components/schemas/PeqBandDto/properties/bypassConfirmedFromDevice"));
             assertNotNull(root.at("/components/schemas/PeqChannelDto/properties/bands"));
+            assertFalse(root.at("/components/schemas/PeqChannelDto/properties/globalBypass").isMissingNode());
+            assertFalse(root.at("/components/schemas/PeqChannelDto/properties/compactBandWritable").isMissingNode());
+            assertFalse(root.at("/components/schemas/ChannelDto/properties/compactPeqAvailable").isMissingNode());
             assertNotNull(root.at("/components/schemas/StateDto/properties/peqChannels"));
         }
     }

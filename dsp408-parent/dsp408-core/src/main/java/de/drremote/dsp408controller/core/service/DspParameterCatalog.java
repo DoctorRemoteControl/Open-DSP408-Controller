@@ -54,6 +54,15 @@ public final class DspParameterCatalog {
     public boolean connected() { return connected; }
     public boolean firmwareRecognized() { return recognized; }
     public boolean requiresWriteVerification() { return usb; }
+
+    public boolean compactScalarLanProfile() {
+        return !usb && !library.hasFirFeatures() && ClassicMeterOnlyProfile.forScalarVersion(deviceVersion) != null;
+    }
+
+    public boolean supportsCompactScalar(DspChannel channel, DspParameter parameter) {
+        return compactScalarLanProfile() && parameter != null && parameter != DspParameter.PHASE
+                && ClassicMeterOnlyProfile.forScalarVersion(deviceVersion).channels().contains(channel);
+    }
     public List<DspParameterCapability> parameters() { return parameters; }
 
     public DspParameterCapability capability(DspChannel channel, DspParameter parameter) {
@@ -77,7 +86,7 @@ public final class DspParameterCatalog {
             throw new IllegalArgumentException(parameter.id() + " must be finite and within [" + minimum + ", " + maximum + "]");
         }
         var codec = parameter == DspParameter.GAIN ? DspCodecRegistry.gain() : DspCodecRegistry.delayMs();
-        int raw = parameter == DspParameter.DELAY && "DSP408 V0104".equals(deviceVersion)
+        int raw = parameter == DspParameter.DELAY && ("DSP408 V0104".equals(deviceVersion) || compactScalarLanProfile())
                 ? (int) (numeric * 96.0) : codec.doubleToRaw(numeric);
         return codec.rawToDouble(raw);
     }
@@ -107,14 +116,16 @@ public final class DspParameterCatalog {
                 ? DspMuteReadEvidence.supports(library, channel, deviceVersion) : readLocation(channel, parameter) != null;
         boolean usbWriteVerified = usbGainWritesSupported && DspUsbTransport.OUT8_GAIN_FIRMWARE.equals(deviceVersion)
                 && channel == DspChannel.OUT_8 && parameter == DspParameter.GAIN;
-        boolean writable = connected && recognized && writeMapped && (!usb || usbWriteVerified && readMapped);
+        boolean compactScalar = supportsCompactScalar(channel, parameter);
+        boolean writable = connected && (compactScalar || recognized && writeMapped && (!usb || usbWriteVerified && readMapped));
         boolean inferredRead = (parameter == DspParameter.MUTE && library.hasFirFeatures())
                 || (parameter == DspParameter.DELAY && "dsp408_field_library".equals(library.libraryType())
                 && (channel == DspChannel.IN_B || channel == DspChannel.IN_C));
-        String readEvidence = meterOnly ? "unavailable" : readMapped ? "observed" : inferredRead ? "inferred" : "unavailable";
-        String writeEvidence = meterOnly ? "unavailable" : writeEvidence(channel, parameter, usbWriteVerified);
+        String readEvidence = compactScalar ? "observed" : meterOnly ? "unavailable" : readMapped ? "observed" : inferredRead ? "inferred" : "unavailable";
+        String writeEvidence = compactScalar ? "observed" : meterOnly ? "unavailable" : writeEvidence(channel, parameter, usbWriteVerified);
         String reason = !connected ? "DSP is disconnected"
-                : meterOnly ? "Live meters in read-only mode"
+                : compactScalar ? null
+                : meterOnly ? "This parameter is unavailable on the restricted session"
                 : !recognized ? "Firmware identity and library are not a recognized profile"
                 : usb && !usbGainWritesSupported ? "USB writes are unavailable on this host"
                 : usb && !usbWriteVerified ? "USB write mapping is available for FIR408 V0113P Out8 gain"
@@ -123,12 +134,12 @@ public final class DspParameterCatalog {
         return switch (parameter) {
             case GAIN -> new DspParameterCapability(parameter, channel, "number", "dB", -60.0, 12.0,
                     List.of(new DspParameterStep(-60, -20, .5), new DspParameterStep(-20, 12, .1)),
-                    writable, recognized && readMapped, writeEvidence, readEvidence, reason);
+                    writable, compactScalar || recognized && readMapped, writeEvidence, readEvidence, reason);
             case DELAY -> new DspParameterCapability(parameter, channel, "number", "ms", 0.0, 680.0,
                     List.of(new DspParameterStep(0, 680, 1.0 / 96.0)),
-                    writable, recognized && readMapped, writeEvidence, readEvidence, reason);
+                    writable, compactScalar || recognized && readMapped, writeEvidence, readEvidence, reason);
             case MUTE, PHASE -> new DspParameterCapability(parameter, channel, "boolean", null, null, null,
-                    List.of(), writable, recognized && readMapped, writeEvidence, readEvidence, reason);
+                    List.of(), writable, compactScalar || recognized && readMapped, writeEvidence, readEvidence, reason);
         };
     }
 

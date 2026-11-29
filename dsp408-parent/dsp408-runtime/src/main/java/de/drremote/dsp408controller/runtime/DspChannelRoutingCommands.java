@@ -51,8 +51,7 @@ final class DspChannelRoutingCommands {
             throw new IllegalArgumentException("Matrix inputs are required");
         }
         List<DspChannel> inputs = inputIds.stream().map(DspChannel::parse).toList();
-        controller.setMatrixRoutes(output, inputs);
-        return dtoMapper.rawTx(DspProtocol.buildMatrixRoutes(output, inputs));
+        return dtoMapper.rawTx(controller.writeMatrixRoutes(output, inputs));
     }
 
     RawTxDto setMatrixCrosspointGain(String outputId, String inputId, double db) throws Exception {

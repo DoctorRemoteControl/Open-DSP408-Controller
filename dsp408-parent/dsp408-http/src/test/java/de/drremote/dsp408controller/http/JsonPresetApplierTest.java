@@ -13,6 +13,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import de.drremote.dsp408.api.DeviceInfoDto;
 import de.drremote.dsp408.api.DspService;
 
 class JsonPresetApplierTest {
@@ -160,7 +161,20 @@ class JsonPresetApplierTest {
         return recordingService(calls, failOn, new IllegalStateException("simulated failure"));
     }
 
+    @Test
+    void compactProfilesRejectBulkPresetsBeforeMutingAnyChannel() {
+        List<String> calls = new ArrayList<>();
+        DspService dsp = recordingService(calls, null, null, "DSP204 V0104P");
+        JsonPresetApplier.PresetPlan plan = applier.validate(validPreset());
+        assertThrows(UnsupportedOperationException.class, () -> applier.apply(dsp, plan, false, false));
+        assertTrue(calls.isEmpty(), "Preflight must stop before all writes");
+    }
+
     private DspService recordingService(List<String> calls, String failOn, RuntimeException failure) {
+        return recordingService(calls, failOn, failure, "FIR408 V0113P");
+    }
+
+    private DspService recordingService(List<String> calls, String failOn, RuntimeException failure, String firmware) {
         return (DspService) Proxy.newProxyInstance(
                 DspService.class.getClassLoader(),
                 new Class<?>[]{DspService.class},
@@ -170,6 +184,9 @@ class JsonPresetApplierTest {
                     }
                     if (method.getName().equals("isConnected")) {
                         return true;
+                    }
+                    if (method.getName().equals("getDeviceInfo")) {
+                        return new DeviceInfoDto(firmware, null, null, null);
                     }
                     if (method.getDeclaringClass() == Object.class) {
                         return method.invoke(this, args);

@@ -1,9 +1,13 @@
 package de.drremote.dsp408controller.core.service;
 
 import java.io.IOException;
+import java.util.Map;
 import java.util.function.Supplier;
 
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
+import de.drremote.dsp408controller.core.library.CompactDynamics;
+import de.drremote.dsp408controller.core.library.CompactDynamics.Control;
+import de.drremote.dsp408controller.core.library.CompactDynamics.Field;
 import de.drremote.dsp408controller.core.library.DspLibrary;
 import de.drremote.dsp408controller.core.library.DspWriteCapabilities.Operation;
 import de.drremote.dsp408controller.core.net.DspClient;
@@ -18,17 +22,20 @@ final class DspDynamicsCommands {
 	private static final String INPUT_GATE_INCOMPLETE_MESSAGE =
 			"Gate state incomplete. Run scanblocks or use gateset first.";
 
+	private final DspController controller;
 	private final DspState state;
 	private final Supplier<DspClient> clientSupplier;
 	private final Supplier<DspLibrary> librarySupplier;
 	private final DspWriteVerifier writeVerifier;
 
 	DspDynamicsCommands(
+			DspController controller,
 			DspState state,
 			Supplier<DspClient> clientSupplier,
 			Supplier<DspLibrary> librarySupplier,
 			DspWriteVerifier writeVerifier
 	) {
+		this.controller = controller;
 		this.state = state;
 		this.clientSupplier = clientSupplier;
 		this.librarySupplier = librarySupplier;
@@ -43,6 +50,13 @@ final class DspDynamicsCommands {
 			double releaseMs
 	) throws IOException {
 		requireInput(channel);
+        if (controller.hasCompactDynamics()) {
+            var gate = Control.GATE;
+            controller.writeCompactDynamics(channel, CompactDynamics.Edit.full(gate,
+                    gate.raw(Field.ATTACK, attackMs), gate.raw(Field.RELEASE, releaseMs),
+                    gate.raw(Field.HOLD, holdMs), gate.raw(Field.THRESHOLD, thresholdDb)));
+            return;
+        }
 		verify(Operation.INPUT_GATE, channel, "Input gate");
 
 		double normalizedThresholdDb = DspCodecRegistry.rawToDynamicsThresholdDb(
@@ -73,6 +87,7 @@ final class DspDynamicsCommands {
 
 	void setInputGateThreshold(DspChannel channel, double thresholdDb) throws IOException {
 		requireInput(channel);
+        if (writeCompactGateField(channel, Field.THRESHOLD, thresholdDb)) return;
 		verify(Operation.INPUT_GATE, channel, "Input gate");
 		InputGateState resolved = requireKnownInputGate(channel);
 		setInputGate(channel, thresholdDb, resolved.holdMs(), resolved.attackMs(), resolved.releaseMs());
@@ -80,6 +95,7 @@ final class DspDynamicsCommands {
 
 	void setInputGateHold(DspChannel channel, double holdMs) throws IOException {
 		requireInput(channel);
+        if (writeCompactGateField(channel, Field.HOLD, holdMs)) return;
 		verify(Operation.INPUT_GATE, channel, "Input gate");
 		InputGateState resolved = requireKnownInputGate(channel);
 		setInputGate(channel, resolved.thresholdDb(), holdMs, resolved.attackMs(), resolved.releaseMs());
@@ -87,6 +103,7 @@ final class DspDynamicsCommands {
 
 	void setInputGateAttack(DspChannel channel, double attackMs) throws IOException {
 		requireInput(channel);
+        if (writeCompactGateField(channel, Field.ATTACK, attackMs)) return;
 		verify(Operation.INPUT_GATE, channel, "Input gate");
 		InputGateState resolved = requireKnownInputGate(channel);
 		setInputGate(channel, resolved.thresholdDb(), resolved.holdMs(), attackMs, resolved.releaseMs());
@@ -94,6 +111,7 @@ final class DspDynamicsCommands {
 
 	void setInputGateRelease(DspChannel channel, double releaseMs) throws IOException {
 		requireInput(channel);
+        if (writeCompactGateField(channel, Field.RELEASE, releaseMs)) return;
 		verify(Operation.INPUT_GATE, channel, "Input gate");
 		InputGateState resolved = requireKnownInputGate(channel);
 		setInputGate(channel, resolved.thresholdDb(), resolved.holdMs(), resolved.attackMs(), releaseMs);
@@ -108,6 +126,9 @@ final class DspDynamicsCommands {
 			double kneeDb
 	) throws IOException {
 		requireInput(input);
+        if (controller.hasCompactDynamics()) {
+            throw new UnsupportedDspOperationException("This compact DSP has no supported input compressor");
+        }
 		verify(Operation.INPUT_COMPRESSOR, input, "Input compressor");
 		CompressorState existing = requireKnownInputCompressor(input);
 
@@ -164,6 +185,13 @@ final class DspDynamicsCommands {
 			session.writeLimiter(output, attackRaw, releaseRaw, resolveLimiterKneeRaw(output), thresholdRaw, "tx");
 		}
 	}
+
+    private boolean writeCompactGateField(DspChannel channel, Field field, double value) throws IOException {
+        if (!controller.hasCompactDynamics()) return false;
+        var gate = Control.GATE;
+        controller.writeCompactDynamics(channel, new CompactDynamics.Edit(gate, Map.of(field, gate.raw(field, value))));
+        return true;
+    }
 
 	private DspClient client() {
 		return clientSupplier.get();

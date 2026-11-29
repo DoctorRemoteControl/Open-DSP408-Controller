@@ -426,13 +426,12 @@ public final class DspRuntimeComponent implements DspService {
     private ParameterWriteResultDto recordParameterState(ParameterWriteResultDto result) {
         if (result.status() != ParameterWriteStatus.REJECTED) {
             controlState.consumeRevision();
-            if (controller.isConnected()) {
-                // Verification covers one parameter, not every raw block in the
-                // complete settings snapshot or possible linked-device effects.
+            if (!controller.isConnected()) {
+                settingsCache.markDisconnected();
+            } else if (!controller.isClassicMeterOnly()) {
+                // Verification covers one parameter, not the complete settings snapshot.
                 settingsCache.markStale("A parameter write may have changed the device; "
                         + "refresh the full snapshot before treating it as authoritative.");
-            } else {
-                settingsCache.markDisconnected();
             }
         }
         return result;
@@ -459,6 +458,11 @@ public final class DspRuntimeComponent implements DspService {
     }
 
     @Override
+    public List<MatrixOutputDto> getCachedMatrixOutputs() {
+        return stateQueries.cachedMatrixOutputs();
+    }
+
+    @Override
     public MatrixOutputDto getMatrixOutput(String outputId) {
         return stateQueries.matrixOutput(outputId);
     }
@@ -476,6 +480,11 @@ public final class DspRuntimeComponent implements DspService {
     @Override
     public List<InputGateDto> getInputGates() {
         return stateQueries.inputGates();
+    }
+
+    @Override
+    public InputGateDto getInputGate(String channelId) {
+        return stateQueries.inputGate(channelId);
     }
 
     @Override
@@ -748,6 +757,12 @@ public final class DspRuntimeComponent implements DspService {
     }
 
     @Override
+    public synchronized RawTxDto setOutputPeq(String channelId, int peqIndex, String filterType, double frequencyHz,
+                                              double q, double gainDb, boolean bypass) throws Exception {
+        return filters.setOutputPeq(channelId, peqIndex, filterType, frequencyHz, q, gainDb, bypass);
+    }
+
+    @Override
     public synchronized RawTxDto setOutputPeqFrequency(String channelId, int peqIndex, double hz) throws Exception{
         return filters.setOutputPeqFrequency(channelId, peqIndex, hz);
     }
@@ -858,6 +873,14 @@ public final class DspRuntimeComponent implements DspService {
     public synchronized RawTxDto setLimiter(String outputId, double thresholdDb, double attackMs, double releaseMs)
             throws Exception{
         RawTxDto result = dynamics.setLimiter(outputId, thresholdDb, attackMs, releaseMs);
+        autoLimit.invalidateUndo();
+        return result;
+    }
+
+    @Override
+    public synchronized RawTxDto setLimiter(String outputId, double thresholdDb, double attackMs,
+                                             double releaseMs, double kneeDb) throws Exception {
+        RawTxDto result = dynamics.setLimiter(outputId, thresholdDb, attackMs, releaseMs, kneeDb);
         autoLimit.invalidateUndo();
         return result;
     }

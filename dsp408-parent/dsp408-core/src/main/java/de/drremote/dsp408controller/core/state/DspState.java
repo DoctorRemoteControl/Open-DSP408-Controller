@@ -7,12 +7,21 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.IntFunction;
 
+import de.drremote.dsp408controller.core.codec.DspCodecRegistry.FilterCodecs;
+import de.drremote.dsp408controller.core.library.CompactDynamics;
+import de.drremote.dsp408controller.core.library.CompactDynamics.Control;
+import de.drremote.dsp408controller.core.library.CompactDynamics.Field;
+import de.drremote.dsp408controller.core.library.CompactMatrix;
+import de.drremote.dsp408controller.core.library.CompactPeq;
 import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
 import de.drremote.dsp408controller.core.protocol.PeqFilterType;
 
 public final class DspState {
+    private final Map<DspChannel, CompactDynamics.Snapshot> compactDynamics = new EnumMap<>(DspChannel.class);
+    private final Map<DspChannel, CompactPeq.Snapshot> compactPeqs = new EnumMap<>(DspChannel.class);
     private final Map<DspChannel, ChannelState> channels = new EnumMap<>(DspChannel.class);
     private final Map<DspChannel, InputPeqState> inputPeqs = new EnumMap<>(DspChannel.class);
     private final Map<DspChannel, InputGateState> inputGates = new EnumMap<>(DspChannel.class);
@@ -45,6 +54,8 @@ public final class DspState {
             channels.put(channel, new ChannelState(channel));
         }
 
+        compactDynamics.clear();
+        compactPeqs.clear();
         inputPeqs.clear();
         inputGates.clear();
         inputGeqs.clear();
@@ -247,6 +258,14 @@ public final class DspState {
         }
     }
 
+    public synchronized void markCompactMatrix(DspChannel output, CompactMatrix row) {
+        matrixOutputs.get(output).setCompactRow(row);
+    }
+
+    public synchronized void clearCompactMatrix(DspChannel output) {
+        matrixOutputs.put(output, new MatrixOutputState(output));
+    }
+
     public synchronized void markMatrixRoute(DspChannel output, DspChannel input) {
         markMatrixRoutes(output, java.util.List.of(input));
     }
@@ -280,6 +299,103 @@ public final class DspState {
         if (state != null) {
             state.clearCrosspointGain(input, source);
         }
+    }
+
+    public synchronized CompactDynamics.Snapshot compactDynamics(DspChannel channel) {
+        return compactDynamics.get(channel);
+    }
+
+    public synchronized void clearCompactDynamics(DspChannel channel) {
+        compactDynamics.remove(channel);
+        if (CompactPeq.isInput(channel)) {
+            inputGates.put(channel, new InputGateState(channel));
+        } else {
+            compressors.put(channel, new CompressorState(channel));
+            var limiter = limiters.get(channel);
+            limiter.updateAttack(null, null, false);
+            limiter.updateRelease(null, null, false);
+            limiter.updateKnee(null, null, false);
+            limiter.updateThreshold(null, null, false);
+        }
+    }
+
+    public synchronized void markCompactDynamics(DspChannel channel, CompactDynamics.Snapshot snapshot,
+                                                 IntFunction<String> ratioName) {
+        String source = "compact-dynamics-readback";
+        if (snapshot.input()) {
+            var gate = inputGates.get(channel);
+            var control = Control.GATE;
+            var threshold = snapshot.known(control, Field.THRESHOLD);
+            var attack = snapshot.known(control, Field.ATTACK);
+            var release = snapshot.known(control, Field.RELEASE);
+            var hold = snapshot.known(control, Field.HOLD);
+            gate.updateThreshold(dynamicsDb(threshold), source, threshold != null);
+            gate.updateAttack(dynamicsMs(attack), source, attack != null);
+            gate.updateRelease(dynamicsMs(release), source, release != null);
+            gate.updateHold(dynamicsMs(hold), source, hold != null);
+        } else {
+            var compressor = compressors.get(channel);
+            var ratio = snapshot.known(Control.COMPRESSOR, Field.RATIO);
+            var attack = snapshot.known(Control.COMPRESSOR, Field.ATTACK);
+            var release = snapshot.known(Control.COMPRESSOR, Field.RELEASE);
+            var knee = snapshot.known(Control.COMPRESSOR, Field.KNEE);
+            var threshold = snapshot.known(Control.COMPRESSOR, Field.THRESHOLD);
+            compressor.updateRatio(ratio, ratio == null ? null : ratioName.apply(ratio), source, ratio != null);
+            compressor.updateAttack(dynamicsMs(attack), source, attack != null);
+            compressor.updateRelease(dynamicsMs(release), source, release != null);
+            compressor.updateKnee(knee == null ? null : knee.doubleValue(), source, knee != null);
+            compressor.updateThreshold(dynamicsDb(threshold), source, threshold != null);
+
+            var limiter = limiters.get(channel);
+            attack = snapshot.known(Control.LIMITER, Field.ATTACK);
+            release = snapshot.known(Control.LIMITER, Field.RELEASE);
+            knee = snapshot.known(Control.LIMITER, Field.KNEE);
+            threshold = snapshot.known(Control.LIMITER, Field.THRESHOLD);
+            limiter.updateAttack(dynamicsMs(attack), source, attack != null);
+            limiter.updateRelease(dynamicsMs(release), source, release != null);
+            limiter.updateKnee(knee == null ? null : knee.doubleValue(), source, knee != null);
+            limiter.updateThreshold(dynamicsDb(threshold), source, threshold != null);
+        }
+        compactDynamics.put(channel, snapshot);
+    }
+
+    private static Double dynamicsMs(Integer raw) {
+        return raw == null ? null : raw + 1.0;
+    }
+
+    private static Double dynamicsDb(Integer raw) {
+        return raw == null ? null : raw / 2.0 - 90.0;
+    }
+
+    public synchronized CompactPeq.Snapshot compactPeq(DspChannel channel) {
+        return compactPeqs.get(channel);
+    }
+
+    public synchronized void clearCompactPeq(DspChannel channel) {
+        compactPeqs.remove(channel);
+        if (CompactPeq.isInput(channel)) {
+            inputPeqs.put(channel, new InputPeqState(channel));
+        } else {
+            outputPeqs.put(channel, new OutputPeqState(channel));
+        }
+    }
+
+    public synchronized void markCompactPeq(DspChannel channel, CompactPeq.Snapshot snapshot, FilterCodecs codecs) {
+        String source = "compact-peq-readback";
+        for (int i = 0; i < snapshot.bands().size(); i++) {
+            var raw = snapshot.bands().get(i);
+            var band = CompactPeq.isInput(channel) ? inputPeqs.get(channel).ensureBand(i + 1)
+                    : outputPeqs.get(channel).ensureBand(i + 1);
+            band.updateGain(raw.validGain() ? (raw.gain() - 120) / 10.0 : null,
+                    source, raw.validGain());
+            band.updateFrequency(raw.validFrequency() ? codecs.frequency().rawToDouble(raw.frequency()) : null,
+                    source, raw.validFrequency());
+            band.updateQ(raw.validQ() ? codecs.q().rawToDouble(raw.q()) : null,
+                    raw.validQ() ? raw.q() : null, source, raw.validQ());
+            band.updateFilterType(raw.validType() ? PeqFilterType.fromRaw(raw.type()) : null, source, raw.validType());
+            band.updateBypass(raw.bypass(), source, true);
+        }
+        compactPeqs.put(channel, snapshot);
     }
 
     public synchronized void markOutputPeqBand(DspChannel output,

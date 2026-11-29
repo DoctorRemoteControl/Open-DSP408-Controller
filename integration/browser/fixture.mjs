@@ -21,14 +21,15 @@ export async function fixture() {
  const firmwareVersion=d=>d.firmware??(state.unknownFirmware?'FIR408 unknown':'FIR408 V0113P');
  const capabilities=(id,d)=>{
   const recognized=!state.unknownFirmware&&d.cache!=='METER_ONLY';
+  const compact=name=>d.compactScalars&&d.transport!=='usb'&&name!=='phase';
   return {dspId:id,connected:d.connected,firmwareRecognized:recognized,
    deviceVersion:firmwareVersion(d),
    channels:d.channels.map(c=>({...c,parameters:Object.keys(fields).map(name=>({
     name,valueType:name==='gain'||name==='delay'?'number':'boolean',
     minimum:name==='gain'?-60:0,maximum:name==='gain'?12:680,
     resolution:name==='gain'?[{fromInclusive:-60,toInclusive:-20,step:0.5},{fromInclusive:-20,toInclusive:12,step:0.1}]:[],
-    writable:d.connected&&recognized&&(d.transport!=='usb'||c.id==='out8'&&name==='gain'),
-    readbackSupported:d.cache!=='METER_ONLY'&&(name!=='mute'||c.index===3||c.index===11)}))}))};
+    writable:d.connected&&(compact(name)||recognized&&(d.transport!=='usb'||c.id==='out8'&&name==='gain')),
+    readbackSupported:compact(name)||d.cache!=='METER_ONLY'&&(name!=='mute'||c.index===3||c.index===11)}))}))};
  };
  const snapshot=id=>{
   const d=state.devices[id];if(!d)return null;
@@ -107,6 +108,41 @@ export async function fixture() {
     if(suffix==='/refresh'){d.cache='READY';return send({ok:true});}
     if(suffix==='/connection/connect'||suffix==='/connection/reconnect'){d.connected=true;d.cache='READY';return send({ok:true});}
     if(suffix==='/connection/disconnect'){d.connected=false;return send({ok:true});}
+    const dynamics=suffix.match(/^\/channels\/([^/]+)\/(gate|compressor|limiter)$/);
+    if(dynamics&&d.dynamics) {
+     const [,channel,mode]=dynamics;
+     const settings=d.dynamics[channel]?.[mode];
+     if(req.method==='GET')return send({connected:d.connected,[mode]:settings});
+     if(!settings?.compactWritable)return send({message:'Dynamics settings unavailable'},422);
+     Object.assign(settings,body);
+     if(mode==='compressor')settings.ratioLabel=body.ratio;
+     return send({});
+    }
+    const matrixRead=suffix.match(/^\/matrix\/(out[1-8])$/);
+    if(matrixRead&&req.method==='GET')return send({output:d.matrix?.[matrixRead[1]]});
+    if(req.method==='POST'&&['/matrix/route','/matrix/crosspoint-gain'].includes(suffix)) {
+     const output=d.matrix?.[body.output];
+     if(!output?.compactWritable)return send({message:'Unknown matrix settings'},422);
+     if(suffix==='/matrix/route'){
+      output.routedInputIds=body.inputs;
+      output.routeMask=body.inputs.reduce((mask,input)=>mask|(input==='ina'?1:2),0);
+     } else {
+      const crosspoint=output.crosspoints.find(item=>item.inputId===body.input);
+      crosspoint.gainDb=Math.trunc(body.db*10)/10;
+     }
+     return send({});
+    }
+    const peqRead=suffix.match(/^\/peq\/([^/]+)$/);
+    if(peqRead&&req.method==='GET')return send({channel:d.peq?.[peqRead[1]]});
+    const peqWrite=suffix.match(/^\/channels\/([^/]+)\/(?:input-)?peq\/(\d+)$/);
+    if(peqWrite&&req.method==='POST') {
+     const channel=d.peq?.[peqWrite[1]];
+     if(!channel?.compactBandWritable)return send({message:'Channel is linked'},422);
+     const band=channel.bands.find(b=>b.bandIndex===Number(peqWrite[2]));
+     Object.assign(band,{filterType:body.type,frequencyHz:body.hz,q:body.q,
+      gainDb:Math.trunc(body.gainDb*10)/10,bypass:body.bypass});
+     return send({});
+    }
     if(suffix==='/parameters/write'&&req.method==='POST') {
      const key=req.headers['idempotency-key'];
      if(key&&delivered.has(key)){const cached=delivered.get(key);return send(cached.body,cached.status);}
@@ -119,7 +155,7 @@ export async function fixture() {
      const normalized=typeof body.value==='boolean'?body.value:body.parameter==='delay'?Math.round(body.value*96)/96:body.value<=-20?Math.round(body.value*2)/2:Math.round(body.value*10)/10;
      const uncertain=state.writeMode==='uncertain';const status=uncertain?'UNCERTAIN':body.verify?'VERIFIED':'ACKNOWLEDGED';
      if(!uncertain){channel[fields[body.parameter]]=normalized;channel[confirmed[body.parameter]]=body.verify;}
-     d.cache='STALE';
+     if(!d.compactScalars)d.cache='STALE';
      const outcome={requestId:'browser-fixture',dspId:id,channelId:body.channelId,parameter:body.parameter,requestedValue:body.value,normalizedValue:normalized,status,acknowledged:true,transmitted:true,
        readback:body.verify?{value:uncertain?normalized+1:normalized,receiveRevision:2,observedAtEpochMs:Date.now(),blockIndex:'1C'}:null,errorCode:uncertain?'readback_mismatch':null};
      if(key)delivered.set(key,{body:outcome,status:uncertain?409:200});

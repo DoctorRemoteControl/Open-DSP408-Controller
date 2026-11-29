@@ -58,12 +58,13 @@ final class DspDynamicsPostHandler {
                     return true;
                 }
             }
-            responses.writeJson(response, 200, dsp.setLimiter(
-                    channelId,
-                    requestParser.requireDouble(body, "thresholdDb"),
-                    requestParser.requireDouble(body, "attackMs"),
-                    requestParser.requireDouble(body, "releaseMs")
-            ));
+            double threshold = requestParser.requireDouble(body, "thresholdDb");
+            double attack = requestParser.requireDouble(body, "attackMs");
+            double release = requestParser.requireDouble(body, "releaseMs");
+            boolean compactKnee = body.containsKey("kneeDb") && dsp.getChannel(channelId).compactDynamicsAvailable();
+            responses.writeJson(response, 200, compactKnee
+                    ? dsp.setLimiter(channelId, threshold, attack, release, requestParser.requireDouble(body, "kneeDb"))
+                    : dsp.setLimiter(channelId, threshold, attack, release));
             return true;
         }
 

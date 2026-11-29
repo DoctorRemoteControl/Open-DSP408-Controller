@@ -99,6 +99,107 @@ is needed. See [headless server](../../docs/HEADLESS-SERVER.md) for managed setu
 - `POST /api/v1/raw`
 - `POST /api/v1/command`
 
+## Compact DSP test tone
+
+The existing `/api/v1/test-tone/source`, `/sine` and `/off` operations
+support DSP204 and DSP206 V0104 and V0104P over LAN. They acknowledge
+success after reading both generator words from the addressed final block.
+Source changes preserve a valid sine selector. Analog input disables the
+generator and uses selector zero to recover an out-of-range stored selector.
+The generator is global and the command carries no amplitude setting.
+
+## Compact DSP dynamics
+
+On DSP204 and DSP206 V0104/V0104P LAN connections, open **Dynamics** on a
+physical channel card. Its controls use these existing GET and POST paths.
+
+| Channel | Path | POST fields |
+| --- | --- | --- |
+| InA or InB | `/api/v1/channels/{channelId}/gate` | `thresholdDb`, `holdMs`, `attackMs`, `releaseMs` |
+| Physical output | `/api/v1/channels/{channelId}/compressor` | `thresholdDb`, `ratio`, `attackMs`, `releaseMs`, `kneeDb` |
+| Physical output | `/api/v1/channels/{channelId}/limiter` | `thresholdDb`, `attackMs`, `releaseMs`, optional `kneeDb` |
+
+The explicit reads report fresh settings and `compactWritable`. Gate threshold
+runs from −90 to 0 dB in 0.5 dB steps. Output threshold runs from −90 to
++20 dB in 0.5 dB steps. Attack is 1–999 ms, release is 10–3000 ms, and gate
+hold is 10–999 ms. Knee is 0–12 dB. The output compressor uses the editor's
+ratio labels from `1:1.0` through `LIMIT`. Gate threshold −90 dB, compressor
+ratio `1:1.0` and limiter threshold +20 dB bypass their native effects. The
+limiter has a fixed hardware ratio. Omitting `kneeDb` preserves its current
+value. Input compressor controls are unavailable on these compact models.
+
+The server requires an independent channel with valid link metadata and reads
+all settings needed for that channel before sending. It verifies the complete
+gate or compressor-and-limiter pair, plus the unchanged bank links, after
+the ACK. Linked targets are read-only. A post-submit mismatch invalidates the
+connection. The panel LIMIT indicator uses the latest confirmed ratio and
+limiter threshold.
+
+## Compact DSP matrix
+
+Open **Routing matrix** on a physical output card in the browser to read
+that output's assignments and mix gains.
+
+On DSP204 and DSP206 V0104/V0104P LAN connections, `GET /api/v1/matrix`
+reads all physical output rows and `GET /api/v1/matrix/{outputId}` reads one.
+Each row reports the stored `routeMask`, InA and InB crosspoint gains, and
+`compactWritable`. The supported complete masks are zero through three.
+If a row contains unknown route bits or an out-of-range gain word, it is
+read-only until its device state is corrected. The general state endpoint
+uses the cached matrix values.
+
+Use `POST /api/v1/matrix/route` with
+`{"output":"out4","inputs":["ina","inb"]}` to route both inputs. An empty
+`inputs` array clears both assignments. Use
+`POST /api/v1/matrix/crosspoint-gain` with
+`{"output":"out4","input":"inb","db":-20.9}` to set one crosspoint gain.
+Gains range from −60 to 0 dB. The device uses 0.5 dB steps below −20 dB and
+0.1 dB steps above it. The controller follows the editor's truncation toward
+zero. At the −60 dB endpoint the DSP coefficient is zero, even when the
+source is routed. A gain edit on an unrouted source changes its stored gain.
+
+The firmware applies these edits only to the targeted output, including
+linked owners and followers. The Controller reads the complete row and all
+output bank link words before sending. It confirms the expected row and
+unchanged links after the ACK. A failed write confirmation invalidates the
+connection.
+
+## Compact DSP parametric EQ
+
+On DSP204 and DSP206 V0104/V0104P LAN connections, use
+`GET /api/v1/peq/{channelId}` to read a physical channel's current bands and
+channel-wide bypass. `GET /api/v1/peq` reads all physical channels. Band
+numbers are one-based, 1–8 for input and 1–9 for output. The band field
+`bypass` is the individual stored flag. The channel field `globalBypass`
+is the independent channel-wide flag.
+
+Use `POST /api/v1/channels/{channelId}/input-peq/{peqIndex}` for inputs or
+`POST /api/v1/channels/{channelId}/peq/{peqIndex}` for outputs. For example,
+send `{"type":"Peak","hz":1000,"q":1,"gainDb":-3.19,"bypass":false}`. On the
+output route, omitting `bypass` preserves the stored flag. Gain accepts
+−12 to +12 dB and is truncated toward zero to tenths. Only targets outside a linked group
+are writable. Before and after transmission the Controller reads the
+entire selected channel's PEQ records, its individual bypass word, both
+channel-wide bypass words and all selected-bank link words. A failed write
+confirmation invalidates the connection. The channel-wide bypass is read-only
+on these models.
+
+## Compact DSP crossover
+
+On DSP204 and DSP206 V0104 and V0104P, `GET /api/v1/channels/{channelId}`
+includes `crossover.highPass`, `crossover.lowPass` and
+`crossover.lanWriteSupported` when confirmed crossover state is available.
+Each filter has `frequencyHz`, `slope` and `bypass`. A bypassed filter
+retains its frequency and has a null slope. A pass with unavailable or invalid
+data is null. The LAN flag indicates operation support. The target's link
+membership is checked at the time of each write.
+
+The LAN endpoint `POST /api/v1/channels/{channelId}/crossover/hp` takes
+`{"hz":1000,"slope":"LR24","bypass":false}` to make one complete high-pass
+edit on an independent channel. Use `lp` for the low-pass filter. The
+controller re-reads both passes and the selected bank's link words after
+the DSP ACK. Over USB the crossover values are read-only.
+
 ## OpenAPI
 
 The bundled API description is available at:

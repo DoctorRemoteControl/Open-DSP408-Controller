@@ -10,6 +10,214 @@ const text=(element,value)=>{if(element.textContent!==String(value))element.text
 const format=(value,digits=1)=>typeof value==='number'&&Number.isFinite(value)?value.toFixed(digits).replace('-','−'):'—';
 const failure=error=>{if(!session.notice)session.notice={tone:'error',message:error.message};render();};
 
+function installDynamicsEditor(card, id, isInput) {
+  const editor=card.querySelector('.dynamics-editor');
+  const picker=editor.querySelector('.dynamics-picker select');
+  const refresh=editor.querySelector('.dynamics-refresh');
+  const status=editor.querySelector('.dynamics-status');
+  const state=editor.querySelector('.dynamics-state');
+  const form=editor.querySelector('.dynamics-form');
+  const fields=form.querySelector('fieldset');
+  const names={gate:'Gate',compressor:'Compressor',limiter:'Limiter'};
+  const shared=['thresholdDb','attackMs','releaseMs'];
+  const controls={gate:[...shared,'holdMs'],compressor:[...shared,'kneeDb','ratio'],limiter:[...shared,'kneeDb']};
+  const ratios=['1:1.0','1:1.1','1:1.3','1:1.5','1:1.7','1:2.0','1:2.5','1:3.0',
+    '1:3.5','1:4.0','1:5.0','1:6.0','1:8.0','1:10','1:20','LIMIT'];
+  picker.replaceChildren(...(isInput?['gate']:['compressor','limiter']).map(kind=>new Option(names[kind],kind)));
+  picker.closest('label').hidden=isInput;
+  form.elements.ratio.replaceChildren(new Option('Choose ratio',''),...ratios.map(value=>new Option(value,value)));
+  let row=null,busy=false;
+  const current=(device,kind)=>card.isConnected&&!editor.hidden&&session.connected&&session.snapshotHealthy
+    &&session.deviceId===device&&picker.value===kind;
+  const storedValue=(settings,name)=>name==='ratio'?settings?.ratioLabel?.toUpperCase():settings?.[name];
+  const revision=(settings,kind)=>JSON.stringify(controls[kind].map(name=>storedValue(settings,name)));
+  const setBusy=value=>{
+    busy=value;
+    picker.disabled=refresh.disabled=value;
+    fields.disabled=value||row?.compactWritable!==true;
+  };
+  const show=(settings,kind,message='')=>{
+    row=settings;
+    form.hidden=!row;
+    form.elements.thresholdDb.max=kind==='gate'?0:20;
+    for(const input of form.querySelectorAll('input,select')) {
+      const active=controls[kind].includes(input.name);
+      input.disabled=input.closest('label').hidden=!active;
+      input.value=active?storedValue(row,input.name)??'':'';
+    }
+    const bypass=kind==='compressor'?storedValue(row,'ratio'):row?.thresholdDb;
+    text(state,bypass==null?'':`Stored bypass ${bypass==={gate:-90,compressor:'1:1.0',limiter:20}[kind]?'on':'off'}`);
+    text(status,row?.compactWritable===false?'Stored dynamics settings cannot be edited.':message);
+  };
+  const read=async()=>{
+    const device=session.deviceId,kind=picker.value;
+    if(busy||!current(device,kind))return;
+    setBusy(true);text(status,'Reading dynamics…');
+    try {
+      const result=await session.readDynamics(id,kind,device);
+      if(current(device,kind))show(result[kind],kind);
+    } catch(error) {
+      if(current(device,kind))show(null,kind,error.message);
+    } finally {setBusy(false);}
+  };
+  editor.addEventListener('toggle',()=>{if(editor.open)void read();});
+  picker.addEventListener('change',read);
+  refresh.addEventListener('click',read);
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const device=session.deviceId,kind=picker.value;
+    if(busy||!current(device,kind)||row?.compactWritable!==true||!form.reportValidity())return;
+    const values=Object.fromEntries(controls[kind].map(name=>[name,
+      name==='ratio'?form.elements[name].value:form.elements[name].valueAsNumber]));
+    setBusy(true);text(status,'Writing and checking dynamics…');
+    try {
+      const previous=await session.readDynamics(id,kind,device);
+      if(!current(device,kind))return;
+      if(previous[kind]?.compactWritable!==true||revision(previous[kind],kind)!==revision(row,kind)) {
+        show(previous[kind],kind,'Dynamics settings changed. Review the current values.');
+        return;
+      }
+      await session.writeDynamics(id,kind,values,device);
+      const result=await session.readDynamics(id,kind,device);
+      if(current(device,kind))show(result[kind],kind,`${names[kind]} read back from DSP`);
+    } catch(error) {
+      if(current(device,kind))show(null,kind,`Confirmation unavailable. ${error.message}`);
+    } finally {setBusy(false);}
+  });
+}
+
+function installMatrixEditor(card, id) {
+  const editor=card.querySelector('.matrix-editor');
+  const status=editor.querySelector('.matrix-status');
+  const refresh=editor.querySelector('.matrix-refresh');
+  const routes=editor.querySelector('.matrix-routes');
+  const mix=editor.querySelector('.matrix-gain');
+  const {source,db}=mix.elements;
+  const fields=editor.querySelectorAll('fieldset');
+  let row=null,busy=false;
+  const current=device=>card.isConnected&&!editor.hidden&&session.connected&&session.snapshotHealthy&&session.deviceId===device;
+  const revision=output=>JSON.stringify([output?.routeMask,output?.crosspoints.map(item=>item.gainDb)]);
+  const showGain=()=>{db.value=row?.crosspoints.find(item=>item.inputId===source.value)?.gainDb??'';};
+  const setBusy=value=>{
+    busy=value;
+    refresh.disabled=value;
+    fields.forEach(field=>field.disabled=value||row?.compactWritable!==true);
+  };
+  const show=(output,message='')=>{
+    row=output;
+    routes.hidden=mix.hidden=!row;
+    for(const input of ['ina','inb'])routes.elements[input].checked=row?.routedInputIds.includes(input)===true;
+    showGain();
+    text(status,row?.compactWritable===false?'Stored routing settings cannot be edited.':message);
+  };
+  const read=async()=>{
+    const device=session.deviceId;
+    if(busy||!current(device))return;
+    setBusy(true);text(status,'Reading routing…');
+    try {
+      const {output}=await session.readMatrixOutput(id,device);
+      if(current(device))show(output);
+    } catch(error) {
+      if(current(device))show(null,error.message);
+    } finally {setBusy(false);}
+  };
+  const apply=async(write,message)=>{
+    const device=session.deviceId;
+    if(busy||!current(device)||row?.compactWritable!==true)return;
+    setBusy(true);text(status,'Writing and checking routing…');
+    try {
+      const {output}=await session.readMatrixOutput(id,device);
+      if(!current(device))return;
+      if(output?.compactWritable!==true||revision(output)!==revision(row)) {
+        show(output,'Routing settings changed. Review the current values.');
+        return;
+      }
+      await write(device);
+      const result=await session.readMatrixOutput(id,device);
+      if(current(device))show(result.output,message);
+    } catch(error) {
+      if(current(device))show(null,`Confirmation unavailable. ${error.message}`);
+    } finally {setBusy(false);}
+  };
+  editor.addEventListener('toggle',()=>{if(editor.open)void read();});
+  refresh.addEventListener('click',read);
+  source.addEventListener('change',showGain);
+  routes.addEventListener('submit',event=>{
+    event.preventDefault();
+    const inputs=['ina','inb'].filter(input=>routes.elements[input].checked);
+    void apply(device=>session.writeMatrixRoutes(id,inputs,device),'Routes read back from DSP');
+  });
+  mix.addEventListener('submit',event=>{
+    event.preventDefault();
+    const input=source.value,value=db.valueAsNumber;
+    if(mix.reportValidity())void apply(device=>session.writeMatrixGain(id,input,value,device),'Mix gain read back from DSP');
+  });
+}
+
+function installPeqEditor(card, id) {
+  const editor=card.querySelector('.peq-editor');
+  const status=editor.querySelector('.peq-status');
+  const global=editor.querySelector('.peq-global');
+  const picker=editor.querySelector('[name="band"]');
+  const refresh=editor.querySelector('.peq-refresh');
+  const form=editor.querySelector('.peq-form');
+  const fields=form.querySelector('fieldset');
+  const {type,hz,q,gainDb,bypass}=form.elements;
+  const types=['Peak','Low Shelf','High Shelf','LP -6dB','LP -12dB','HP -6dB','HP -12dB','All Pass 1','All Pass 2'];
+  type.replaceChildren(new Option('Choose type',''),...types.map(value=>new Option(value,value)));
+  let data=null,busy=false;
+  const current=()=>card.isConnected&&!editor.hidden&&session.connected&&session.snapshotHealthy;
+  const setBusy=value=>{
+    busy=value;
+    refresh.disabled=value;
+    picker.disabled=value||!data;
+    fields.disabled=value||data?.compactBandWritable!==true;
+  };
+  const showBand=()=>{
+    const band=data?.bands.find(item=>item.bandIndex===Number(picker.value));
+    form.hidden=!band;
+    if(!band)return;
+    type.value=band.filterType??'';hz.value=band.frequencyHz??'';q.value=band.q??'';
+    gainDb.value=band.gainDb??'';bypass.checked=band.bypass===true;
+  };
+  const load=async(device, message='')=>{
+    const {channel}=await session.readPeq(id,device);
+    if(!current()||session.deviceId!==device)return;
+    const selected=picker.value;
+    data=channel;
+    picker.replaceChildren(...data.bands.map(item=>new Option(String(item.bandIndex),String(item.bandIndex))));
+    if(data.bands.some(item=>String(item.bandIndex)===selected))picker.value=selected;
+    text(global,data.globalBypass===true?'Channel-wide bypass on':
+      data.globalBypass===false?'Channel-wide bypass off':'Channel-wide bypass unknown');
+    text(status,data.compactBandWritable===true?message:'Linked channel · band edits unavailable');
+    showBand();
+  };
+  const read=async()=>{
+    if(busy||!current())return;
+    setBusy(true);text(status,'Reading PEQ bands…');
+    try {await load(session.deviceId);}
+    catch(error){data=null;showBand();text(status,error.message);}
+    finally {setBusy(false);}
+  };
+  editor.addEventListener('toggle',()=>{if(editor.open)void read();});
+  refresh.addEventListener('click',()=>void read());
+  picker.addEventListener('change',showBand);
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(busy||!current()||data?.compactBandWritable!==true||!form.reportValidity())return;
+    const device=session.deviceId;
+    const band=Number(picker.value);
+    const body={type:type.value,hz:hz.valueAsNumber,q:q.valueAsNumber,gainDb:gainDb.valueAsNumber,bypass:bypass.checked};
+    setBusy(true);text(status,'Writing and checking PEQ band…');
+    try {
+      await session.writePeq(id,data.input,band,body,device);
+      await load(device,'Band read back from DSP');
+    } catch(error) {
+      data=null;showBand();text(status,`Band confirmation unavailable. ${error.message}`);
+    } finally {setBusy(false);}
+  });
+}
+
 function ensureCards() {
   const channels=session.capabilities?.channels||[];
   const key=`${session.generation}:${channels.map(c=>c.id).join('|')}`;
@@ -75,6 +283,9 @@ function ensureCards() {
         const baseline=fieldView(session.channel(channel.id),parameter).value;
         void submit(channel.id,parameter,!baseline,baseline);
       });
+      installPeqEditor(card,channel.id);
+      if(kind==='outputs')installMatrixEditor(card,channel.id);
+      installDynamicsEditor(card,channel.id,kind==='inputs');
       cards.set(channel.id,card);grid.append(card);
     }
     if(selected.length){group.append(heading,grid);$('channels').append(group);}
@@ -99,7 +310,20 @@ function renderCard(id) {
     (level.fresh?'Live level':level.value===null?'Awaiting confirmed level':'Last reading · stale'));
   query('.meter-state').classList.toggle('hot',indicators.length>0);
   const meterOnly=session.cache.phase==='METER_ONLY';
-  for(const selector of ['.gain-section','.switches','.delay-form','.card-feedback']) query(selector).hidden=meterOnly;
+  query('.gain-section').hidden=meterOnly&&!session.capability(id,'gain')?.writable;
+  query('.switches').hidden=meterOnly&&!session.capability(id,'mute')?.writable;
+  query('.delay-form').hidden=meterOnly&&!session.capability(id,'delay')?.writable;
+  query('.card-feedback').hidden=meterOnly&&!session.compactControls;
+  query('.phase-toggle').hidden=meterOnly;
+  const peq=query('.peq-editor');
+  peq.hidden=channel?.compactPeqAvailable!==true||!session.connected||!session.snapshotHealthy;
+  if(peq.hidden)peq.open=false;
+  const matrix=query('.matrix-editor');
+  matrix.hidden=channel?.compactMatrixAvailable!==true||!session.connected||!session.snapshotHealthy;
+  if(matrix.hidden)matrix.open=false;
+  const dynamics=query('.dynamics-editor');
+  dynamics.hidden=channel?.compactDynamicsAvailable!==true||!session.connected||!session.snapshotHealthy;
+  if(dynamics.hidden)dynamics.open=false;
   const gain=fieldView(channel,'gain'),gainDraft=drafts.get(`${id}:gain`);
   const range=query('.gain-slider'),gainCap=session.capability(id,'gain');
   range.disabled=!session.canControl(id,'gain');range.min=gainCap?.minimum??-60;range.max=gainCap?.maximum??12;
@@ -130,7 +354,7 @@ function renderCard(id) {
     tone=outcome.status==='VERIFIED'?'success':outcome.status==='UNCERTAIN'||outcome.status==='REJECTED'?'error':'';
   } else if(gainDraft)message='Gain preview · release to send';
   else if(!session.connected)message='Connect the device to enable controls';
-  else if(!session.capabilities?.firmwareRecognized)message='Firmware profile is not recognized';
+  else if(!session.capabilities?.firmwareRecognized&&!session.compactControls)message='Firmware profile is not recognized';
   else if(session.uncertain){message='Refresh required before another write';tone='error';}
   else if(session.requiresVerification&&!Object.keys(names).some(parameter=>session.capability(id,parameter)?.writable))message='USB monitoring only';
   else message=session.verifyChanges?'Readback verification enabled':'Fast control · ACK response';
@@ -158,9 +382,9 @@ function render() {
   text($('device-status'),session.actionBusy?'Working…':session.connected?'Connected':'Disconnected');
   $('device-status').className=session.connected?'ready':'';
   text($('firmware'),session.capabilities?.deviceVersion||'Not identified');
-  text($('snapshot-status'),meterOnly?'Read-only meters':session.cache.phase==='READY'?'Ready':session.cache.phase==='STALE'?'Changed':session.cache.phase.toLowerCase());
+  text($('snapshot-status'),meterOnly?(session.compactControls?'Live controls':'Read-only meters'):session.cache.phase==='READY'?'Ready':session.cache.phase==='STALE'?'Changed':session.cache.phase.toLowerCase());
   $('snapshot-status').className=session.cache.ready?'ready':'stale';
-  const connection=$('connection-button');text(connection,session.actionBusy?'Please wait…':session.connected?'Disconnect':'Connect');
+  const connection=$('connection-button');text(connection,session.actionBusy?'Please wait…':session.connected?(session.uncertain&&session.compactLanProfile?'Reconnect':'Disconnect'):'Connect');
   connection.disabled=!device||!session.serverReachable||session.actionBusy||!!session.pending;
   connection.classList.toggle('disconnect',session.connected);
   $('refresh-button').disabled=meterOnly||!session.connected||!session.serverReachable||session.actionBusy||!!session.pending;
@@ -171,8 +395,8 @@ function render() {
     ?'USB changes require a fresh readback. Available controls depend on the firmware and Controller host.'
     :'TCP changes can use the device ACK. Enable readback to verify each change. Controls without a confirmed mapping will be disabled.');
   let notice=session.error?{tone:'error',message:session.error}:session.notice;
-  if(session.uncertain)notice={tone:'error',message:'Write outcome uncertain. Reconnect if disconnected, then Refresh before changing another value.'};
-  if(!notice&&meterOnly)notice={tone:'notice',message:'Live meters in read-only mode.'};
+  if(session.uncertain)notice={tone:'error',message:session.compactLanProfile?'Write outcome uncertain. Reconnect before another edit.':'Write outcome uncertain. Reconnect if disconnected, then Refresh before changing another value.'};
+  if(!notice&&meterOnly)notice={tone:'notice',message:session.compactControls?'Gain, mute and delay changes are verified by the DSP.':'Live meters in read-only mode.'};
   if(!notice&&session.connected&&session.capabilities&&!session.capabilities.firmwareRecognized)notice={tone:'notice',message:'This firmware profile is not recognized. Monitoring is available; controls are disabled.'};
   $('notice').hidden=!notice;if(notice){text($('notice'),notice.message);$('notice').className=`notice ${notice.tone}`;}
   $('cache-note').hidden=session.cache.phase!=='STALE';
@@ -220,7 +444,7 @@ $('usb-form').addEventListener('submit',async event=>{
     text(feedback,`Registered ${id}.`);
   } catch(error) {text(feedback,error.message);feedback.className='error';}
 });
-$('connection-button').addEventListener('click',()=>{void session.connection(session.connected?'disconnect':'connect').catch(failure);});
+$('connection-button').addEventListener('click',()=>{void session.connection(session.connected?(session.uncertain&&session.compactLanProfile?'reconnect':'disconnect'):'connect').catch(failure);});
 $('refresh-button').addEventListener('click',()=>{void session.refreshDevice().catch(failure);});
 $('verify-changes').addEventListener('change',()=>session.setVerification($('verify-changes').checked));
 function startUpdates(){updates.start();void session.loadRegistry();}

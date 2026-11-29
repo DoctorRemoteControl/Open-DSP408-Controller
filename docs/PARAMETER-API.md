@@ -13,19 +13,28 @@ curl http://localhost:8181/api/v1/capabilities
 ```
 
 The response contains `dspId`, connection and firmware identity, the active
-library type, and all 12 channels with four parameter descriptors each. Each
+library type, and the physical channels with four parameter descriptors each. Each
 descriptor provides value type, unit, range, resolution, `writable`,
 `readbackSupported`, write/read evidence and an unavailability reason where
 applicable. This request uses memory only: it never connects or reads the DSP.
 Disconnected devices and unknown firmware advertise no writable parameters.
 An older Java provider can return an empty, unavailable catalog.
 
-Only these exact identity/library pairs enable this write API:
+These exact identity/library pairs use the ordinary parameter capabilities:
 
 | Device identity | Library type |
 | --- | --- |
 | `DSP408 V0104` | `dsp408_field_library` |
 | `FIR408 V0113P` | `dsp408_fir_field_library` |
+
+`DSP204 V0104`, `DSP204 V0104P`, `DSP206 V0104`, and `DSP206 V0104P`
+use a restricted profile over TCP. Only Gain, Mute and Delay on the physical
+channels support writes. Each write requires an independent channel and
+checks the selected setting and all link words in the bank after the ACK.
+Mute readback verifies the entire selected bank's stored mute word.
+Writes always return verified readback on success, including requests with
+`verify=false`. Delay on these profiles truncates to the original editor's
+96 ticks per millisecond. Phase remains unavailable. USB behavior is unchanged.
 
 The bundled FIR408 V0113P catalog confirms mute readback for all twelve
 channels. On DSP408 V0104, the InB and InC delay locations are inferred;

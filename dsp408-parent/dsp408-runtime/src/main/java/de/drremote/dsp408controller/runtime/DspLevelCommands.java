@@ -58,8 +58,7 @@ final class DspLevelCommands {
             controller.setMute(channel, muted);
             return null;
         });
-        log.accept("Mute write accepted for " + channel.displayName()
-                + ": muted=" + muted + "; no automatic parameter-block readback.");
+        log.accept("Mute write accepted for " + channel.displayName() + ": muted=" + muted);
         return dtoMapper.channel(controller.state().channel(channel));
     }
 

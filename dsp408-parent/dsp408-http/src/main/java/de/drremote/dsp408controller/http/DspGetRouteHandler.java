@@ -6,7 +6,6 @@ import java.util.Map;
 import javax.servlet.http.HttpServletResponse;
 
 import de.drremote.dsp408.api.DspService;
-import de.drremote.dsp408.api.InputGateDto;
 
 /** Routes read-only HTTP API endpoints. */
 final class DspGetRouteHandler {
@@ -149,13 +148,9 @@ final class DspGetRouteHandler {
 
         if (path.startsWith("/channels/") && path.endsWith("/gate")) {
             String channelId = path.substring("/channels/".length(), path.length() - "/gate".length());
-            InputGateDto gate = dsp.getInputGates().stream()
-                    .filter(value -> value.id().equalsIgnoreCase(channelId))
-                    .findFirst()
-                    .orElseThrow(() -> new IllegalArgumentException("Unknown input channel: " + channelId));
             responses.writeJson(response, 200, Map.of(
                     "connected", dsp.isConnected(),
-                    "gate", gate
+                    "gate", dsp.getInputGate(channelId)
             ));
             return true;
         }

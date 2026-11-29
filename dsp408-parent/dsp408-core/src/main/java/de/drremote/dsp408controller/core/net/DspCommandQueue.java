@@ -27,10 +27,16 @@ final class DspCommandQueue {
 
     static final class ResponseCapture {
         final boolean firPreset;
+        final boolean usbGain;
         byte[] response;
 
         ResponseCapture(boolean firPreset) {
+            this(firPreset, false);
+        }
+
+        ResponseCapture(boolean firPreset, boolean usbGain) {
             this.firPreset = firPreset;
+            this.usbGain = usbGain;
         }
     }
 
@@ -80,6 +86,10 @@ final class DspCommandQueue {
 
         boolean capturesFirPresetResponse() {
             return responseCapture != null && responseCapture.firPreset;
+        }
+
+        boolean capturesUsbGainResponse() {
+            return responseCapture != null && responseCapture.usbGain;
         }
 
         void captureMatchedResponse(byte[] response) {

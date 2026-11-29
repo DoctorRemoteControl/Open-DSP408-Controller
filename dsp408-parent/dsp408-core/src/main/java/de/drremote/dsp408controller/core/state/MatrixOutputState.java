@@ -6,10 +6,12 @@ import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 
+import de.drremote.dsp408controller.core.library.CompactMatrix;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
 
 public final class MatrixOutputState {
     private final DspChannel output;
+    private CompactMatrix compactRow;
     private final Set<DspChannel> routedInputs = EnumSet.noneOf(DspChannel.class);
     private final Map<DspChannel, Double> crosspointGainDb = new EnumMap<>(DspChannel.class);
     private final Set<DspChannel> crosspointGainsConfirmedFromDevice = EnumSet.noneOf(DspChannel.class);
@@ -17,6 +19,25 @@ public final class MatrixOutputState {
 
     public MatrixOutputState(DspChannel output) {
         this.output = output;
+    }
+
+    synchronized void setCompactRow(CompactMatrix row) {
+        compactRow = row;
+        routedInputs.clear();
+        String source = "compact-matrix-readback";
+        for (DspChannel input : CompactMatrix.INPUTS) {
+            if ((row.routeMask() & (1 << input.index())) != 0) routedInputs.add(input);
+            int raw = input == DspChannel.IN_A ? row.gainInA() : row.gainInB();
+            if (CompactMatrix.validGain(raw)) {
+                setCrosspointGain(input, CompactMatrix.gainDb(raw), source, true);
+            } else {
+                clearCrosspointGain(input, source);
+            }
+        }
+    }
+
+    public synchronized CompactMatrix compactRow() {
+        return compactRow;
     }
 
     public synchronized DspChannel output() {

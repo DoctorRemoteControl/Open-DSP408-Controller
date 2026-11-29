@@ -172,7 +172,7 @@
           "parameters"
         ],
         "summary": "Write one parameter with an explicit acknowledgement/readback outcome",
-        "description": "verify defaults to true. Readback support is checked before sending. VERIFIED requires a fresh receive revision and a match to normalizedValue. The bundled FIR408 V0113P catalog confirms mute readback for all twelve channels. DSP408 V0104 InB and InC delay locations are inferred. USB writes require verification and are available for FIR408 V0113P Out8 gain on Linux. Request IDs correlate results and are not idempotency keys. Existing typed control endpoints retain their response shapes. The browser defaults to verify=false for TCP control and requires verification for USB. Prefer: wait=0 requests interactive admission. Idempotency-Key protects transport duplicates within this process and retention window. Optional If-Match accepts one exact strong quoted control-state ETag and compares it atomically inside the admitted runtime transaction immediately before transmission. A mismatch returns 412 with transmitted=false and the current cached snapshot. Missing If-Match preserves legacy behavior. Same-key retries replay the original outcome before evaluating the condition again; changing body, condition, target id, concrete service identity or runtime instance conflicts. Explicit foreign-Origin browser writes return 403.",
+        "description": "verify defaults to true. Readback support is checked before sending. VERIFIED requires a fresh receive revision and a match to normalizedValue. The bundled FIR408 V0113P catalog confirms mute readback for all twelve channels. DSP408 V0104 InB and InC delay locations are inferred. USB writes require verification and are available for FIR408 V0113P Out8 gain on Linux. Request IDs correlate results and are not idempotency keys. Existing typed control endpoints retain their response shapes. The browser defaults to verify=false on full TCP profiles. DSP204 and DSP206 V0104 and V0104P accept only physical-channel gain, mute and delay over TCP. They require independent targets and verified readback of the parameter and bank links for every write, including verify=false. Phase stays disabled on those models. Prefer: wait=0 requests interactive admission. Idempotency-Key protects transport duplicates within this process and retention window. Optional If-Match accepts one exact strong quoted control-state ETag and compares it atomically inside the admitted runtime transaction immediately before transmission. A mismatch returns 412 with transmitted=false and the current cached snapshot. Missing If-Match preserves legacy behavior. Same-key retries replay the original outcome before evaluating the condition again; changing body, condition, target id, concrete service identity or runtime instance conflicts. Explicit foreign-Origin browser writes return 403.",
         "requestBody": {
           "$ref": "#/components/requestBodies/ParameterWriteBody"
         },
@@ -243,7 +243,7 @@
           "parameters"
         ],
         "summary": "Write one parameter with an explicit acknowledgement/readback outcome",
-        "description": "verify defaults to true. Readback support is checked before sending. VERIFIED requires a fresh receive revision and a match to normalizedValue. The bundled FIR408 V0113P catalog confirms mute readback for all twelve channels. DSP408 V0104 InB and InC delay locations are inferred. USB writes require verification and are available for FIR408 V0113P Out8 gain on Linux. Request IDs correlate results and are not idempotency keys. Existing typed control endpoints retain their response shapes. The browser defaults to verify=false for TCP control and requires verification for USB. Prefer: wait=0 requests interactive admission. Idempotency-Key protects transport duplicates within this process and retention window. Optional If-Match accepts one exact strong quoted control-state ETag and compares it atomically inside the admitted runtime transaction immediately before transmission. A mismatch returns 412 with transmitted=false and the current cached snapshot. Missing If-Match preserves legacy behavior. Same-key retries replay the original outcome before evaluating the condition again; changing body, condition, target id, concrete service identity or runtime instance conflicts. Explicit foreign-Origin browser writes return 403.",
+        "description": "verify defaults to true. Readback support is checked before sending. VERIFIED requires a fresh receive revision and a match to normalizedValue. The bundled FIR408 V0113P catalog confirms mute readback for all twelve channels. DSP408 V0104 InB and InC delay locations are inferred. USB writes require verification and are available for FIR408 V0113P Out8 gain on Linux. Request IDs correlate results and are not idempotency keys. Existing typed control endpoints retain their response shapes. The browser defaults to verify=false on full TCP profiles. DSP204 and DSP206 V0104 and V0104P accept only physical-channel gain, mute and delay over TCP. They require independent targets and verified readback of the parameter and bank links for every write, including verify=false. Phase stays disabled on those models. Prefer: wait=0 requests interactive admission. Idempotency-Key protects transport duplicates within this process and retention window. Optional If-Match accepts one exact strong quoted control-state ETag and compares it atomically inside the admitted runtime transaction immediately before transmission. A mismatch returns 412 with transmitted=false and the current cached snapshot. Missing If-Match preserves legacy behavior. Same-key retries replay the original outcome before evaluating the condition again; changing body, condition, target id, concrete service identity or runtime instance conflicts. Explicit foreign-Origin browser writes return 403.",
         "requestBody": {
           "$ref": "#/components/requestBodies/ParameterWriteBody"
         },
@@ -341,9 +341,9 @@
     "/api/v1/preset/name/read": {"post": {"tags": ["device"], "summary": "Request preset name", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/preset/validate": {"post": {"tags": ["preset"], "summary": "Validate a complete JSON preset without changing the DSP", "description": "Accepts the preset document directly, so files can be posted with curl --data-binary @preset.json.", "requestBody": {"$ref": "#/components/requestBodies/JsonPresetBody"}, "responses": {"200": {"$ref": "#/components/responses/JsonPresetValidationResponse"}, "422": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/preset/apply": {"post": {"tags": ["preset"], "summary": "Safely apply a complete JSON preset", "description": "The document is fully validated before writes. All channels are muted first. unmuteAfterApply is only honored when unmuteSelected=true.", "parameters": [{"$ref": "#/components/parameters/unmuteSelected"}, {"$ref": "#/components/parameters/refreshPreset"}], "requestBody": {"$ref": "#/components/requestBodies/JsonPresetBody"}, "responses": {"200": {"$ref": "#/components/responses/JsonPresetApplyResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "422": {"$ref": "#/components/responses/ObjectResponse"}, "500": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
-    "/api/v1/peq": {"get": {"tags": ["peq"], "summary": "Get all decoded PEQ parameters and bypass states", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
-    "/api/v1/peq/{channelId}": {"get": {"tags": ["peq"], "summary": "Get decoded PEQ state for one input or output", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
-    "/api/v1/channels/{channelId}/peq/{peqIndex}": {"post": {"tags": ["peq"], "summary": "Set full output PEQ band", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/peq": {"get": {"tags": ["peq"], "summary": "Get all decoded PEQ parameters and bypass states", "description": "On exact DSP204 and DSP206 V0104/V0104P LAN firmware, read fresh PEQ records and masks for the physical channels.", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/peq/{channelId}": {"get": {"tags": ["peq"], "summary": "Get decoded PEQ state for one input or output", "description": "Compact LAN reads also report the channel-wide bypass and whether the channel can be edited independently.", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/channels/{channelId}/peq/{peqIndex}": {"post": {"tags": ["peq"], "summary": "Set full output PEQ band", "description": "Use one-based bands 1–9. JSON fields are type, hz, q and gainDb. Compact LAN also accepts optional bypass. Exact DSP204 and DSP206 V0104/V0104P LAN edits require an independent target and verify the full selected channel, bypass words and link bank after the ACK.", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/channels/{channelId}/peq/{peqIndex}/frequency": {"post": {"tags": ["peq"], "summary": "Set output PEQ frequency", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/channels/{channelId}/peq/{peqIndex}/q": {"post": {"tags": ["peq"], "summary": "Set output PEQ Q", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/channels/{channelId}/peq/{peqIndex}/q/raw": {"post": {"tags": ["peq"], "summary": "Set output PEQ raw Q", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
@@ -352,27 +352,28 @@
     "/api/v1/channels/{channelId}/peq/{peqIndex}/type": {"post": {"tags": ["peq"], "summary": "Set output PEQ type", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/channels/{channelId}/peq/{peqIndex}/bypass": {"post": {"tags": ["peq"], "summary": "Set output PEQ bypass while preserving gain, frequency, Q and type", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
     "/api/v1/peq/bypass-all": {"post": {"tags": ["peq"], "summary": "Set bypass on all 104 input and output PEQs", "description": "Preflights the complete cached PEQ state before sending any command, then writes 4x8 input and 8x9 output bands while preserving every stored PEQ parameter.", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
-    "/api/v1/channels/{channelId}/input-peq/{peqIndex}": {"post": {"tags": ["peq"], "summary": "Set full input PEQ band", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/channels/{channelId}/input-peq/{peqIndex}": {"post": {"tags": ["peq"], "summary": "Set full input PEQ band", "description": "Use one-based bands 1–8. JSON fields are type, hz, q, gainDb and bypass. Exact DSP204 and DSP206 V0104/V0104P LAN edits require an independent target and verify the full selected channel, bypass words and link bank after the ACK.", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
     "/api/v1/channels/{channelId}/input-peq/{peqIndex}/{field}": {"post": {"tags": ["peq"], "summary": "Set input PEQ field: frequency, q, gain, type, bypass", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}, {"name": "field", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
     "/api/v1/channels/{channelId}/geq/{bandIndex}/gain": {"post": {"tags": ["geq"], "summary": "Set input GEQ band gain", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"name": "bandIndex", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1, "maximum": 31}}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
     "/api/v1/channels/{channelId}/gate": {
-      "get": {"tags": ["gate"], "summary": "Get cached input gate state", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}},
-      "post": {"tags": ["gate"], "summary": "Set full input gate", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}
+      "get": {"tags": ["gate"], "summary": "Get input gate state", "description": "Reads fresh gate settings and link status on DSP204 and DSP206 V0104/V0104P LAN sessions.", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}},
+      "post": {"tags": ["gate"], "summary": "Set full input gate", "description": "Compact LAN edits require an independent target and confirm the complete gate and input bank links after the ACK.", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}
     },
     "/api/v1/channels/{channelId}/gate/{field}": {"post": {"tags": ["gate"], "summary": "Set gate field: threshold, hold, attack, release", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"name": "field", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
     "/api/v1/channels/{channelId}/crossover/{filter}": {"post": {"tags": ["crossover"], "summary": "Set crossover filter hp or lp", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"name": "filter", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
     "/api/v1/channels/{channelId}/crossover/{filter}/{field}": {"post": {"tags": ["crossover"], "summary": "Set crossover field: frequency, slope, bypass", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"name": "filter", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "field", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
-    "/api/v1/matrix": {"get": {"tags": ["matrix"], "summary": "Get all cached matrix routes and crosspoint gains", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
-    "/api/v1/matrix/{outputId}": {"get": {"tags": ["matrix"], "summary": "Get one cached matrix output", "parameters": [{"name": "outputId", "in": "path", "required": true, "schema": {"type": "string", "enum": ["out1", "out2", "out3", "out4", "out5", "out6", "out7", "out8"]}}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
-    "/api/v1/matrix/route": {"post": {"tags": ["matrix"], "summary": "Set complete output route mask", "description": "Body: output plus either input for one source or inputs as an array of zero to four sources.", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
-    "/api/v1/matrix/crosspoint-gain": {"post": {"tags": ["matrix"], "summary": "Set matrix crosspoint gain", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/matrix": {"get": {"tags": ["matrix"], "summary": "Get all matrix routes and crosspoint gains", "description": "Reads each physical output on DSP204 and DSP206 V0104/V0104P LAN sessions. Other profiles return their cached matrix.", "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/matrix/{outputId}": {"get": {"tags": ["matrix"], "summary": "Get one matrix output", "description": "Reads the selected physical row on DSP204 and DSP206 V0104/V0104P LAN sessions.", "parameters": [{"name": "outputId", "in": "path", "required": true, "schema": {"type": "string", "enum": ["out1", "out2", "out3", "out4", "out5", "out6", "out7", "out8"]}}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/matrix/route": {"post": {"tags": ["matrix"], "summary": "Set complete output route mask", "description": "Send output and either input or an inputs array. On compact LAN sessions, only InA and InB can be assigned. The full row and output bank links are verified after the ACK.", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
+    "/api/v1/matrix/crosspoint-gain": {"post": {"tags": ["matrix"], "summary": "Set matrix crosspoint gain", "description": "Send output, input and db. Compact LAN accepts InA or InB and −60 to 0 dB. The full row and output bank links are verified after the ACK.", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/fir/mode": {"post": {"tags": ["fir"], "summary": "FIR408 only: set output processing mode iir or fir", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
     "/api/v1/fir/generator": {"post": {"tags": ["fir"], "summary": "FIR408 only: set generated FIR filter", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
     "/api/v1/fir/upload": {"post": {"tags": ["fir"], "summary": "FIR408 only: upload external FIR coefficients", "description": "Body: channel, name, coefficients array or whitespace/comma-separated string.", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxListResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
     "/api/v1/channels/{channelId}/compressor": {
       "get": {
         "tags": ["dynamics"],
-        "summary": "Get cached DSP408 output or FIR408 input compressor settings",
+        "summary": "Get compressor settings",
+        "description": "Reads fresh output settings on DSP204 and DSP206 V0104/V0104P LAN sessions. These compact profiles expose output compressors.",
         "parameters": [{"$ref": "#/components/parameters/channelId"}],
         "responses": {
           "200": {"description": "Compressor settings for the selected channel", "content": {"application/json": {"schema": {
@@ -386,11 +387,11 @@
           "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}
         }
       },
-      "post": {"tags": ["dynamics"], "summary": "Set DSP408 V0104 output or FIR408 input compressor", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/CompressorSettingsBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}
+      "post": {"tags": ["dynamics"], "summary": "Set supported compressor", "description": "Compact LAN output edits require an independent target and verify the compressor-and-limiter pair and output bank links after the ACK.", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/CompressorSettingsBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}
     },
     "/api/v1/channels/{channelId}/limiter": {
-      "get": {"tags": ["dynamics"], "summary": "Get cached output limiter state", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}},
-      "post": {"tags": ["dynamics"], "summary": "Set output limiter", "description": "While Auto-Limit is active the request body must include its leaseToken.", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}
+      "get": {"tags": ["dynamics"], "summary": "Get output limiter state", "description": "Reads fresh limiter and compressor settings on DSP204 and DSP206 V0104/V0104P LAN sessions.", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}},
+      "post": {"tags": ["dynamics"], "summary": "Set output limiter", "description": "While Auto-Limit is active the request body must include its leaseToken. DSP204 and DSP206 V0104/V0104P LAN edits also accept an optional kneeDb from 0 to 12. Omit it to preserve the stored knee. The independent output and full dynamics pair are verified.", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}
     },
     "/api/v1/test-tone/source": {"post": {"tags": ["test-tone"], "summary": "Set test tone source", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
     "/api/v1/test-tone/sine": {"post": {"tags": ["test-tone"], "summary": "Set test tone sine frequency by hz or raw selector", "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}}},
@@ -1250,6 +1251,18 @@
           "index": {
             "type": "integer"
           },
+          "compactPeqAvailable": {
+            "type": "boolean",
+            "description": "The connected compact LAN profile supports an explicit PEQ read for this physical channel."
+          },
+          "compactMatrixAvailable": {
+            "type": "boolean",
+            "description": "The connected compact LAN profile supports an explicit matrix read for this physical output."
+          },
+          "compactDynamicsAvailable": {
+            "type": "boolean",
+            "description": "The connected compact LAN profile can explicitly read dynamics for this physical channel."
+          },
           "gainDb": {
             "type": [
               "number",
@@ -1321,7 +1334,32 @@
               "string",
               "null"
             ]
+          },
+          "crossover": {
+            "description": "Confirmed DSP204/206 V0104 and V0104P crossover settings read at session startup.",
+            "oneOf": [{"$ref": "#/components/schemas/CrossoverDto"}, {"type": "null"}]
           }
+        }
+      },
+      "CrossoverDto": {
+        "type": "object",
+        "required": ["highPass", "lowPass", "lanWriteSupported"],
+        "properties": {
+          "highPass": {"oneOf": [{"$ref": "#/components/schemas/CrossoverFilterDto"}, {"type": "null"}]},
+          "lowPass": {"oneOf": [{"$ref": "#/components/schemas/CrossoverFilterDto"}, {"type": "null"}]},
+          "lanWriteSupported": {
+            "type": "boolean",
+            "description": "This connected compact LAN profile supports checked edits. Each edit still verifies fresh settings and channel links."
+          }
+        }
+      },
+      "CrossoverFilterDto": {
+        "type": "object",
+        "required": ["frequencyHz", "slope", "bypass"],
+        "properties": {
+          "frequencyHz": {"type": "number"},
+          "slope": {"type": ["string", "null"], "description": "Active filter slope. Bypass carries no slope."},
+          "bypass": {"type": "boolean"}
         }
       },
       "ControlRevisionConflict": {
@@ -1992,6 +2030,7 @@
           "attackConfirmedFromDevice", "releaseConfirmedFromDevice"
         ],
         "properties": {
+          "compactWritable": {"type": ["boolean", "null"], "description": "The fresh compact LAN settings and bank links permit an independent edit."},
           "id": {"type": "string", "examples": ["ina"]},
           "displayName": {"type": "string", "examples": ["InA"]},
           "index": {"type": "integer", "minimum": 0, "maximum": 3},
@@ -2035,6 +2074,7 @@
         "required": ["id", "displayName", "index", "ratioConfirmedFromDevice", "attackConfirmedFromDevice",
           "releaseConfirmedFromDevice", "kneeConfirmedFromDevice", "thresholdConfirmedFromDevice"],
         "properties": {
+          "compactWritable": {"type": ["boolean", "null"], "description": "The fresh compact LAN settings and bank links permit an independent edit."},
           "id": {"type": "string", "examples": ["out1"]},
           "displayName": {"type": "string", "examples": ["Out1"]},
           "index": {"type": "integer", "minimum": 4, "maximum": 11},
@@ -2060,6 +2100,7 @@
         "type": "object",
         "required": ["id", "displayName", "index", "attackConfirmedFromDevice", "runtimeConfirmedFromDevice"],
         "properties": {
+          "compactWritable": {"type": ["boolean", "null"], "description": "The fresh compact LAN settings and bank links permit an independent edit."},
           "id": {"type": "string", "examples": ["out1"]},
           "displayName": {"type": "string", "examples": ["Out1"]},
           "index": {"type": "integer", "minimum": 4, "maximum": 11},
@@ -2101,7 +2142,9 @@
           "displayName": {"type": "string"},
           "index": {"type": "integer", "minimum": 4, "maximum": 11},
           "routedInputIds": {"type": "array", "items": {"type": "string", "enum": ["ina", "inb", "inc", "ind"]}},
-          "crosspoints": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"$ref": "#/components/schemas/MatrixCrosspointDto"}}
+          "routeMask": {"type": ["integer", "null"], "minimum": 0, "maximum": 65535, "description": "Complete stored route word for a compact matrix read."},
+          "compactWritable": {"type": ["boolean", "null"], "description": "The compact LAN row has readable values within the supported range."},
+          "crosspoints": {"type": "array", "minItems": 2, "maxItems": 4, "items": {"$ref": "#/components/schemas/MatrixCrosspointDto"}}
         }
       },
       "PeqBandDto": {
@@ -2135,6 +2178,8 @@
           "index": {"type": "integer", "minimum": 0, "maximum": 11},
           "input": {"type": "boolean"},
           "bandCount": {"type": "integer", "enum": [8, 9]},
+          "globalBypass": {"type": ["boolean", "null"], "description": "Stored channel-wide bypass for a verified compact PEQ read."},
+          "compactBandWritable": {"type": ["boolean", "null"], "description": "The verified link bank allows independent editing on the connected compact LAN channel."},
           "bands": {"type": "array", "items": {"$ref": "#/components/schemas/PeqBandDto"}}
         }
       },

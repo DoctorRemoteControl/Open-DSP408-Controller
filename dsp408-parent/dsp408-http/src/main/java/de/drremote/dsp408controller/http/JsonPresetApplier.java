@@ -116,6 +116,10 @@ final class JsonPresetApplier {
         List<String> completed = new ArrayList<>();
 
         synchronized (dsp) {
+            var device = dsp.getDeviceInfo();
+            if (device != null && device.deviceVersion() != null && device.deviceVersion().matches("DSP20[46] V0104P?")) {
+                throw new UnsupportedOperationException("Applying a full JSON preset requires a full settings profile");
+            }
             try {
                 for (String channelId : ALL_CHANNEL_IDS) {
                     runOperation(completed, "mute " + channelId, () -> dsp.mute(channelId));

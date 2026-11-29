@@ -7,6 +7,8 @@ import java.util.function.Supplier;
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry.FilterCodecs;
 import de.drremote.dsp408controller.core.codec.ValueCodec;
+import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
+import de.drremote.dsp408controller.core.library.CompactPeq;
 import de.drremote.dsp408controller.core.library.DspLibrary;
 import de.drremote.dsp408controller.core.library.DspWriteCapabilities.Operation;
 import de.drremote.dsp408controller.core.library.OutputPeqBandDefaults;
@@ -26,6 +28,7 @@ final class DspPeqCommands {
 			"Band state incomplete. Run scanblocks first so input gain/frequency/Q/type/bypass are known.";
 	private static final String INPUT_GEQ_RANGE_MESSAGE = "Input GEQ band index must be in range 1..31";
 
+	private final DspController controller;
 	private final DspState state;
 	private final Supplier<DspClient> clientSupplier;
 	private final Supplier<DspLibrary> librarySupplier;
@@ -33,12 +36,14 @@ final class DspPeqCommands {
 	private final DspWriteVerifier writeVerifier;
 
 	DspPeqCommands(
+			DspController controller,
 			DspState state,
 			Supplier<DspClient> clientSupplier,
 			Supplier<DspLibrary> librarySupplier,
 			Supplier<FilterCodecs> filterCodecs,
 			DspWriteVerifier writeVerifier
 	) {
+		this.controller = controller;
 		this.state = state;
 		this.clientSupplier = clientSupplier;
 		this.librarySupplier = librarySupplier;
@@ -48,6 +53,7 @@ final class DspPeqCommands {
 
 	void setOutputPeqFrequency(DspChannel channel, int peqIndex, double hz) throws IOException {
 		requireOutput(channel);
+		if (writeCompactBand(channel, peqIndex, null, hz, null, null, null)) return;
 		verify(Operation.OUTPUT_PEQ, channel, "Output PEQ");
 		PeqBandState resolved = requireKnownOutputPeqBand(channel, peqIndex);
 		FilterCodecs codecs = filterCodecs.get();
@@ -59,6 +65,12 @@ final class DspPeqCommands {
 
 	void setOutputPeqQRaw(DspChannel channel, int peqIndex, int qRaw) throws IOException {
 		requireOutput(channel);
+        if (compactProfile() != null) {
+            if (qRaw < 0 || qRaw > CompactPeq.MAX_Q) throw new IllegalArgumentException("PEQ Q code outside range 0..100");
+            controller.writeCompactPeq(channel, peqIndex, old ->
+                    new CompactPeq.Band(old.gain(), old.frequency(), qRaw, old.type(), old.bypass()));
+            return;
+        }
 		verify(Operation.OUTPUT_PEQ, channel, "Output PEQ");
 		PeqBandState resolved = requireKnownOutputPeqBand(channel, peqIndex);
 		FilterCodecs codecs = filterCodecs.get();
@@ -69,16 +81,26 @@ final class DspPeqCommands {
 
 	void setOutputPeqGainCode(DspChannel channel, int peqIndex, int gainCode) throws IOException {
 		requireOutput(channel);
+        if (compactProfile() != null) {
+            if (gainCode < 0 || gainCode > CompactPeq.MAX_GAIN) {
+                throw new IllegalArgumentException("PEQ gain code outside range 0..240");
+            }
+            controller.writeCompactPeq(channel, peqIndex, old ->
+                    new CompactPeq.Band(gainCode, old.frequency(), old.q(), old.type(), old.bypass()));
+            return;
+        }
 		setOutputPeqGain(channel, peqIndex, DspCodecRegistry.peqGain().rawToDouble(gainCode));
 	}
 
 	void setOutputPeqQ(DspChannel channel, int peqIndex, double q) throws IOException {
 		requireOutput(channel);
+		if (writeCompactBand(channel, peqIndex, null, null, q, null, null)) return;
 		setOutputPeqQRaw(channel, peqIndex, filterCodecs.get().q().doubleToRaw(q));
 	}
 
 	void setOutputPeqGain(DspChannel channel, int peqIndex, double gainDb) throws IOException {
 		requireOutput(channel);
+		if (writeCompactBand(channel, peqIndex, gainDb, null, null, null, null)) return;
 		verify(Operation.OUTPUT_PEQ, channel, "Output PEQ");
 		PeqBandState resolved = requireKnownOutputPeqBand(channel, peqIndex);
 		FilterCodecs codecs = filterCodecs.get();
@@ -91,6 +113,7 @@ final class DspPeqCommands {
 
 	void setOutputPeqType(DspChannel channel, int peqIndex, PeqFilterType filterType) throws IOException {
 		requireOutput(channel);
+		if (compactProfile() != null && writeCompactBand(channel, peqIndex, null, null, null, requireType(filterType), null)) return;
 		verify(Operation.OUTPUT_PEQ, channel, "Output PEQ");
 		PeqBandState resolved = requireKnownOutputPeqBand(channel, peqIndex);
 		FilterCodecs codecs = filterCodecs.get();
@@ -108,6 +131,8 @@ final class DspPeqCommands {
 			double gainDb
 	) throws IOException {
 		requireOutput(channel);
+		if (compactProfile() != null && writeCompactBand(channel, peqIndex, gainDb, frequencyHz, q,
+				requireType(filterType), null)) return;
 		verify(Operation.OUTPUT_PEQ, channel, "Output PEQ");
 		boolean bypass = requireKnownOutputPeqBypass(channel, peqIndex);
 		setOutputPeq(channel, peqIndex, filterType, frequencyHz, q, gainDb, bypass);
@@ -123,6 +148,8 @@ final class DspPeqCommands {
 			boolean bypass
 	) throws IOException {
 		requireOutput(channel);
+		if (compactProfile() != null && writeCompactBand(channel, peqIndex, gainDb, frequencyHz, q,
+				requireType(filterType), bypass)) return;
 		verify(Operation.OUTPUT_PEQ, channel, "Output PEQ");
 		if (peqIndex < 1 || peqIndex > 9) {
 			throw new IllegalArgumentException("PEQ index must be in range 1..9");
@@ -140,6 +167,7 @@ final class DspPeqCommands {
 
 	void setOutputPeqBypass(DspChannel channel, int peqIndex, boolean bypass) throws IOException {
 		requireOutput(channel);
+		if (writeCompactBand(channel, peqIndex, null, null, null, null, bypass)) return;
 		verify(Operation.OUTPUT_PEQ, channel, "Output PEQ");
 		PeqBandState resolved = requireKnownOutputPeqBand(channel, peqIndex);
 		FilterCodecs codecs = filterCodecs.get();
@@ -158,6 +186,8 @@ final class DspPeqCommands {
 			boolean bypass
 	) throws IOException {
 		requireInput(channel);
+		if (compactProfile() != null && writeCompactBand(channel, peqIndex, gainDb, frequencyHz, q,
+				requireType(filterType), bypass)) return;
 		verify(Operation.INPUT_PEQ, channel, "Input PEQ");
 		checkInputPeqIndex(peqIndex);
 
@@ -173,6 +203,7 @@ final class DspPeqCommands {
 
 	void setInputPeqGain(DspChannel channel, int peqIndex, double gainDb) throws IOException {
 		requireInput(channel);
+		if (writeCompactBand(channel, peqIndex, gainDb, null, null, null, null)) return;
 		verify(Operation.INPUT_PEQ, channel, "Input PEQ");
 		checkInputPeqIndex(peqIndex);
 		PeqBandState resolved = requireKnownInputPeqBand(channel, peqIndex);
@@ -186,6 +217,7 @@ final class DspPeqCommands {
 
 	void setInputPeqFrequency(DspChannel channel, int peqIndex, double frequencyHz) throws IOException {
 		requireInput(channel);
+		if (writeCompactBand(channel, peqIndex, null, frequencyHz, null, null, null)) return;
 		verify(Operation.INPUT_PEQ, channel, "Input PEQ");
 		checkInputPeqIndex(peqIndex);
 		PeqBandState resolved = requireKnownInputPeqBand(channel, peqIndex);
@@ -198,6 +230,7 @@ final class DspPeqCommands {
 
 	void setInputPeqQ(DspChannel channel, int peqIndex, double q) throws IOException {
 		requireInput(channel);
+		if (writeCompactBand(channel, peqIndex, null, null, q, null, null)) return;
 		verify(Operation.INPUT_PEQ, channel, "Input PEQ");
 		checkInputPeqIndex(peqIndex);
 		PeqBandState resolved = requireKnownInputPeqBand(channel, peqIndex);
@@ -210,6 +243,7 @@ final class DspPeqCommands {
 
 	void setInputPeqType(DspChannel channel, int peqIndex, PeqFilterType filterType) throws IOException {
 		requireInput(channel);
+		if (compactProfile() != null && writeCompactBand(channel, peqIndex, null, null, null, requireType(filterType), null)) return;
 		verify(Operation.INPUT_PEQ, channel, "Input PEQ");
 		checkInputPeqIndex(peqIndex);
 		PeqBandState resolved = requireKnownInputPeqBand(channel, peqIndex);
@@ -221,6 +255,7 @@ final class DspPeqCommands {
 
 	void setInputPeqBypass(DspChannel channel, int peqIndex, boolean bypass) throws IOException {
 		requireInput(channel);
+		if (writeCompactBand(channel, peqIndex, null, null, null, null, bypass)) return;
 		verify(Operation.INPUT_PEQ, channel, "Input PEQ");
 		checkInputPeqIndex(peqIndex);
 		PeqBandState resolved = requireKnownInputPeqBand(channel, peqIndex);
@@ -231,6 +266,9 @@ final class DspPeqCommands {
 	}
 
 	void setAllPeqBypass(boolean bypass) throws IOException {
+        if (compactProfile() != null) {
+            throw new UnsupportedDspOperationException("Compact PEQ supports individual band edits");
+        }
 		List<DspChannel> inputs = List.of(
 				DspChannel.IN_A, DspChannel.IN_B, DspChannel.IN_C, DspChannel.IN_D);
 		List<DspChannel> outputs = List.of(
@@ -274,6 +312,48 @@ final class DspPeqCommands {
 		client().setInputGeq(inputNumber(channel), bandIndex, normalizedGain);
 		state.markInputGeqBand(channel, bandIndex, normalizedGain, frequencyHz, "tx");
 	}
+
+    private ClassicMeterOnlyProfile compactProfile() {
+        var profile = ClassicMeterOnlyProfile.forVersion(controller.deviceVersion());
+        return profile != null && profile.supportsCompactPeq() ? profile : null;
+    }
+
+    private boolean writeCompactBand(DspChannel channel, int band, Double gainDb, Double frequencyHz,
+                                     Double q, PeqFilterType type, Boolean bypass) throws IOException {
+        if (compactProfile() == null) return false;
+        var codecs = filterCodecs.get();
+        var gain = compactGainRaw(gainDb);
+        var frequency = compactRaw(frequencyHz, codecs.frequency(), CompactPeq.MAX_FREQUENCY, "frequency");
+        var quality = compactRaw(q, codecs.q(), CompactPeq.MAX_Q, "Q");
+        controller.writeCompactPeq(channel, band, old -> new CompactPeq.Band(
+                gain == null ? old.gain() : gain,
+                frequency == null ? old.frequency() : frequency,
+                quality == null ? old.q() : quality,
+                type == null ? old.type() : type.rawValue(),
+                bypass == null ? old.bypass() : bypass));
+        return true;
+    }
+
+    private static Integer compactGainRaw(Double db) {
+        if (db == null) return null;
+        if (!Double.isFinite(db) || db < -12.0 || db > 12.0) {
+            throw new IllegalArgumentException("PEQ gain is outside the compact editor range");
+        }
+        return (int) (db * 10.0) + 120;
+    }
+
+    private static Integer compactRaw(Double value, ValueCodec codec, int max, String field) {
+        if (value == null) return null;
+        if (!Double.isFinite(value) || value < codec.rawToDouble(0) || value > codec.rawToDouble(max)) {
+            throw new IllegalArgumentException("PEQ " + field + " is outside the compact editor range");
+        }
+        return codec.doubleToRaw(value);
+    }
+
+    private static PeqFilterType requireType(PeqFilterType type) {
+        if (type == null) throw new IllegalArgumentException("PEQ filter type is missing");
+        return type;
+    }
 
 	private void writeBand(DspChannel channel, int band, double gainDb, double frequencyHz, int rawQ,
 			PeqFilterType type, boolean bypass, FilterCodecs codecs) throws IOException {

@@ -2,12 +2,25 @@ package de.drremote.dsp408controller.core.net;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.UnaryOperator;
 
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
 import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
+import de.drremote.dsp408controller.core.library.CompactCrossoverRecord;
+import de.drremote.dsp408controller.core.library.CompactDynamics;
+import de.drremote.dsp408controller.core.library.CompactMatrix;
+import de.drremote.dsp408controller.core.library.CompactPeq;
+import de.drremote.dsp408controller.core.library.CompactScalar;
 import de.drremote.dsp408controller.core.library.DspLibraryLoader;
 import de.drremote.dsp408controller.core.library.TestToneReadSpec;
 import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
@@ -26,6 +39,8 @@ public final class DspClient implements Closeable {
     private volatile boolean handshakeReady;
     private volatile String handshakeDeviceVersion;
     private volatile ClassicMeterOnlyProfile meterOnlyProfile;
+    private final Object compactWriteLock = new Object();
+    private long compactScalarRevision;
     private boolean connecting;
 
 	private final DspClientSession session;
@@ -182,17 +197,57 @@ public final class DspClient implements Closeable {
         meterOnlyProfile = profile;
     }
 
-    private void validateMeterOnlyRequest(byte[] payload) {
+    private void validateMeterOnlyRequest(byte[] payload, boolean checkedCompact) {
         ClassicMeterOnlyProfile profile = meterOnlyProfile;
-        if (profile == null) return;
-        if (payload != null && payload.length >= 4 && payload[0] == 0 && payload[1] == 1
+        if (profile == null && !checkedCompact) return;
+        if (profile != null && payload != null && payload.length >= 4 && payload[0] == 0 && payload[1] == 1
                 && Byte.toUnsignedInt(payload[2]) == payload.length - 3) {
             int command = Byte.toUnsignedInt(payload[3]);
-            if (payload.length == 4 && (command == 0x12 || command == 0x2C || command == 0x40)) return;
-            if (payload.length == 5 && command == 0x27
-                    && profile.dynamicsBlocks().contains(Byte.toUnsignedInt(payload[4]))) return;
+            if (checkedCompact) {
+                boolean gateBlock = command == 0x27 && payload.length == 5 && payload[4] == 0
+                        && !usesUsb() && profile.supportsCompactDynamics()
+                        && profile == ClassicMeterOnlyProfile.forVersion(handshakeDeviceVersion);
+                if (gateBlock || validCompactWrite(profile, command, payload)) return;
+            } else {
+                if (payload.length == 4 && (command == 0x12 || command == 0x2C || command == 0x40)) return;
+                if (payload.length == 5 && command == 0x27
+                        && (profile.allowsBlockRead(Byte.toUnsignedInt(payload[4]))
+                                || !usesUsb() && profile.allowsPeqBlockRead(Byte.toUnsignedInt(payload[4])))) return;
+            }
         }
-        throw new UnsupportedDspOperationException("This classic firmware session supports meter reads only");
+        throw new UnsupportedDspOperationException("Use the verified operation for restricted classic firmware");
+    }
+
+    private boolean validCompactWrite(ClassicMeterOnlyProfile profile, int command, byte[] payload) {
+        if (usesUsb() || payload.length < 6) return false;
+        if (command == 0x39) {
+            return profile == ClassicMeterOnlyProfile.forScalarVersion(handshakeDeviceVersion)
+                    && payload.length == 6 && Byte.toUnsignedInt(payload[4]) <= 3
+                    && DspProtocol.isTestToneSineSelector(Byte.toUnsignedInt(payload[5]));
+        }
+        if (Byte.toUnsignedInt(payload[4]) >= profile.channels().size()) return false;
+        var dynamics = CompactDynamics.Control.forOpcode(command);
+        if (dynamics != null) {
+            return profile == ClassicMeterOnlyProfile.forVersion(handshakeDeviceVersion)
+                    && CompactDynamics.validWrite(profile, dynamics, payload);
+        }
+        if (command == CompactMatrix.ROUTE || command == CompactMatrix.CROSSPOINT_GAIN) {
+            return profile == ClassicMeterOnlyProfile.forVersion(handshakeDeviceVersion)
+                    && CompactMatrix.validWrite(profile, command, payload);
+        }
+        if (command == CompactPeq.OPCODE) {
+            return profile == ClassicMeterOnlyProfile.forVersion(handshakeDeviceVersion)
+                    && CompactPeq.validWrite(profile, payload);
+        }
+        var scalar = CompactScalar.forOpcode(command);
+        if (scalar != null) {
+            return profile == ClassicMeterOnlyProfile.forScalarVersion(handshakeDeviceVersion)
+                    && scalar.validPayload(payload);
+        }
+        return !profile.crossoverBlocks().isEmpty()
+                && payload.length == 8 && (command == 0x31 || command == 0x32)
+                && new CompactCrossoverRecord.Filter(CompactCrossoverRecord.readWord(payload, 5),
+                        Byte.toUnsignedInt(payload[7])).valid();
     }
 
     public void sendKeepAlive() throws IOException {
@@ -219,12 +274,61 @@ public final class DspClient implements Closeable {
 
     /** Requires one addressed block reply containing all 50 data bytes. */
     public byte[] readFullParameterBlockData(int blockIndex) throws IOException {
+        return readExactParameterBlockData(blockIndex, ClassicMeterOnlyProfile.BLOCK_DATA_SIZE);
+    }
+
+    private byte[] readExactParameterBlockData(int blockIndex, int dataLength) throws IOException {
         byte[] request = DspProtocol.readParameterBlock(blockIndex);
-        byte[] response = commandDispatcher.request(request);
-        if (!DspCommandPolicy.fullParameterBlockReplyMatches(request, response)) {
-            throw new IOException("Expected an addressed 50-byte parameter block reply for 0x%02X".formatted(blockIndex));
+        return exactParameterBlockData(request, commandDispatcher.request(request), dataLength);
+    }
+
+    private static byte[] exactParameterBlockData(byte[] request, byte[] response, int dataLength) throws IOException {
+        if (!DspCommandPolicy.fullParameterBlockReplyMatches(request, response, dataLength)) {
+            throw new IOException("Expected an addressed %d-byte parameter block reply for 0x%02X"
+                    .formatted(dataLength, Byte.toUnsignedInt(request[4])));
         }
         return DspProtocol.blockResponseData(response);
+    }
+
+    /** Writes the compact generator pair and confirms it in the short final configuration block. */
+    public byte[] writeVerifiedCompactTestTone(String firmware, int source, Integer newSelector,
+                                               BooleanSupplier sessionCurrent) throws IOException {
+        synchronized (compactWriteLock) {
+            var profile = ClassicMeterOnlyProfile.forScalarVersion(firmware);
+            if (usesUsb() || profile == null || profile != meterOnlyProfile || !firmware.equals(handshakeDeviceVersion)) {
+                throw new UnsupportedDspOperationException("Compact test-tone control requires a supported LAN connection");
+            }
+            long generation = connectionGeneration;
+            BooleanSupplier current = () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
+                    && sessionCurrent.getAsBoolean();
+            int block = profile.peqTailBlock(); // The generator words follow the compact PEQ masks.
+            int sourceAt = profile.peqTailSize() - 12;
+            int selectorAt = sourceAt + 2;
+            int selector;
+            if (newSelector == null) {
+                byte[] before = readCompactBlocks(profile, Set.of(block), current).get(block);
+                selector = CompactCrossoverRecord.readWord(before, selectorAt);
+                if (!DspProtocol.isTestToneSineSelector(selector)) {
+                    if (source != 0) throw new IOException("Stored test-tone sine selector is outside the known range");
+                    selector = 0; // Allow returning to analog even when the inactive selector is corrupt.
+                }
+            } else {
+                selector = newSelector;
+            }
+            byte[] payload = DspProtocol.buildTestToneSource(source, selector);
+            try {
+                commandDispatcher.requestVerifiedCompactWrite(payload, current);
+                byte[] after = readCompactBlocks(profile, Set.of(block), current).get(block);
+                if (CompactCrossoverRecord.readWord(after, sourceAt) != source
+                        || CompactCrossoverRecord.readWord(after, selectorAt) != selector) {
+                    throw new IOException("Compact test-tone readback differs from the expected source or sine selector");
+                }
+                return payload;
+            } catch (IOException | RuntimeException error) {
+                invalidateCompactWriteSession(generation);
+                throw error;
+            }
+        }
     }
 
     /** Reads the stored sine selector from the addressed V0104 configuration block. */
@@ -442,6 +546,448 @@ public final class DspClient implements Closeable {
 
     public void setMatrixCrosspointGain(DspChannel output, DspChannel input, double db) throws IOException {
 		levelRoutingCommands.setMatrixCrosspointGain(output, input, db);
+    }
+
+    /** Sends one checked LAN edit after reading the active crossover and the entire selected link bank. */
+    public byte[] writeVerifiedCompactCrossover(String firmware, DspChannel channel, boolean highPass,
+                                               CompactCrossoverRecord expected,
+                                               CompactCrossoverRecord.Filter target,
+                                               BooleanSupplier sessionCurrent) throws IOException {
+        synchronized (compactWriteLock) {
+            var profile = meterOnlyProfile;
+            if (usesUsb() || profile == null || profile.crossoverBlocks().isEmpty()
+                    || profile != ClassicMeterOnlyProfile.forVersion(firmware) || !profile.channels().contains(channel)) {
+                throw new UnsupportedDspOperationException("Compact crossover writes require a supported LAN channel");
+            }
+            if (!target.valid()) throw new IllegalArgumentException("Crossover selector outside the editor range");
+
+            long generation = connectionGeneration;
+            BooleanSupplier current = () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
+                    && sessionCurrent.getAsBoolean();
+            int address = profile.crossoverAddress(channel);
+            var before = readCompactWriteContext(profile, channel, address, current);
+            if (!before.hasIndependentTarget()) {
+                throw new UnsupportedDspOperationException(
+                        "Compact crossover edits require an independent target and valid bank links");
+            }
+            if (!before.filters(address).equals(expected)) {
+                throw new IllegalStateException("Crossover settings changed on the DSP. Reconnect to refresh them.");
+            }
+
+            CrossoverSlope slope = target.mode() == 0 ? null : CrossoverSlope.fromRaw(target.mode());
+            byte[] payload = DspProtocol.buildCrossoverRaw(channel, highPass, target.frequency(), slope, target.mode() == 0);
+            payload[4] = (byte) profile.channelSelector(channel);
+            try {
+                commandDispatcher.requestVerifiedCompactWrite(payload, current);
+                var after = readCompactWriteContext(profile, channel, address, current);
+                if (!after.links().equals(before.links())) {
+                    throw new IOException("DSP link bank changed during crossover readback");
+                }
+                if (!after.filters(address).equals(before.filters(address).withFilter(highPass, target))) {
+                    throw new IOException("DSP crossover readback did not confirm the selected and opposite filters");
+                }
+            } catch (IOException | RuntimeException error) {
+                invalidateCompactWriteSession(generation);
+                throw error;
+            }
+            return payload;
+        }
+    }
+
+    public CompactDynamics.Snapshot readCompactDynamics(String firmware, DspChannel channel,
+                                                          BooleanSupplier sessionCurrent) throws IOException {
+        synchronized (compactWriteLock) {
+            var profile = requireCompactDynamicsProfile(firmware, channel);
+            long generation = connectionGeneration;
+            BooleanSupplier current = () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
+                    && sessionCurrent.getAsBoolean();
+            int address = CompactDynamics.address(profile, channel);
+            return readCompactDynamicsContext(profile, channel, address, current).dynamics(address, CompactPeq.isInput(channel));
+        }
+    }
+
+    public CompactDynamicsWrite writeVerifiedCompactDynamics(String firmware, DspChannel channel,
+            CompactDynamics.Edit edit, CompactDynamics.Snapshot lastObserved, BooleanSupplier sessionCurrent)
+            throws IOException {
+        synchronized (compactWriteLock) {
+            var profile = requireCompactDynamicsProfile(firmware, channel);
+            boolean input = CompactPeq.isInput(channel);
+            if (input != edit.control().input()) {
+                throw new UnsupportedDspOperationException("Compact dynamics require a matching input or output");
+            }
+            long generation = connectionGeneration;
+            BooleanSupplier current = () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
+                    && sessionCurrent.getAsBoolean();
+            int address = CompactDynamics.address(profile, channel);
+            var before = readCompactDynamicsContext(profile, channel, address, current);
+            var baseline = before.dynamics(address, input);
+            if (!baseline.independent()) {
+                throw new UnsupportedDspOperationException("Compact dynamics require an independent target and valid bank links");
+            }
+            if (!baseline.valid()) {
+                throw new IllegalStateException("The DSP dynamics settings contain out-of-range values");
+            }
+            if (lastObserved != null && !lastObserved.words().equals(baseline.words())) {
+                throw new IllegalStateException("Dynamics settings changed on the DSP. Read them again before editing.");
+            }
+
+            var expected = edit.apply(baseline);
+            byte[] payload = edit.payload(profile.channelSelector(channel), expected);
+            try {
+                commandDispatcher.requestVerifiedCompactWrite(payload, current);
+                var after = readCompactDynamicsContext(profile, channel, address, current);
+                var actual = after.dynamics(address, input);
+                if (!actual.equals(expected) || !after.links().equals(before.links())) {
+                    throw new IOException("Compact dynamics readback differs from the expected settings or bank links");
+                }
+                return new CompactDynamicsWrite(actual, payload);
+            } catch (IOException | RuntimeException error) {
+                invalidateCompactWriteSession(generation);
+                throw error;
+            }
+        }
+    }
+
+    private CompactWriteContext readCompactDynamicsContext(ClassicMeterOnlyProfile profile, DspChannel channel,
+                                                           int address, BooleanSupplier current) throws IOException {
+        int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+        if (address / blockSize != 0) {
+            return readCompactWriteContext(profile, channel, address, current);
+        }
+        // InA's gate is in block zero, outside the ordinary restricted read policy.
+        byte[] request = DspProtocol.readParameterBlock(0);
+        byte[] response = commandDispatcher.requestVerifiedCompactGateBlock(current);
+        byte[] gateBlock = exactParameterBlockData(request, response, blockSize);
+        var context = readCompactWriteContext(profile, channel, Set.of(), current);
+        context.blocks().put(0, gateBlock);
+        return context;
+    }
+
+    private ClassicMeterOnlyProfile requireCompactDynamicsProfile(String firmware, DspChannel channel) {
+        var profile = meterOnlyProfile;
+        if (usesUsb() || profile == null || !profile.supportsCompactDynamics()
+                || profile != ClassicMeterOnlyProfile.forVersion(firmware)) {
+            throw new UnsupportedDspOperationException("Compact dynamics require a supported LAN connection");
+        }
+        if (channel == null || !profile.channels().contains(channel)) {
+            throw new IllegalArgumentException("Channel is unavailable on this compact DSP");
+        }
+        return profile;
+    }
+
+    public record CompactDynamicsWrite(CompactDynamics.Snapshot snapshot, byte[] payload) { }
+
+    public Map<DspChannel, CompactMatrix> readCompactMatrices(String firmware, Collection<DspChannel> outputs,
+                                                               BooleanSupplier sessionCurrent) throws IOException {
+        synchronized (compactWriteLock) {
+            var profile = requireCompactMatrixProfile(firmware, outputs);
+            long generation = connectionGeneration;
+            BooleanSupplier current = () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
+                    && sessionCurrent.getAsBoolean();
+            int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+            var blocks = new TreeSet<Integer>();
+            for (var output : outputs) blocks.add(CompactMatrix.address(output) / blockSize);
+
+            var replies = readCompactBlocks(profile, blocks, current);
+            Map<DspChannel, CompactMatrix> rows = new HashMap<>();
+            for (var output : outputs) {
+                int address = CompactMatrix.address(output);
+                rows.put(output, CompactMatrix.read(replies.get(address / blockSize), address % blockSize));
+            }
+            return rows;
+        }
+    }
+
+    public CompactMatrixWrite writeVerifiedCompactMatrix(String firmware, DspChannel output, CompactMatrix.Edit edit,
+                                                           BooleanSupplier sessionCurrent) throws IOException {
+        synchronized (compactWriteLock) {
+            var profile = requireCompactMatrixProfile(firmware, List.of(output));
+            long generation = connectionGeneration;
+            BooleanSupplier current = () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
+                    && sessionCurrent.getAsBoolean();
+            int address = CompactMatrix.address(output);
+            var before = readCompactWriteContext(profile, output, address, current);
+            var beforeRow = before.matrix(address);
+            if (!beforeRow.valid()) {
+                throw new IllegalStateException("The DSP matrix row contains unsupported route bits or gain values");
+            }
+
+            var expected = edit.apply(beforeRow);
+            byte[] payload = edit.payload(profile.channelSelector(output));
+            try {
+                commandDispatcher.requestVerifiedCompactWrite(payload, current);
+                var after = readCompactWriteContext(profile, output, address, current);
+                var actual = after.matrix(address);
+                if (!after.links().equals(before.links()) || !actual.equals(expected)) {
+                    throw new IOException("Compact matrix readback differs from the expected row or output links");
+                }
+                return new CompactMatrixWrite(actual, payload);
+            } catch (IOException | RuntimeException error) {
+                invalidateCompactWriteSession(generation);
+                throw error;
+            }
+        }
+    }
+
+    private ClassicMeterOnlyProfile requireCompactMatrixProfile(String firmware, Collection<DspChannel> outputs) {
+        var profile = meterOnlyProfile;
+        if (usesUsb() || profile == null || !profile.supportsCompactMatrix()
+                || profile != ClassicMeterOnlyProfile.forVersion(firmware)) {
+            throw new UnsupportedDspOperationException("Compact matrix operations require a supported LAN connection");
+        }
+        for (var channel : outputs) {
+            if (channel == null || CompactPeq.isInput(channel) || !profile.channels().contains(channel)) {
+                throw new IllegalArgumentException("Output is unavailable on this compact DSP");
+            }
+        }
+        return profile;
+    }
+
+    public record CompactMatrixWrite(CompactMatrix row, byte[] payload) { }
+
+    public CompactPeq.Snapshot readCompactPeq(String firmware, DspChannel channel, BooleanSupplier sessionCurrent)
+            throws IOException {
+        synchronized (compactWriteLock) {
+            var profile = requireCompactPeqProfile(firmware, channel);
+            long generation = connectionGeneration;
+            BooleanSupplier current = () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
+                    && sessionCurrent.getAsBoolean();
+            var context = readCompactWriteContext(profile, channel, CompactPeq.blocks(profile, channel), current);
+            return context.peq(profile, channel);
+        }
+    }
+
+    public Map<DspChannel, CompactPeq.Snapshot> readCompactPeqs(String firmware, BooleanSupplier sessionCurrent)
+            throws IOException {
+        synchronized (compactWriteLock) {
+            var profile = requireCompactPeqProfile(firmware, DspChannel.IN_A);
+            long generation = connectionGeneration;
+            BooleanSupplier current = () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
+                    && sessionCurrent.getAsBoolean();
+            var blocks = new TreeSet<Integer>();
+            var channels = profile.channels();
+            for (var channel : channels) {
+                blocks.addAll(CompactPeq.blocks(profile, channel));
+                blocks.add(profile.linkAddress(channel) / ClassicMeterOnlyProfile.BLOCK_DATA_SIZE);
+            }
+            var replies = readCompactBlocks(profile, blocks, current);
+            Map<DspChannel, CompactPeq.Snapshot> snapshots = new HashMap<>();
+            for (var channel : channels) {
+                var context = compactWriteContext(profile, channelBank(profile, channel), channel, replies);
+                snapshots.put(channel, context.peq(profile, channel));
+            }
+            return snapshots;
+        }
+    }
+
+    public CompactPeq.Snapshot writeVerifiedCompactPeq(String firmware, DspChannel channel, int bandIndex,
+            UnaryOperator<CompactPeq.Band> edit, BooleanSupplier sessionCurrent) throws IOException {
+        synchronized (compactWriteLock) {
+            var profile = requireCompactPeqProfile(firmware, channel);
+            if (bandIndex < 1 || bandIndex > CompactPeq.bandCount(channel)) {
+                throw new IllegalArgumentException("PEQ band is outside the physical channel's range");
+            }
+
+            long generation = connectionGeneration;
+            BooleanSupplier current = () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
+                    && sessionCurrent.getAsBoolean();
+            var blocks = CompactPeq.blocks(profile, channel);
+            var before = readCompactWriteContext(profile, channel, blocks, current);
+            var beforePeq = before.peq(profile, channel);
+            if (!beforePeq.independent()) {
+                throw new UnsupportedDspOperationException(
+                        "Compact PEQ edits require an independent target and valid bank links");
+            }
+
+            int index = bandIndex - 1;
+            var target = edit.apply(beforePeq.bands().get(index));
+            if (!target.valid()) throw new IllegalArgumentException("PEQ record outside the compact editor range");
+            var expected = beforePeq.withBand(index, target);
+            try {
+                commandDispatcher.requestVerifiedCompactWrite(target.payload(profile.channelSelector(channel), index), current);
+                var after = readCompactWriteContext(profile, channel, blocks, current);
+                var actual = after.peq(profile, channel);
+                if (!after.links().equals(before.links()) || !actual.equals(expected)) {
+                    throw new IOException("Compact PEQ readback differs from the expected records, masks or bank links");
+                }
+                return actual;
+            } catch (IOException | RuntimeException error) {
+                invalidateCompactWriteSession(generation);
+                throw error;
+            }
+        }
+    }
+
+    private ClassicMeterOnlyProfile requireCompactPeqProfile(String firmware, DspChannel channel) {
+        var profile = meterOnlyProfile;
+        if (usesUsb() || profile == null || !profile.supportsCompactPeq()
+                || profile != ClassicMeterOnlyProfile.forVersion(firmware) || !profile.channels().contains(channel)) {
+            throw new UnsupportedDspOperationException("Compact PEQ operations require a supported LAN channel");
+        }
+        return profile;
+    }
+
+    /** Reads and verifies one native scalar on a captured compact LAN connection. */
+    public CompactScalarReadback writeVerifiedCompactScalar(String firmware, DspChannel channel, CompactScalar scalar,
+            int value, BooleanSupplier sessionCurrent, Runnable beforeSend, Runnable afterAck) throws IOException {
+        synchronized (compactWriteLock) {
+            var profile = requireCompactScalarProfile(firmware, channel);
+            if (!scalar.valid(value)) throw new IllegalArgumentException("Value outside the compact scalar range");
+
+            long generation = connectionGeneration;
+            BooleanSupplier current = () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
+                    && sessionCurrent.getAsBoolean();
+            int address = scalar.address(profile, channel);
+            var before = readCompactWriteContext(profile, channel, address, current);
+            if (!before.hasIndependentTarget()) {
+                throw new UnsupportedDspOperationException("Compact edits require an independent target and valid bank links");
+            }
+            int targetWord = value;
+            if (scalar == CompactScalar.MUTE) {
+                int bit = 1 << before.targetIndex();
+                targetWord = value == 0 ? before.word(address) & ~bit : before.word(address) | bit;
+            }
+            byte[] payload = scalar.buildWrite(profile.channelSelector(channel), value);
+            beforeSend.run();
+            try {
+                commandDispatcher.requestVerifiedCompactWrite(payload, current);
+                afterAck.run();
+                var after = readCompactWriteContext(profile, channel, address, current);
+                if (!after.links().equals(before.links()) || after.word(address) != targetWord) {
+                    throw new IOException("Compact scalar readback differs from the expected setting or bank links");
+                }
+                return new CompactScalarReadback(value, address / ClassicMeterOnlyProfile.BLOCK_DATA_SIZE,
+                        ++compactScalarRevision, System.currentTimeMillis());
+            } catch (IOException | RuntimeException error) {
+                invalidateCompactWriteSession(generation);
+                throw error;
+            }
+        }
+    }
+
+    public CompactScalarReadback readCompactScalar(String firmware, DspChannel channel, CompactScalar scalar,
+                                                  BooleanSupplier sessionCurrent) throws IOException {
+        synchronized (compactWriteLock) {
+            var profile = requireCompactScalarProfile(firmware, channel);
+            long generation = connectionGeneration;
+            int address = scalar.address(profile, channel);
+            int block = address / ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+            if (!sessionCurrent.getAsBoolean()) throw new IOException("DSP connection changed before compact readback");
+            byte[] data = readFullParameterBlockData(block);
+            if (generation != connectionGeneration || !firmware.equals(handshakeDeviceVersion) || !sessionCurrent.getAsBoolean()) {
+                throw new IOException("DSP connection changed during compact readback");
+            }
+            int raw = CompactCrossoverRecord.readWord(data, address % ClassicMeterOnlyProfile.BLOCK_DATA_SIZE);
+            if (scalar == CompactScalar.MUTE) {
+                int bit = channel.index() < DspChannel.OUT_1.index() ? channel.index()
+                        : channel.index() - DspChannel.OUT_1.index();
+                raw = (raw >>> bit) & 1;
+            }
+            if (!scalar.valid(raw)) throw new IOException("Compact parameter readback is outside the known range");
+            return new CompactScalarReadback(raw, block, ++compactScalarRevision, System.currentTimeMillis());
+        }
+    }
+
+    private ClassicMeterOnlyProfile requireCompactScalarProfile(String firmware, DspChannel channel) {
+        var profile = meterOnlyProfile;
+        if (usesUsb() || profile == null || profile != ClassicMeterOnlyProfile.forScalarVersion(firmware)
+                || !profile.channels().contains(channel)) {
+            throw new UnsupportedDspOperationException("Compact scalar operations require a supported LAN channel");
+        }
+        return profile;
+    }
+
+    public record CompactScalarReadback(int value, int block, long revision, long observedAtEpochMs) { }
+
+    private synchronized void invalidateCompactWriteSession(long generation) {
+        if (generation == connectionGeneration) internalClose(true);
+    }
+
+    private CompactWriteContext readCompactWriteContext(ClassicMeterOnlyProfile profile, DspChannel channel,
+                                                        int address, BooleanSupplier current) throws IOException {
+        int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+        return readCompactWriteContext(profile, channel, Set.of(address / blockSize), current);
+    }
+
+    private CompactWriteContext readCompactWriteContext(ClassicMeterOnlyProfile profile, DspChannel channel,
+                                                        Set<Integer> dataBlocks, BooleanSupplier current) throws IOException {
+        int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+        var bank = channelBank(profile, channel);
+        var blocks = new TreeSet<>(dataBlocks);
+        for (var member : bank) blocks.add(profile.linkAddress(member) / blockSize);
+        return compactWriteContext(profile, bank, channel, readCompactBlocks(profile, blocks, current));
+    }
+
+    private static List<DspChannel> channelBank(ClassicMeterOnlyProfile profile, DspChannel channel) {
+        return profile.channels().stream().filter(member -> CompactPeq.isInput(member) == CompactPeq.isInput(channel))
+                .toList();
+    }
+
+    private Map<Integer, byte[]> readCompactBlocks(ClassicMeterOnlyProfile profile, Set<Integer> blocks,
+                                                    BooleanSupplier current) throws IOException {
+        Map<Integer, byte[]> replies = new HashMap<>();
+        for (int block : blocks) {
+            if (!current.getAsBoolean()) throw new IOException("DSP connection changed during compact verification");
+            int dataLength = profile.supportsCompactPeq() && block == profile.peqTailBlock()
+                    ? profile.peqTailSize() : ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+            replies.put(block, readExactParameterBlockData(block, dataLength));
+        }
+        if (!current.getAsBoolean()) throw new IOException("DSP connection changed during compact verification");
+        return replies;
+    }
+
+    private static CompactWriteContext compactWriteContext(ClassicMeterOnlyProfile profile, List<DspChannel> bank,
+                                                            DspChannel channel, Map<Integer, byte[]> replies) {
+        int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+        List<Integer> links = new ArrayList<>(bank.size());
+        for (var member : bank) {
+            int link = profile.linkAddress(member);
+            links.add(CompactCrossoverRecord.readWord(replies.get(link / blockSize), link % blockSize));
+        }
+        return new CompactWriteContext(replies, List.copyOf(links), bank.indexOf(channel));
+    }
+
+    private record CompactWriteContext(Map<Integer, byte[]> blocks, List<Integer> links, int targetIndex) {
+        CompactCrossoverRecord filters(int address) {
+            int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+            return CompactCrossoverRecord.read(blocks.get(address / blockSize), address % blockSize);
+        }
+
+        int word(int address) {
+            int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+            return CompactCrossoverRecord.readWord(blocks.get(address / blockSize), address % blockSize);
+        }
+
+        CompactDynamics.Snapshot dynamics(int address, boolean input) {
+            int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+            return CompactDynamics.read(blocks.get(address / blockSize), address % blockSize, input, hasIndependentTarget());
+        }
+
+        CompactMatrix matrix(int address) {
+            int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+            return CompactMatrix.read(blocks.get(address / blockSize), address % blockSize);
+        }
+
+        CompactPeq.Snapshot peq(ClassicMeterOnlyProfile profile, DspChannel channel) {
+            int blockSize = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+            return CompactPeq.read(profile, channel,
+                    address -> Byte.toUnsignedInt(blocks.get(address / blockSize)[address % blockSize]),
+                    hasIndependentTarget());
+        }
+
+        boolean hasIndependentTarget() {
+            if (links.get(targetIndex) != (1 << targetIndex)) return false;
+            int assigned = 0;
+            for (int index = 0; index < links.size(); index++) {
+                int mask = links.get(index);
+                if (mask == 0) continue;
+                int owner = 1 << index;
+                // In each group the first channel owns the mask. Its followers use zero.
+                if ((mask & owner) == 0 || (mask & (owner - 1)) != 0 || (mask & assigned) != 0) return false;
+                assigned |= mask;
+            }
+            return assigned == (1 << links.size()) - 1;
+        }
     }
 
     /** Sends a classic DSP408 high-pass write. FIR408 writes require DspController's readback context. */

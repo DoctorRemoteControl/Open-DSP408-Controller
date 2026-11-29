@@ -32,6 +32,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import de.drremote.dsp408.api.DeviceInfoDto;
 import de.drremote.dsp408.api.DspService;
 import de.drremote.dsp408.api.DspDeviceNotFoundException;
 import de.drremote.dsp408.api.StateDto;
@@ -204,6 +205,19 @@ class DspApiServletPostContractTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"/preset/apply", "/dsps/room2/preset/apply"})
+    void compactPresetApplyReturnsConflictBeforeMutingChannels(String path) throws Exception {
+        Fixture fixture = new Fixture(path);
+        fixture.target.firmware = "DSP206 V0104P";
+
+        Response response = fixture.post(path, minimalPreset(), Map.of());
+
+        assertEquals(409, response.status);
+        assertTrue(fixture.target.calls.isEmpty());
+        assertTrue(fixture.root.calls.isEmpty());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"/meters/read", "/dsps/room2/meters/read"})
     void disconnectedMeterPollingReturnsConflictWithoutCallingRuntime(String path) throws Exception {
         Fixture fixture = new Fixture(path);
@@ -333,6 +347,7 @@ class DspApiServletPostContractTest {
         final DspService service = (DspService) Proxy.newProxyInstance(
                 DspService.class.getClassLoader(), new Class<?>[]{DspService.class}, this);
         RecordingDsp selected;
+        String firmware = "FIR408 V0113P";
         boolean connected = true;
         boolean disconnectDuringRequest;
         Exception failure;
@@ -348,6 +363,7 @@ class DspApiServletPostContractTest {
             return switch (method.getName()) {
                 case "dspId" -> id;
                 case "isConnected" -> connected;
+                case "getDeviceInfo" -> new DeviceInfoDto(firmware, null, null, null);
                 case "forDsp" -> {
                     assertEquals("room2", args[0]);
                     selections++;

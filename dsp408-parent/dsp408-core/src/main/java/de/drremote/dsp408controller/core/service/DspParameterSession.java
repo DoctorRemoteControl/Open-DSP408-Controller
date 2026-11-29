@@ -2,9 +2,13 @@ package de.drremote.dsp408controller.core.service;
 
 import java.io.IOException;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CancellationException;
 
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
+import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
+import de.drremote.dsp408controller.core.library.CompactCrossoverRecord;
+import de.drremote.dsp408controller.core.library.CompactScalar;
 import de.drremote.dsp408controller.core.library.DspFieldLocation;
 import de.drremote.dsp408controller.core.library.MuteReadSpec;
 import de.drremote.dsp408controller.core.library.PeqFieldLocation;
@@ -72,6 +76,10 @@ public final class DspParameterSession {
     }
 
     private void write(DspChannel channel, DspParameter parameter, Object value, boolean interactive) throws IOException {
+        if (catalog.compactScalarLanProfile()) {
+            writeVerifiedCompactScalar(channel, parameter, value, () -> {}, () -> {});
+            return;
+        }
         if (catalog.requiresWriteVerification()) {
             throw new UnsupportedDspOperationException("USB writes require fresh readback");
         }
@@ -97,6 +105,10 @@ public final class DspParameterSession {
 
     /** Sends a legacy gain write with its usual quantization and mirrors the acknowledged value. */
     public void writeGainAndUpdateCache(DspChannel channel, double db, String source) throws IOException {
+        if (catalog.compactScalarLanProfile()) {
+            writeVerifiedCompactScalar(channel, DspParameter.GAIN, db, () -> {}, () -> {});
+            return;
+        }
         requireConnectedSession();
         var gain = DspCodecRegistry.gain();
         int raw = gain.doubleToRaw(db);
@@ -109,6 +121,53 @@ public final class DspParameterSession {
                 state.patchCachedBlockUInt16LE(location.blockIndex(), location.dataOffset(), raw);
             }
         });
+    }
+
+    public DspParameterReading writeVerifiedCompactScalar(DspChannel channel, DspParameter parameter, Object requested,
+                                                          Runnable beforeSend, Runnable afterAck) throws IOException {
+        if (!catalog.supportsCompactScalar(channel, parameter)) {
+            throw new UnsupportedDspOperationException("The selected compact LAN parameter is unavailable");
+        }
+        requireConnectedSession();
+        var scalar = CompactScalar.valueOf(parameter.name());
+        Object normalized = catalog.normalize(parameter, requested);
+        int value = scalar.encode(normalized, requested);
+        var reply = client.writeVerifiedCompactScalar(catalog.deviceVersion(), channel, scalar, value, this::isCurrent,
+                beforeSend, afterAck);
+        return publishCompactReading(channel, scalar, reply);
+    }
+
+    private DspParameterReading publishCompactReading(DspChannel channel, CompactScalar scalar,
+                                                       DspClient.CompactScalarReadback reply) throws IOException {
+        if (!guard.run(() -> publishCompactScalar(state, channel, scalar, reply.value()))) throw stale();
+        return new DspParameterReading(scalar.decode(reply.value()), reply.block(), reply.revision(), reply.observedAtEpochMs());
+    }
+
+    static void publishCompactScalars(DspState state, ClassicMeterOnlyProfile profile, Map<Integer, byte[]> blocks) {
+        int size = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
+        for (var channel : profile.channels()) {
+            for (var scalar : CompactScalar.values()) {
+                int address = scalar.address(profile, channel);
+                byte[] data = blocks.get(address / size);
+                if (data == null) continue;
+                int value = CompactCrossoverRecord.readWord(data, address % size);
+                if (scalar == CompactScalar.MUTE) {
+                    int index = channel.index() < DspChannel.OUT_1.index() ? channel.index()
+                            : channel.index() - DspChannel.OUT_1.index();
+                    value = (value >>> index) & 1;
+                }
+                if (scalar.valid(value)) publishCompactScalar(state, channel, scalar, value);
+            }
+        }
+    }
+
+    private static void publishCompactScalar(DspState state, DspChannel channel, CompactScalar scalar, int value) {
+        String source = "matched compact settings block";
+        switch (scalar) {
+            case GAIN -> state.markGainFromDevice(channel, (Double) scalar.decode(value), source);
+            case MUTE -> state.markMutedFromDevice(channel, (Boolean) scalar.decode(value), source);
+            case DELAY -> state.markDelayFromDevice(channel, (Double) scalar.decode(value), source);
+        }
     }
 
     /** Returns the exact limiter payload acknowledged by the captured connection. */
@@ -268,6 +327,12 @@ public final class DspParameterSession {
     }
 
     private DspParameterReading readBack(DspChannel channel, DspParameter parameter, boolean interactive) throws IOException {
+        if (catalog.supportsCompactScalar(channel, parameter)) {
+            requireConnectedSession();
+            var scalar = CompactScalar.valueOf(parameter.name());
+            return publishCompactReading(channel, scalar, client.readCompactScalar(catalog.deviceVersion(), channel, scalar,
+                    this::isCurrent));
+        }
         DspParameterCapability capability = catalog.capability(channel, parameter);
         if (!capability.readbackSupported()) {
             throw new UnsupportedDspOperationException("Readback mapping is not confirmed for this captured firmware and channel");
@@ -349,6 +414,13 @@ public final class DspParameterSession {
         }
         requireCurrent();
         return coefficients;
+    }
+
+    byte[] writeVerifiedCompactCrossover(DspChannel channel, boolean highPass, CompactCrossoverRecord expected,
+                                         CompactCrossoverRecord.Filter target) throws IOException {
+        requireConnectedSession();
+        return client.writeVerifiedCompactCrossover(catalog.deviceVersion(), channel, highPass, expected, target,
+                this::isCurrent);
     }
 
     void sendAcknowledged(byte[] payload) throws IOException {

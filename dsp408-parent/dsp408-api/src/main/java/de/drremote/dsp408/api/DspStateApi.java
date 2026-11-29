@@ -12,6 +12,11 @@ public interface DspStateApi extends DspConnectionApi {
         return List.of();
     }
 
+    /** Returns the matrix values already present in the state cache. */
+    default List<MatrixOutputDto> getCachedMatrixOutputs() {
+        return getMatrixOutputs();
+    }
+
     default MatrixOutputDto getMatrixOutput(String outputId) {
         String requested = outputId == null ? "" : outputId.trim();
         return getMatrixOutputs().stream()
@@ -34,6 +39,13 @@ public interface DspStateApi extends DspConnectionApi {
 
     default List<InputGateDto> getInputGates() {
         return List.of();
+    }
+
+    default InputGateDto getInputGate(String channelId) {
+        return getInputGates().stream()
+                .filter(gate -> gate.id().equalsIgnoreCase(channelId))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Unknown input channel: " + channelId));
     }
 
     default List<InputCompressorDto> getInputCompressors() {

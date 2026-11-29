@@ -4,6 +4,10 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.function.Supplier;
 
+import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
+import de.drremote.dsp408controller.core.decode.CrossoverBlockDecoder;
+import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
+import de.drremote.dsp408controller.core.library.CompactCrossoverRecord;
 import de.drremote.dsp408controller.core.library.DspLibrary;
 import de.drremote.dsp408controller.core.library.DspWriteCapabilities.Operation;
 import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
@@ -42,6 +46,13 @@ final class DspCrossoverCommands {
         Operation operation = highPass ? Operation.CROSSOVER_HIGH_PASS : Operation.CROSSOVER_LOW_PASS;
         DspParameterSession session = sessionSupplier.get();
         var catalog = session.catalog();
+        var profile = ClassicMeterOnlyProfile.forVersion(catalog.deviceVersion());
+        if (profile != null && !profile.crossoverBlocks().isEmpty()) {
+            if (!profile.channels().contains(channel) || catalog.requiresWriteVerification()) {
+                throw new UnsupportedDspOperationException("Compact crossover writes require a supported LAN channel");
+            }
+            return writeCompact(session, channel, highPass, frequencyHz, slope, bypass);
+        }
         if (!catalog.library().writeCapabilities().supports(operation, channel)) {
             throw new UnsupportedDspOperationException(label + " write is not verified for "
                     + channel.displayName() + " in " + catalog.libraryType());
@@ -57,6 +68,43 @@ final class DspCrossoverCommands {
             return writeFir(session, channel, highPass, frequencyHz, slope, bypass);
         }
         return writeClassic(session, channel, highPass, frequencyHz, slope, bypass);
+    }
+
+    private byte[] writeCompact(DspParameterSession session, DspChannel channel, boolean highPass,
+                                Double frequencyHz, CrossoverSlope slope, Boolean bypass) throws IOException {
+        var codec = DspCodecRegistry.v0104CrossoverFrequency();
+        if (frequencyHz != null && (frequencyHz < codec.rawToDouble(0) || frequencyHz > 20160.0)) {
+            throw new IllegalArgumentException("Crossover frequency is outside the editor range");
+        }
+        CompactCrossoverRecord expected;
+        synchronized (state) {
+            expected = new CompactCrossoverRecord(
+                    confirmedCompactFilter(filterState(channel, true)), confirmedCompactFilter(filterState(channel, false)));
+        }
+        var previous = expected.filter(highPass);
+        boolean targetBypass = bypass == null ? previous.mode() == 0 : bypass;
+        int mode = targetBypass ? 0 : slope != null ? slope.rawValue() : previous.mode();
+        if ((!targetBypass && mode == 0) || (bypass == null && targetBypass && slope != null)) {
+            throw new IllegalArgumentException("Select an active slope and clear bypass in the same crossover edit");
+        }
+        int frequency = frequencyHz == null ? previous.frequency() : codec.doubleToRaw(frequencyHz);
+        var target = new CompactCrossoverRecord.Filter(frequency, mode);
+        byte[] payload = session.writeVerifiedCompactCrossover(channel, highPass, expected, target);
+        session.publishIfCurrent(() -> CrossoverBlockDecoder.publishCompact(state, channel,
+                expected.withFilter(highPass, target), "verified compact crossover readback"));
+        return payload;
+    }
+
+    private static CompactCrossoverRecord.Filter confirmedCompactFilter(CrossoverFilterState filter) {
+        Double frequency = filter.frequencyHz();
+        Boolean bypass = filter.bypass();
+        CrossoverSlope slope = filter.slope();
+        if (frequency == null || bypass == null || (!bypass && slope == null)
+                || !filter.frequencyConfirmedFromDevice() || !filter.bypassConfirmedFromDevice()) {
+            throw new IllegalStateException("Both compact crossover filters must have confirmed settings before editing");
+        }
+        return new CompactCrossoverRecord.Filter(DspCodecRegistry.v0104CrossoverFrequency().doubleToRaw(frequency),
+                bypass ? 0 : slope.rawValue());
     }
 
     private byte[] writeClassic(DspParameterSession session, DspChannel channel, boolean highPass,

@@ -61,6 +61,149 @@ test('compact meters show only physical channels and restore controls on another
   out6:{clipActive:false,outputDynamics:{overviewIndicatorActive:true}},
  };
 }}));
+test('compact LAN renders checked gain, mute and delay for its physical channels',async()=>visit(async(page,api)=>{
+ await page.waitForFunction(()=>document.querySelector('[data-channel="out6"] .gain-slider')?.disabled===false);
+ assert.equal(await page.locator('.channel-card').count(),8);
+ assert.equal(await page.locator(card('out6')+' .phase-toggle').isVisible(),false);
+ assert.ok(await page.locator(card('out6')+' .mute-toggle').isEnabled());
+ assert.ok(await page.locator(card('out6')+' .delay-input').isEnabled());
+ assert.equal(await page.locator('#refresh-button').isDisabled(),true);
+ await gain(page,'out6',-3);
+ await page.waitForFunction(()=>document.querySelector('[data-channel="out6"] .card-feedback')?.textContent.startsWith('Gain · read back'));
+ assert.deepEqual(api.posts().map(post=>post.body),[{channelId:'out6',parameter:'gain',value:-3,verify:true}]);
+ assert.match(await page.locator('#snapshot-status').textContent(),/Live controls/);
+},{ready:false,setup:api=>{
+ const device=api.devices.main;
+ device.firmware='DSP206 V0104P';device.cache='METER_ONLY';device.compactScalars=true;
+ device.channels=device.channels.filter(channel=>channel.index<2||channel.index>=4&&channel.index<10);
+}}));
+
+test('compact LAN edits input gates and output dynamics from confirmed settings',async()=>visit(async(page,api)=>{
+ await page.waitForFunction(()=>document.querySelector('[data-channel="out6"]'));
+ const editor=id=>page.locator(card(id)+' .dynamics-editor');
+ const gate=editor('inb');
+ assert.ok(await gate.isVisible());
+ assert.equal(api.requests.filter(item=>item.path.endsWith('/channels/inb/gate')).length,0);
+ await gate.getByText('Dynamics',{exact:true}).click();
+ await gate.getByText('Stored bypass on',{exact:true}).waitFor();
+ assert.equal(await gate.getByLabel('Hold (ms)').inputValue(),'100');
+ await gate.getByLabel('Dynamics threshold (dB)').fill('-59.5');
+ await gate.getByRole('button',{name:'Apply dynamics'}).click();
+ await gate.getByText('Gate read back from DSP',{exact:true}).waitFor();
+
+ const output=editor('out6');
+ await output.getByText('Dynamics',{exact:true}).click();
+ await output.getByText('Stored bypass on',{exact:true}).waitFor();
+ await output.getByLabel('Compressor ratio').selectOption('1:2.0');
+ await output.getByRole('button',{name:'Apply dynamics'}).click();
+ await output.getByText('Compressor read back from DSP',{exact:true}).waitFor();
+ await output.getByLabel('Processor',{exact:true}).selectOption('limiter');
+ await output.getByText('Stored bypass on',{exact:true}).waitFor();
+ assert.equal(await output.getByLabel('Compressor ratio').isVisible(),false);
+ await output.getByLabel('Dynamics threshold (dB)').fill('-4.5');
+ await output.getByLabel('Knee (dB)').fill('4');
+ await output.getByRole('button',{name:'Apply dynamics'}).click();
+ await output.getByText('Limiter read back from DSP',{exact:true}).waitFor();
+
+ assert.deepEqual(api.posts().map(post=>[post.path,post.body]),[
+  ['/api/v1/dsps/main/channels/inb/gate',{thresholdDb:-59.5,attackMs:1,releaseMs:100,holdMs:100}],
+  ['/api/v1/dsps/main/channels/out6/compressor',{thresholdDb:-12.5,attackMs:10,releaseMs:200,kneeDb:3,ratio:'1:2.0'}],
+  ['/api/v1/dsps/main/channels/out6/limiter',{thresholdDb:-4.5,attackMs:7,releaseMs:250,kneeDb:4}]
+ ]);
+ const linked=editor('ina');
+ await linked.getByText('Dynamics',{exact:true}).click();
+ await linked.getByText('Stored dynamics settings cannot be edited.',{exact:true}).waitFor();
+ assert.ok(await linked.getByRole('button',{name:'Apply dynamics'}).isDisabled());
+ await output.getByLabel('Knee (dB)').fill('5');
+ api.devices.main.dynamics.out6.limiter.kneeDb=6;
+ await output.getByRole('button',{name:'Apply dynamics'}).click();
+ await output.getByText('Dynamics settings changed. Review the current values.',{exact:true}).waitFor();
+ assert.equal(await output.getByLabel('Knee (dB)').inputValue(),'6');
+ assert.equal(api.posts().length,3);
+},{ready:false,setup:api=>{
+ const device=api.devices.main;
+ device.firmware='DSP206 V0104P';device.cache='METER_ONLY';
+ device.channels=device.channels.filter(channel=>channel.index<2||channel.index>=4&&channel.index<10);
+ device.channels.forEach(channel=>channel.compactDynamicsAvailable=true);
+ const gate={thresholdDb:-90,attackMs:1,releaseMs:100,holdMs:100,compactWritable:true};
+ device.dynamics={inb:{gate},ina:{gate:{...gate,compactWritable:false}},out6:{
+  compressor:{ratioLabel:'1:1.0',thresholdDb:-12.5,attackMs:10,releaseMs:200,kneeDb:3,compactWritable:true},
+  limiter:{thresholdDb:20,attackMs:7,releaseMs:250,kneeDb:0,compactWritable:true}
+ }};
+}}));
+
+test('compact LAN matrix sends exact assignments and checked mix gains for physical outputs',async()=>visit(async(page,api)=>{
+ await page.waitForFunction(()=>document.querySelector('[data-channel="out6"]'));
+ const editor=page.locator(card('out6')+' .matrix-editor');
+ assert.equal(await editor.isVisible(),true);
+ assert.equal(await page.locator(card('ina')+' .matrix-editor').isVisible(),false);
+ assert.equal(api.requests.filter(item=>item.path.endsWith('/matrix/out6')).length,0);
+ await editor.getByText('Routing matrix',{exact:true}).click();
+ await editor.getByLabel('InA',{exact:true}).waitFor();
+ assert.ok(await editor.getByLabel('InA',{exact:true}).isChecked());
+ await editor.getByLabel('InB',{exact:true}).check();
+ await editor.getByRole('button',{name:'Apply routes'}).click();
+ await editor.getByText('Routes read back from DSP',{exact:true}).waitFor();
+ await editor.getByLabel('Mix input').selectOption('inb');
+ await editor.getByLabel('Mix gain (dB)').fill('-6.29');
+ await editor.getByRole('button',{name:'Apply mix gain'}).click();
+ await editor.getByText('Mix gain read back from DSP',{exact:true}).waitFor();
+ assert.equal(await editor.getByLabel('Mix gain (dB)').inputValue(),'-6.2');
+ assert.deepEqual(api.posts().map(post=>[post.path,post.body]),[
+  ['/api/v1/dsps/main/matrix/route',{output:'out6',inputs:['ina','inb']}],
+  ['/api/v1/dsps/main/matrix/crosspoint-gain',{output:'out6',input:'inb',db:-6.29}]
+ ]);
+ await editor.getByLabel('InA',{exact:true}).uncheck();
+ api.devices.main.matrix.out6.routeMask=2;
+ api.devices.main.matrix.out6.routedInputIds=['inb'];
+ await editor.getByRole('button',{name:'Apply routes'}).click();
+ await editor.getByText('Routing settings changed. Review the current values.',{exact:true}).waitFor();
+ assert.equal(api.posts().length,2);
+ const invalid=page.locator(card('out1')+' .matrix-editor');
+ await invalid.getByText('Routing matrix',{exact:true}).click();
+ await invalid.getByText('Stored routing settings cannot be edited.',{exact:true}).waitFor();
+ assert.ok(await invalid.getByRole('button',{name:'Apply routes'}).isDisabled());
+},{ready:false,setup:api=>{
+ const device=api.devices.main;
+ device.firmware='DSP206 V0104P';device.cache='METER_ONLY';
+ device.channels=device.channels.filter(channel=>channel.index<2||channel.index>=4&&channel.index<10);
+ device.channels.forEach(channel=>channel.compactMatrixAvailable=channel.index>=4);
+ const crosspoints=[{inputId:'ina',gainDb:-1,gainConfirmedFromDevice:true},
+  {inputId:'inb',gainDb:-10.9,gainConfirmedFromDevice:true}];
+ device.matrix={out6:{routedInputIds:['ina'],routeMask:1,compactWritable:true,crosspoints},
+  out1:{routedInputIds:['ina'],routeMask:0x8001,compactWritable:false,crosspoints:structuredClone(crosspoints)}};
+}}));
+
+test('compact PEQ reads on request and applies one checked band with distinct global bypass',async()=>visit(async(page,api)=>{
+ const editor=page.locator(card('out6')+' .peq-editor');
+ await editor.getByText('Parametric EQ',{exact:true}).click();
+ await editor.getByText('Channel-wide bypass on',{exact:true}).waitFor();
+ assert.equal(api.posts().length,0);
+ await editor.getByLabel('Band',{exact:true}).selectOption('9');
+ await editor.getByLabel('PEQ gain (dB)').fill('3.19');
+ await editor.getByLabel('Band bypass').check();
+ await editor.getByRole('button',{name:'Apply PEQ band'}).click();
+ await editor.getByText('Band read back from DSP',{exact:true}).waitFor();
+ assert.deepEqual(api.posts().map(post=>[post.path,post.body]),[
+  ['/api/v1/dsps/main/channels/out6/peq/9',{type:'Peak',hz:1000,q:1,gainDb:3.19,bypass:true}]
+ ]);
+ assert.equal(await editor.getByLabel('PEQ gain (dB)').inputValue(),'3.1');
+ const linked=page.locator(card('ina')+' .peq-editor');
+ await linked.getByText('Parametric EQ',{exact:true}).click();
+ await linked.getByText('Linked channel · band edits unavailable',{exact:true}).waitFor();
+ assert.ok(await linked.getByRole('button',{name:'Apply PEQ band'}).isDisabled());
+},{ready:false,setup:api=>{
+ const device=api.devices.main;
+ device.firmware='DSP206 V0104P';device.cache='METER_ONLY';
+ device.channels=device.channels.filter(channel=>channel.index<2||channel.index>=4&&channel.index<10);
+ device.channels.forEach(channel=>channel.compactPeqAvailable=true);
+ device.peq={ina:{input:true,compactBandWritable:false,globalBypass:false,bands:[
+  {bandIndex:1,frequencyHz:1000,q:1,gainDb:0,filterType:'Peak',bypass:false}
+ ]},out6:{input:false,compactBandWritable:true,globalBypass:true,bands:[1,9].map(bandIndex=>(
+  {bandIndex,frequencyHz:1000,q:1,gainDb:0,filterType:'Peak',bypass:false}
+ ))}};
+}}));
+
 test('managed USB registration selects the offline device and waits for an explicit Connect',async()=>visit(async(page,api)=>{
  const selector='hid:'+'a12b'.repeat(16);
  await page.getByText('Add USB device',{exact:true}).click();

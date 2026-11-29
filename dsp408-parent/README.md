@@ -7,8 +7,10 @@ reactor.
 DSP408Controller is a Java 21 multi-module project for controlling and inspecting
 **t.racks / Thomann DSP 408** and **FIR408** devices over TCP and
 [USB HID](dsp408-runtime/README.md#direct-usb-on-linux-and-windows).
-The following controls describe the TCP feature set. For USB features by
-platform and firmware, see the runtime guide.
+The controls below describe the TCP feature set for DSP408 V0104 and FIR408
+V0113P. The [firmware support table](../README.md#firmware-profiles) gives the
+operation scope for DSP204, DSP206 and DSP408 V0104P. The runtime guide covers
+USB access by platform.
 
 The project is built around an **Apache Karaf / OSGi** runtime and currently includes:
 

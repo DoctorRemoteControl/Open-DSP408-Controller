@@ -72,8 +72,10 @@ final class DspDynamicsCommands {
                            double releaseMs, double kneeDb) throws Exception {
         DspChannel channel = DspChannel.parse(channelId);
         if (channel.index() >= DspChannel.OUT_1.index()) {
-            byte[] payload = transactions.withMetersPaused(() -> controller.openParameterSession()
-                    .writeOutputCompressor(channel, thresholdDb, ratioLabel, attackMs, releaseMs, kneeDb));
+            byte[] payload = transactions.withMetersPaused(() -> controller.hasCompactDynamics()
+                    ? controller.writeCompactOutputCompressor(channel, thresholdDb, ratioLabel, attackMs, releaseMs, kneeDb)
+                    : controller.openParameterSession()
+                            .writeOutputCompressor(channel, thresholdDb, ratioLabel, attackMs, releaseMs, kneeDb));
             return buildRawTxDto(payload);
         }
         controller.setCompressor(channel, thresholdDb, ratioLabel, attackMs, releaseMs, kneeDb);
@@ -94,6 +96,10 @@ final class DspDynamicsCommands {
     RawTxDto setLimiter(String outputId, double thresholdDb, double attackMs, double releaseMs)
             throws Exception {
         DspChannel output = DspChannel.parse(outputId);
+        if (controller.hasCompactDynamics()) {
+            return buildRawTxDto(transactions.withMetersPaused(() ->
+                    controller.writeCompactOutputLimiter(output, thresholdDb, attackMs, releaseMs, null)));
+        }
         rememberConfirmedLimiterKnees();
         byte[] payload = transactions.withMetersPaused(() -> writeLimiterAndUpdateCache(
                 output,
@@ -105,6 +111,13 @@ final class DspDynamicsCommands {
         return buildRawTxDto(payload);
     }
 
+
+    RawTxDto setLimiter(String outputId, double thresholdDb, double attackMs, double releaseMs, double kneeDb)
+            throws Exception {
+        DspChannel output = DspChannel.parse(outputId);
+        return buildRawTxDto(transactions.withMetersPaused(() ->
+                controller.writeCompactOutputLimiter(output, thresholdDb, attackMs, releaseMs, kneeDb)));
+    }
 
     byte[] writeLimiterAndUpdateCache(
             DspChannel output,

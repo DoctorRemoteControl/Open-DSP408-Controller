@@ -165,6 +165,12 @@ final class DspParameterWrites {
         if (!catalog.connected()) {
             return operation.reject("dsp_not_connected", "The DSP is disconnected.");
         }
+        if (catalog.supportsCompactScalar(channel, parameter)) {
+            if (!session.isCurrent()) {
+                return operation.reject("session_changed", "The DSP session changed before transmission.");
+            }
+            return performCompact(operation, session, channel, parameter, precondition);
+        }
         if (!catalog.firmwareRecognized()) {
             return operation.reject("unsupported_firmware", "The DSP firmware identity is not recognized.");
         }
@@ -224,6 +230,23 @@ final class DspParameterWrites {
         }
         return operation.result(ParameterWriteStatus.VERIFIED, Boolean.TRUE, null,
                 "The DSP acknowledged the write and fresh readback matches the normalized value.");
+    }
+
+    private ParameterWriteResultDto performCompact(Operation operation, DspParameterSession session, DspChannel channel,
+                                                  DspParameter parameter, Runnable precondition) throws IOException {
+        DspParameterReading readback;
+        try {
+            readback = session.writeVerifiedCompactScalar(channel, parameter, operation.request.value(), () -> {
+                precondition.run();
+                operation.attempted = true;
+            }, () -> operation.acknowledged = true);
+        } catch (UnsupportedDspOperationException unsupported) {
+            return operation.reject("unsupported_parameter", unsupported.getMessage());
+        }
+        operation.readback = new ParameterReadbackDto(readback.value(), String.format(Locale.ROOT, "%02X", readback.blockIndex()),
+                readback.receiveRevision(), readback.observedAtEpochMs());
+        return operation.result(ParameterWriteStatus.VERIFIED, Boolean.TRUE, null,
+                "The DSP acknowledged the compact write and confirmed the setting and link bank.");
     }
 
     private static final class Operation {

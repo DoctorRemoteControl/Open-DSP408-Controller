@@ -6,6 +6,7 @@ import java.util.List;
 
 import de.drremote.dsp408.api.BlockDto;
 import de.drremote.dsp408.api.ChannelDto;
+import de.drremote.dsp408.api.CrossoverDto;
 import de.drremote.dsp408.api.DeviceInfoDto;
 import de.drremote.dsp408.api.InputCompressorDto;
 import de.drremote.dsp408.api.InputGateDto;
@@ -20,11 +21,14 @@ import de.drremote.dsp408.api.PeqBandDto;
 import de.drremote.dsp408.api.PeqChannelDto;
 import de.drremote.dsp408.api.RawTxDto;
 import de.drremote.dsp408.api.StateDto;
+import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
+import de.drremote.dsp408controller.core.library.CompactMatrix;
 import de.drremote.dsp408controller.core.net.DspFrameCodec;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
 import de.drremote.dsp408controller.core.service.DspController;
 import de.drremote.dsp408controller.core.state.ChannelState;
 import de.drremote.dsp408controller.core.state.CompressorState;
+import de.drremote.dsp408controller.core.state.CrossoverFilterState;
 import de.drremote.dsp408controller.core.state.DspState;
 import de.drremote.dsp408controller.core.state.InputGateState;
 import de.drremote.dsp408controller.core.state.LimiterState;
@@ -86,8 +90,30 @@ final class DspRuntimeDtoMapper {
                 state.lastGainUpdateSource(),
                 state.lastMuteUpdateSource(),
                 state.lastPhaseUpdateSource(),
-                state.lastDelayUpdateSource()
+                state.lastDelayUpdateSource(),
+                compactCrossover(channel),
+                controller.supportsCompactPeqLan(channel),
+                controller.supportsCompactMatrixLan(channel),
+                controller.supportsCompactDynamicsLan(channel)
         );
+    }
+
+    private CrossoverDto compactCrossover(DspChannel channel) {
+        if (!controller.supportsCompactCrossoverReads()) return null;
+        var crossover = controller.state().crossover(channel);
+        if (!crossover.hasAnyValues()) return null;
+        var highPass = crossoverFilter(crossover.highPass());
+        var lowPass = crossoverFilter(crossover.lowPass());
+        return new CrossoverDto(highPass, lowPass,
+                highPass != null && lowPass != null && controller.supportsCompactCrossoverLanWrites());
+    }
+
+    private static CrossoverDto.Filter crossoverFilter(CrossoverFilterState filter) {
+        Double frequency = filter.frequencyHz();
+        Boolean bypass = filter.bypass();
+        if (frequency == null || bypass == null) return null;
+        var slope = filter.slope();
+        return new CrossoverDto.Filter(frequency, slope == null ? null : slope.displayName(), bypass);
     }
 
     List<ChannelDto> channels() {
@@ -140,7 +166,8 @@ final class DspRuntimeDtoMapper {
     }
 
     List<MatrixOutputDto> matrixOutputs() {
-        return OUTPUTS.stream()
+        return controller.physicalChannels().stream()
+                .filter(channel -> channel.index() >= DspChannel.OUT_1.index())
                 .map(channel -> matrixOutput(controller.state().matrixOutput(channel)))
                 .toList();
     }
@@ -153,7 +180,11 @@ final class DspRuntimeDtoMapper {
                     .sorted(Comparator.comparingInt(DspChannel::index))
                     .map(DspRuntimeDtoMapper::channelId)
                     .toList();
-            List<MatrixCrosspointDto> crosspoints = INPUTS.stream()
+            var profile = ClassicMeterOnlyProfile.forVersion(controller.deviceVersion());
+            boolean compact = profile != null && profile.supportsCompactMatrix();
+            var row = matrix.compactRow();
+            var sources = compact ? CompactMatrix.INPUTS : INPUTS;
+            List<MatrixCrosspointDto> crosspoints = sources.stream()
                     .map(input -> new MatrixCrosspointDto(
                             channelId(input),
                             input.displayName(),
@@ -168,13 +199,15 @@ final class DspRuntimeDtoMapper {
                     output.displayName(),
                     output.index(),
                     routedInputs,
-                    crosspoints
+                    crosspoints,
+                    compact && row != null ? row.routeMask() : null,
+                    compact ? row != null && row.valid() && controller.supportsCompactMatrixLan(output) : null
             );
         }
     }
 
     List<PeqChannelDto> peqChannels() {
-        return CHANNELS.stream().map(this::peqChannel).toList();
+        return controller.physicalChannels().stream().map(this::peqChannel).toList();
     }
 
     PeqChannelDto peqChannel(DspChannel channel) {
@@ -187,13 +220,16 @@ final class DspRuntimeDtoMapper {
                     : controller.state().outputPeq(channel).band(bandIndex);
             bands.add(peqBand(bandIndex, band));
         }
+        var compact = controller.state().compactPeq(channel);
         return new PeqChannelDto(
                 channelId(channel),
                 channel.displayName(),
                 channel.index(),
                 input,
                 bandCount,
-                bands
+                bands,
+                compact == null ? null : compact.globalBypass(channel),
+                compact == null ? null : compact.independent() && controller.supportsCompactPeqLan(channel)
         );
     }
 
@@ -226,7 +262,8 @@ final class DspRuntimeDtoMapper {
     }
 
     List<InputGateDto> inputGates() {
-        return INPUTS.stream()
+        return controller.physicalChannels().stream()
+                .filter(channel -> channel.index() < DspChannel.OUT_1.index())
                 .map(channel -> inputGate(controller.state().inputGate(channel)))
                 .toList();
     }
@@ -248,11 +285,13 @@ final class DspRuntimeDtoMapper {
                 gate.lastThresholdUpdateSource(),
                 gate.lastHoldUpdateSource(),
                 gate.lastAttackUpdateSource(),
-                gate.lastReleaseUpdateSource()
+                gate.lastReleaseUpdateSource(),
+                compactDynamicsWritable(channel)
         );
     }
 
     List<InputCompressorDto> inputCompressors() {
+        if (controller.hasCompactDynamics()) return List.of();
         return INPUTS.stream()
                 .map(channel -> inputCompressor(controller.state().compressor(channel)))
                 .toList();
@@ -310,7 +349,8 @@ final class DspRuntimeDtoMapper {
                 compressor.releaseConfirmedFromDevice(), compressor.kneeConfirmedFromDevice(),
                 compressor.thresholdConfirmedFromDevice(), compressor.lastRatioUpdateSource(),
                 compressor.lastAttackUpdateSource(), compressor.lastReleaseUpdateSource(),
-                compressor.lastKneeUpdateSource(), compressor.lastThresholdUpdateSource()
+                compressor.lastKneeUpdateSource(), compressor.lastThresholdUpdateSource(),
+                compactDynamicsWritable(channel)
         );
     }
 
@@ -343,8 +383,15 @@ final class DspRuntimeDtoMapper {
                 limiter.lastReleaseUpdateSource(),
                 limiter.lastThresholdUpdateSource(),
                 limiter.lastKneeUpdateSource(),
-                limiter.lastRuntimeUpdateSource()
+                limiter.lastRuntimeUpdateSource(),
+                compactDynamicsWritable(channel)
         );
+    }
+
+    private Boolean compactDynamicsWritable(DspChannel channel) {
+        if (!controller.hasCompactDynamics()) return null;
+        var settings = controller.state().compactDynamics(channel);
+        return settings != null && settings.writable() && controller.supportsCompactDynamicsLan(channel);
     }
 
     MeterStateDto meters() {

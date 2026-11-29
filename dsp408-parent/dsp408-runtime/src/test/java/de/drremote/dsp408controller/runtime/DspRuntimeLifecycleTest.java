@@ -1,7 +1,9 @@
 package de.drremote.dsp408controller.runtime;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,12 +22,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import de.drremote.dsp408.api.ParameterWriteRequestDto;
+import de.drremote.dsp408.api.ParameterWriteStatus;
 import de.drremote.dsp408controller.core.net.DspFrameCodec;
 
 class DspRuntimeLifecycleTest {
     @ParameterizedTest
     @CsvSource({"DSP204 V0104P, 2, 4, 7", "DSP206 V0104, 2, 6, 7", "DSP408 V0104P, 4, 8, 13"})
-    void runtimePublishesOnlyPhysicalMetersWithoutASettingsDump(String firmware, int inputs, int outputs,
+    void runtimePublishesPhysicalMetersAndCompactCrossoversWithoutASettingsDump(String firmware, int inputs, int outputs,
                                                                 int firstBlock) throws Exception {
         try (ServerSocket server = new ServerSocket(0)) {
             var firstMeter = new CountDownLatch(1);
@@ -59,6 +63,35 @@ class DspRuntimeLifecycleTest {
                         block[ratioOffset + 16] = (byte) 220;
                         output.write(DspFrameCodec.encode(block));
                     }
+                    if (inputs == 2) {
+                        for (int index = 0; index < inputs + outputs; index++) {
+                            int address = index < 2 ? 142 + 140 * index : 310 + 100 * (index - 2);
+                            byte[] request = DspFrameCodec.readFrame(input).payload();
+                            assertEquals(0x27, request[3]);
+                            assertEquals(address / 50, request[4]);
+                            byte[] block = new byte[55];
+                            block[0] = 1;
+                            block[2] = 52;
+                            block[3] = 0x24;
+                            block[4] = request[4];
+                            int offset = 5 + address % 50;
+                            block[offset] = (byte) (index == 1 ? 45 : 170);
+                            block[offset + 1] = (byte) (index == 1 ? 1 : 0);
+                            block[offset + 2] = (byte) 200;
+                            block[offset + 4] = 5;
+                            output.write(DspFrameCodec.encode(block));
+                        }
+                        byte[] request = DspFrameCodec.readFrame(input).payload();
+                        assertEquals(0x27, request[3]);
+                        assertEquals(3, request[4]);
+                        byte[] block = new byte[55];
+                        block[0] = 1;
+                        block[2] = 52;
+                        block[3] = 0x24;
+                        block[4] = 3;
+                        block[7] = 96;
+                        output.write(DspFrameCodec.encode(block));
+                    }
                     byte[] meter = new byte[42];
                     meter[0] = 1;
                     meter[2] = 39;
@@ -66,12 +99,34 @@ class DspRuntimeLifecycleTest {
                     meter[5] = 0x3F;
                     meter[40] = (byte) 0xFF;
                     meter[41] = (byte) 0xFF;
+                    int delayTicks = 96;
                     while (true) {
                         var frame = DspFrameCodec.readFrame(input);
                         if (frame == null) return;
-                        assertEquals(0x40, frame.payload()[3]);
-                        output.write(DspFrameCodec.encode(meter));
-                        firstMeter.countDown();
+                        var request = frame.payload();
+                        if (request[3] == 0x40) {
+                            output.write(DspFrameCodec.encode(meter));
+                            firstMeter.countDown();
+                        } else if (inputs == 2 && outputs == 6 && request[3] == 0x27) {
+                            assertTrue(request[4] == 3 || request[4] == 5);
+                            byte[] reply = new byte[55];
+                            reply[0] = 1;
+                            reply[2] = 52;
+                            reply[3] = 0x24;
+                            reply[4] = request[4];
+                            if (request[4] == 3) {
+                                reply[7] = (byte) delayTicks;
+                                reply[9] = 1;
+                            } else {
+                                reply[49] = 2;
+                            }
+                            output.write(DspFrameCodec.encode(reply));
+                        } else {
+                            assertTrue(inputs == 2 && outputs == 6);
+                            assertArrayEquals(new byte[] {0, 1, 4, 0x38, 0, 97, 0}, request);
+                            delayTicks = 97;
+                            output.write(DspFrameCodec.encode(new byte[] {1, 0, 1, 1}));
+                        }
                     }
                 } catch (java.io.EOFException closed) {
                     // The runtime closes the loopback on shutdown.
@@ -101,9 +156,36 @@ class DspRuntimeLifecycleTest {
                 assertTrue(runtime.getMeter("out1").limiterActive());
                 assertTrue(dynamics.overviewIndicatorActive());
                 assertFalse(dynamics.limiterIndicatorActive());
+                if (inputs == 2) {
+                    var filters = runtime.getChannel("ina").crossover();
+                    assertTrue(filters.lanWriteSupported());
+                    assertEquals(1000.0, filters.highPass().frequencyHz(), 0.0001);
+                    assertEquals("LR -12", filters.highPass().slope());
+                    assertFalse(filters.highPass().bypass());
+                    assertEquals(2000.0, filters.lowPass().frequencyHz(), 0.0001);
+                    assertTrue(filters.lowPass().bypass());
+                    assertNull(filters.lowPass().slope());
+                    assertNull(runtime.getChannel("inb").crossover().highPass());
+                    assertFalse(runtime.getChannel("inb").crossover().lanWriteSupported());
+                    assertTrue(runtime.getChannel("inb").crossover().lowPass().bypass());
+                    assertEquals(filters, runtime.requestRuntimeMeters().channels().getFirst().crossover());
+                    assertThrows(IllegalArgumentException.class, () -> runtime.getChannel("inc"));
+                } else {
+                    assertNull(runtime.getChannel("ina").crossover());
+                }
                 assertEquals(outputs + inputs, runtime.getCapabilities().channels().size());
-                assertFalse(runtime.getCapabilities().channels().stream()
-                        .flatMap(c -> c.parameters().stream()).anyMatch(p -> p.writable()));
+                long writable = runtime.getCapabilities().channels().stream()
+                        .flatMap(c -> c.parameters().stream()).filter(p -> p.writable()).count();
+                assertEquals(inputs == 2 ? 3L * (inputs + outputs) : 0L, writable);
+                if (inputs == 2) assertEquals(1.0, runtime.getChannel("ina").delayMs());
+                if (inputs == 2 && outputs == 6) {
+                    var result = runtime.writeParameter(new ParameterWriteRequestDto("ina", "delay", 1.02, false));
+                    assertEquals(ParameterWriteStatus.VERIFIED, result.status());
+                    assertTrue(result.acknowledged());
+                    assertEquals(97.0 / 96.0, result.readback().value());
+                    assertEquals(97.0 / 96.0, runtime.getChannel("ina").delayMs());
+                    assertEquals("METER_ONLY", runtime.getSettingsCacheStatus().phase());
+                }
             } finally {
                 runtime.deactivate();
             }

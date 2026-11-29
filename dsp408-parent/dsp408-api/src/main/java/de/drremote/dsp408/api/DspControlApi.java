@@ -68,6 +68,11 @@ public interface DspControlApi {
     RawTxDto setOutputPeq(String channelId, int peqIndex, String filterType, double frequencyHz, double q,
                           double gainDb) throws Exception;
 
+    default RawTxDto setOutputPeq(String channelId, int peqIndex, String filterType, double frequencyHz, double q,
+                                  double gainDb, boolean bypass) throws Exception {
+        throw new UnsupportedOperationException("Setting PEQ parameters and bypass together is unavailable");
+    }
+
     RawTxDto setOutputPeqFrequency(String channelId, int peqIndex, double hz) throws Exception;
 
     RawTxDto setOutputPeqQ(String channelId, int peqIndex, double q) throws Exception;
@@ -114,6 +119,11 @@ public interface DspControlApi {
                            double kneeDb) throws Exception;
 
     RawTxDto setLimiter(String outputId, double thresholdDb, double attackMs, double releaseMs) throws Exception;
+
+    default RawTxDto setLimiter(String outputId, double thresholdDb, double attackMs, double releaseMs, double kneeDb)
+            throws Exception {
+        throw new UnsupportedOperationException("Setting a limiter knee is unavailable for this DSP profile");
+    }
 
     RawTxDto setTestToneSource(String source) throws Exception;
 

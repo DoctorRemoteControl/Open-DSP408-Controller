@@ -1,5 +1,6 @@
 package de.drremote.dsp408controller.core.service;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -24,6 +25,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.drremote.dsp408controller.core.net.DspConnectionConfig;
 import de.drremote.dsp408controller.core.net.DspFrameCodec;
+import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
 
 class DspControllerLifecycleTest {
@@ -67,7 +69,7 @@ class DspControllerLifecycleTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"DSP204 V0104", "DSP204 V0104P", "DSP206 V0104", "DSP206 V0104P", "DSP408 V0104P"})
-    void meterOnlySessionReadsOnlyDynamicsBlocksAndRejectsWrites(String identity) throws Exception {
+    void readsMeterDynamicsAndCompactCrossoversAndRejectsWrites(String identity) throws Exception {
         var controller = new DspController();
         boolean fullSize = identity.startsWith("DSP408");
         int outputs = fullSize ? 8 : identity.startsWith("DSP204") ? 4 : 6;
@@ -103,6 +105,33 @@ class DspControllerLifecycleTest {
                         int ratioOffset = fullSize ? 9 + 4 * index : 25;
                         block[ratioOffset + 1] = 1; // Ratio 0x0100
                         block[ratioOffset + 16] = (byte) 220;
+                        write(output, block);
+                    }
+                    if (!fullSize) {
+                        for (int index = 0; index < 2 + outputs; index++) {
+                            int address = index < 2 ? 142 + 140 * index : 310 + 100 * (index - 2);
+                            byte[] request = DspFrameCodec.readFrame(input).payload();
+                            assertEquals(0x27, request[3]);
+                            assertEquals(address / 50, request[4]);
+                            byte[] block = new byte[55];
+                            block[0] = 1;
+                            block[2] = 52;
+                            block[3] = 0x24;
+                            block[4] = request[4];
+                            int offset = 5 + address % 50;
+                            block[offset] = (byte) 170;
+                            block[offset + 2] = 44;
+                            block[offset + 3] = 1;
+                            block[offset + 4] = (byte) (index + 1);
+                            write(output, block);
+                        }
+                        assertArrayEquals(new byte[] {0, 1, 2, 0x27, 3}, DspFrameCodec.readFrame(input).payload());
+                        byte[] block = new byte[55];
+                        block[0] = 1;
+                        block[2] = 52;
+                        block[3] = 0x24;
+                        block[4] = 3;
+                        block[7] = 96;
                         write(output, block);
                     }
                     assertEquals(0x40, DspFrameCodec.readFrame(input).payload()[3]);
@@ -143,6 +172,27 @@ class DspControllerLifecycleTest {
                 assertTrue(controller.outputDynamicsFlags(DspChannel.OUT_1, payload).compressorActive());
                 assertTrue(controller.outputDynamicsFlags(DspChannel.OUT_1, payload).limiterActive());
                 if (!fullSize) assertNull(controller.outputDynamicsFlags(DspChannel.OUT_8, payload));
+                if (fullSize) {
+                    assertFalse(controller.state().crossover(DspChannel.IN_A).hasAnyValues());
+                } else {
+                    assertEquals(outputs + 2, controller.physicalChannels().size());
+                    for (int index = 0; index < outputs + 2; index++) {
+                        var channel = controller.physicalChannels().get(index);
+                        var crossover = controller.state().crossover(channel);
+                        assertEquals(1000.0, crossover.highPass().frequencyHz(), 0.0001);
+                        assertEquals(CrossoverSlope.fromRaw(index + 1), crossover.highPass().slope());
+                        assertTrue(crossover.highPass().frequencyConfirmedFromDevice());
+                        assertFalse(crossover.highPass().bypass());
+                        assertEquals(20158.736798, crossover.lowPass().frequencyHz(), 0.0001);
+                        assertNull(crossover.lowPass().slope());
+                        assertTrue(crossover.lowPass().bypass());
+                    }
+                    assertFalse(controller.state().crossover(DspChannel.IN_C).hasAnyValues());
+                    assertFalse(controller.state().crossover(DspChannel.OUT_8).hasAnyValues());
+                    assertNull(controller.state().getBlock(2));
+                    assertThrows(UnsupportedDspOperationException.class,
+                            () -> controller.sendRaw(new byte[] {0, 1, 5, 0x32, 2, (byte) 170, 0, 1}));
+                }
                 assertEquals(256, controller.outputCompressorRatioWord(DspChannel.OUT_1));
                 assertEquals(220, controller.outputLimiterThresholdWord(DspChannel.OUT_1));
                 assertNull(controller.state().getBlock(firstBlock), "A meter setting is not a settings snapshot");
