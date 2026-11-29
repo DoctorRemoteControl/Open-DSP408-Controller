@@ -21,6 +21,7 @@ import de.drremote.dsp408controller.core.library.CompactDynamics;
 import de.drremote.dsp408controller.core.library.CompactMatrix;
 import de.drremote.dsp408controller.core.library.CompactPeq;
 import de.drremote.dsp408controller.core.library.CompactScalar;
+import de.drremote.dsp408controller.core.library.Dsp408V0104pSettings;
 import de.drremote.dsp408controller.core.library.DspLibraryLoader;
 import de.drremote.dsp408controller.core.library.TestToneReadSpec;
 import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
@@ -299,6 +300,24 @@ public final class DspClient implements Closeable {
             BooleanSupplier current = () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
                     && sessionCurrent.getAsBoolean();
             return readCompactTestTone(profile, current);
+        }
+    }
+
+    public CompactTestToneSettings readDsp408V0104pTestTone(BooleanSupplier sessionCurrent) throws IOException {
+        synchronized (compactWriteLock) {
+            if (meterOnlyProfile != ClassicMeterOnlyProfile.DSP408_V0104P
+                    || !"DSP408 V0104P".equals(handshakeDeviceVersion)) {
+                throw new UnsupportedDspOperationException("DSP408 V0104P is required");
+            }
+            long generation = connectionGeneration;
+            if (!sessionCurrent.getAsBoolean()) throw new IOException("DSP connection changed before test-tone read");
+            var mapping = Dsp408V0104pSettings.TEST_TONE;
+            byte[] data = readExactParameterBlockData(mapping.blockIndex(), Dsp408V0104pSettings.FINAL_BLOCK_SIZE);
+            if (generation != connectionGeneration || !sessionCurrent.getAsBoolean()) {
+                throw new IOException("DSP connection changed during test-tone read");
+            }
+            return new CompactTestToneSettings(CompactCrossoverRecord.readWord(data, mapping.sourceDataOffset()),
+                    CompactCrossoverRecord.readWord(data, mapping.sineFrequencyDataOffset()));
         }
     }
 

@@ -135,7 +135,7 @@ test('compact LAN edits input gates and output dynamics from confirmed settings'
 const compactToneSetup=api=>{
  const d=api.devices.main;
  d.firmware='DSP206 V0104P';d.cache='METER_ONLY';d.compactScalars=true;
- d.testTone={sourceRaw:1,sineSelectorRaw:1,sineFrequenciesHz:[20,25,31.5]};
+ d.testTone={sourceRaw:1,sineSelectorRaw:1,sineFrequenciesHz:[20,25,31.5],writable:true};
 };
 test('compact LAN test tone reads on opening and applies source, sine and analog explicitly',async()=>visit(async(page,api)=>{
  const panel=page.locator('#test-tone');
@@ -223,6 +223,22 @@ test('unknown stored sine selector allows analog recovery and an explicit sine s
  compactToneSetup(api);
  Object.assign(api.devices.main.testTone,{sourceRaw:259,sineSelectorRaw:285});
 }}));
+
+for (const transport of ['tcp','usb']) {
+ test(`DSP408 V0104P test tone is read-only on ${transport}`,async()=>visit(async(page,api)=>{
+  const panel=page.locator('#test-tone');
+  await panel.getByText('Test tone',{exact:true}).click({timeout:5000});
+  await panel.getByText('Sine · 1000 Hz stored',{exact:true}).waitFor();
+  assert.ok(await panel.locator('#test-tone-apply').isHidden());
+  await panel.locator('form').evaluate(form=>form.dispatchEvent(new Event('submit',{cancelable:true})));
+  await panel.getByRole('button',{name:'Read test tone'}).click();
+  await until(()=>api.requests.filter(request=>request.path.endsWith('/main/test-tone')).length===2);
+  assert.equal(api.posts().length,0);
+ },{ready:false,setup:api=>{
+  Object.assign(api.devices.main,{firmware:'DSP408 V0104P',transport,usbDevice:'/dev/hidraw4',cache:'METER_ONLY',
+   testTone:{sourceRaw:3,sineSelectorRaw:1,sineFrequenciesHz:[20,1000],writable:false}});
+ }}));
+}
 
 test('DSP408 V0104P shows read-only crossover and dynamics settings',async()=>visit(async(page,api)=>{
  const crossover=page.locator(card('out2')+' .crossover-readback');

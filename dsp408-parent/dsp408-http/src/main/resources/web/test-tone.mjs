@@ -9,12 +9,13 @@ export function installTestTonePanel(panel, session) {
   const applyButton = panel.querySelector('#test-tone-apply');
   let settings = null, busy = false, generation = null, sequence = 0;
 
-  const available = () => session.compactLanProfile && session.connected
-    && session.serverReachable && session.snapshotHealthy;
+  const available = () => (session.compactLanProfile || session.capabilities?.deviceVersion === 'DSP408 V0104P')
+    && session.connected && session.serverReachable && session.snapshotHealthy;
+  const canWrite = () => session.compactLanProfile && settings && settings.writable !== false;
 
   function renderControls() {
-    const ready = available() && settings && !busy;
-    form.hidden = !settings;
+    const ready = available() && canWrite() && !busy;
+    form.hidden = !canWrite();
     readButton.disabled = busy || !available();
     source.disabled = !ready;
     frequency.disabled = !ready || source.value !== 'sine';
@@ -53,7 +54,7 @@ export function installTestTonePanel(panel, session) {
       const reply = await session.readTestTone(target);
       if (token !== sequence) return;
       show(reply);
-      status.textContent = edit ? 'Test tone read back from DSP.' : '';
+      status.textContent = edit ? 'Test tone read back from DSP.' : canWrite() ? '' : 'Stored test tone settings are read-only.';
     } catch (error) {
       if (token !== sequence) return;
       settings = null;

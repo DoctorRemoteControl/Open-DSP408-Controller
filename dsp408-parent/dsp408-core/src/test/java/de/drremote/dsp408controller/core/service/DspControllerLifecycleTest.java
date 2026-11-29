@@ -154,6 +154,15 @@ class DspControllerLifecycleTest {
                     meter[40] = (byte) 0xFF;
                     meter[41] = (byte) 0xFF;
                     write(output, meter);
+                    if (fullSize) {
+                        for (int size : new int[]{48, 47}) {
+                            assertArrayEquals(new byte[]{0, 1, 2, 0x27, 28}, DspFrameCodec.readFrame(input).payload());
+                            byte[] tail = java.util.Arrays.copyOf(new byte[]{1, 0, (byte)(size + 2), 0x24, 28}, size + 5);
+                            tail[41] = 3;
+                            tail[43] = 17;
+                            write(output, tail);
+                        }
+                    }
                     assertEquals(-1, input.read(), "Settings and raw writes must stop before transmission");
                 } catch (IOException error) {
                     throw new RuntimeException(error);
@@ -181,6 +190,13 @@ class DspControllerLifecycleTest {
                 if (fullSize) {
                     assertTrue(controller.state().crossover(DspChannel.IN_A).hasAnyValues());
                     assertTrue(controller.state().crossover(DspChannel.IN_A).highPass().bypass());
+                    var tone = controller.readStoredTestTone();
+                    assertEquals(3, tone.sourceRaw());
+                    assertEquals(17, tone.sineSelectorRaw());
+                    assertFalse(tone.writable());
+                    assertThrows(IOException.class, controller::readStoredTestTone);
+                    assertThrows(UnsupportedDspOperationException.class, () -> controller.setTestToneSource("off"));
+                    assertThrows(UnsupportedDspOperationException.class, () -> controller.setTestToneSineFrequencyRaw(17));
                     assertThrows(UnsupportedDspOperationException.class,
                             () -> controller.setCrossoverHighPass(DspChannel.OUT_2, 1000, CrossoverSlope.fromRaw(6), false));
                     assertThrows(UnsupportedDspOperationException.class,

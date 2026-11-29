@@ -79,7 +79,8 @@ public enum ClassicMeterOnlyProfile {
     public boolean allowsBlockRead(int block) {
         // Block 3 carries the InA link word for compact crossover transactions.
         return dynamicsBlocks.contains(block) || crossoverBlocks.contains(block)
-                || this == DSP408_V0104P && Dsp408V0104pSettings.blocks().contains(block)
+                || this == DSP408_V0104P && (Dsp408V0104pSettings.blocks().contains(block)
+                        || block == Dsp408V0104pSettings.TEST_TONE.blockIndex())
                 || !crossoverBlocks.isEmpty() && block == 3;
     }
 

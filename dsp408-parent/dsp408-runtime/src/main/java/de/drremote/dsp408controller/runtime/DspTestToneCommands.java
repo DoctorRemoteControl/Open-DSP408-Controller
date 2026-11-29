@@ -23,8 +23,8 @@ final class DspTestToneCommands {
     }
 
     TestToneDto read() throws IOException {
-        var settings = controller.readCompactTestTone();
-        return new TestToneDto(settings.sourceRaw(), settings.sineSelectorRaw(), SINE_FREQUENCIES);
+        var settings = controller.readStoredTestTone();
+        return new TestToneDto(settings.sourceRaw(), settings.sineSelectorRaw(), SINE_FREQUENCIES, settings.writable());
     }
 
     RawTxDto setSource(String source) throws Exception {

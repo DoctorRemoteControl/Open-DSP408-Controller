@@ -9,6 +9,8 @@ import de.drremote.dsp408controller.core.protocol.DspChannel;
 
 /** Crossover and dynamics records verified for readback on DSP408 V0104P. */
 public final class Dsp408V0104pSettings {
+    public static final TestToneReadSpec TEST_TONE = new TestToneReadSpec(0x1C, 36, 38);
+    public static final int FINAL_BLOCK_SIZE = 48;
     private static final int BLOCK_SIZE = ClassicMeterOnlyProfile.BLOCK_DATA_SIZE;
     private static final int CROSSOVER_SIZE = 6;
     private static final List<Integer> BLOCKS = Arrays.stream(DspChannel.values())

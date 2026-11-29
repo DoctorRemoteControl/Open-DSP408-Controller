@@ -22,7 +22,7 @@ for the scope of the physical tests.
 | `DSP408 V0104` | Live meters and firmware-gated settings reads and writes | Live meters and settings reads |
 | `FIR408 V0113P` | Live meters and firmware-gated settings reads and writes | Live meters and settings reads |
 | DSP204 and DSP206 V0104 / V0104P | Live meters and crossover reads. Checked crossover edits on independent channels. | Live meters and crossover reads |
-| `DSP408 V0104P` | Live meters and read-only crossover and dynamics | Live meters and read-only crossover and dynamics |
+| `DSP408 V0104P` | Live meters and read-only crossover, dynamics and test tone | Live meters and read-only crossover, dynamics and test tone |
 
 The controller selects its catalog from the device identity.
 [DSP408 V0104](dsp408-parent/docs/protocol-spec/DspLib-408.json) parameter
@@ -78,6 +78,8 @@ compressors and limiters. Crossover values are read at connection time, and
 individual dynamics queries read fresh settings. The profile keeps the
 `METER_ONLY` cache phase and rejects settings writes. The original ARM
 firmware confirmed the configuration positions and replies in emulation.
+The **Test tone** panel reads the stored source and sine frequency over LAN
+and USB. It presents both values as read-only.
 
 Over TCP on DSP204 and DSP206 V0104/V0104P, the browser's **Test tone**
 panel reads the global source and sine frequency. It applies changes on

@@ -84,7 +84,7 @@ is needed. See [headless server](../../docs/HEADLESS-SERVER.md) for managed setu
 - `POST /api/v1/channels/{channelId}/compressor`
 - `GET /api/v1/channels/{outputId}/limiter`
 - `POST /api/v1/channels/{channelId}/limiter`
-- `GET /api/v1/test-tone` (DSP204 and DSP206 LAN)
+- `GET /api/v1/test-tone` (DSP204 and DSP206 LAN, DSP408 V0104P LAN and USB)
 - `POST /api/v1/test-tone/source`
 - `POST /api/v1/test-tone/sine`
 - `POST /api/v1/test-tone/off`
@@ -110,7 +110,9 @@ generator and restore the input path.
 
 `GET /api/v1/test-tone` reads the stored source and sine selector from the
 connected DSP. It returns `sourceRaw`, `sineSelectorRaw` and the frequency
-list `sineFrequenciesHz` in selector order. Invalid stored words are
+list `sineFrequenciesHz` in selector order, plus the `writable` flag.
+On DSP408 V0104P the browser shows the read-only values, and the GET
+response sets `writable` to `false` over LAN and USB. Invalid stored words are
 returned as raw values. In a multi-device server, use
 `/api/v1/dsps/{dspId}/test-tone` and the corresponding device-specific
 write paths.

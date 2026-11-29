@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
@@ -1033,6 +1034,18 @@ public final class DspController {
 		requireOutputChannel(output);
 		enableTestTone(frequencyHz);
 	}
+
+    public record StoredTestTone(int sourceRaw, int sineSelectorRaw, boolean writable) { }
+
+    public StoredTestTone readStoredTestTone() throws IOException {
+        DspClient current = requireClient();
+        String firmware = reportedDeviceVersion();
+        boolean readOnly = "DSP408 V0104P".equals(firmware);
+        BooleanSupplier sessionCurrent = () -> isCurrentCompactSession(current, firmware);
+        var settings = readOnly ? current.readDsp408V0104pTestTone(sessionCurrent)
+                : current.readCompactTestTone(firmware, sessionCurrent);
+        return new StoredTestTone(settings.sourceRaw(), settings.sineSelectorRaw(), !readOnly);
+    }
 
     public DspClient.CompactTestToneSettings readCompactTestTone() throws IOException {
         DspClient current = requireClient();

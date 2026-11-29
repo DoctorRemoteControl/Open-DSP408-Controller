@@ -45,9 +45,13 @@ class DspUsbClientTest {
             for (int block : Dsp408V0104pSettings.blocks()) {
                 assertEquals(50, client.readFullParameterBlockData(block).length);
             }
-            assertThrows(UnsupportedDspOperationException.class, () -> client.readFullParameterBlockData(28));
+            var tone = client.readDsp408V0104pTestTone(() -> true);
+            assertEquals(0x0103, tone.sourceRaw());
+            assertEquals(0x0111, tone.sineSelectorRaw());
+            assertThrows(UnsupportedDspOperationException.class,
+                    () -> client.writeVerifiedCompactTestTone(session.firmware, 0, null, () -> true));
             assertThrows(UnsupportedDspOperationException.class, () -> client.writeUsbOut8GainForReadback(-4, false));
-            assertEquals(26, session.sent.size()); // Three handshake requests and 23 setting blocks.
+            assertEquals(27, session.sent.size()); // Three handshake requests and 24 setting blocks.
             assertTrue(session.sent.subList(3, session.sent.size()).stream().allMatch(opcode -> opcode == 0x27));
         }
     }
@@ -174,7 +178,14 @@ class DspUsbClientTest {
                 reply[2] = (byte) (name.length + 1);
                 System.arraycopy(name, 0, reply, 4, name.length);
             } else if (payload[3] == 0x27) {
-                reply = java.util.Arrays.copyOf(new byte[]{1, 0, 52, 0x24, payload[4]}, 55);
+                int size = payload[4] == 28 ? 48 : 50;
+                reply = java.util.Arrays.copyOf(new byte[]{1, 0, (byte)(size + 2), 0x24, payload[4]}, size + 5);
+                if (payload[4] == 28) {
+                    reply[41] = 3;
+                    reply[42] = 1;
+                    reply[43] = 17;
+                    reply[44] = 1;
+                }
             }
             responses.accept(this, reply);
             return DspFrameCodec.encode(payload);

@@ -397,7 +397,7 @@
       "get": {
         "tags": ["test-tone"],
         "summary": "Read the stored global test tone settings",
-        "description": "Fresh, request-matched readback for DSP204 and DSP206 V0104 and V0104P over LAN. Unrecognized words are returned as raw values.",
+        "description": "Fresh, request-matched readback for DSP204 and DSP206 V0104 and V0104P over LAN, and for DSP408 V0104P over LAN and USB. DSP408 V0104P is read-only. Unrecognized words are returned as raw values.",
         "responses": {
           "200": {
             "description": "Stored source and sine selector, with supported frequencies indexed by selector.",
@@ -1256,11 +1256,12 @@
       },
       "TestToneDto": {
         "type": "object",
-        "required": ["sourceRaw", "sineSelectorRaw", "sineFrequenciesHz"],
+        "required": ["sourceRaw", "sineSelectorRaw", "sineFrequenciesHz", "writable"],
         "properties": {
           "sourceRaw": {"type": "integer", "minimum": 0, "maximum": 65535, "description": "Stored source; 0 analog, 1 pink noise, 2 white noise, 3 sine."},
           "sineSelectorRaw": {"type": "integer", "minimum": 0, "maximum": 65535},
-          "sineFrequenciesHz": {"type": "array", "items": {"type": "number"}, "minItems": 31, "maxItems": 31}
+          "sineFrequenciesHz": {"type": "array", "items": {"type": "number"}, "minItems": 31, "maxItems": 31},
+          "writable": {"type": "boolean", "description": "The active profile supports the checked test-tone write."}
         }
       },
       "ChannelDto": {
