@@ -109,7 +109,9 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     for(const op of Object.keys(scalars)){
       write_channels['--set-'+op]=readOnly?[]:session.channels.filter(c=>{
         const cap=session.capability(c.id,op);
-        return cap?.writable&&session.recognizedControl(op)&&(!(session.requiresVerification||preferences?.getItem('dsp408.verify')==='on')||cap.readbackSupported);
+        const checkedUsbGain=op==='gain'&&session.selectedDevice?.transport==='usb'&&
+          session.capabilities?.deviceVersion==='FIR408 V0113P'&&session.capabilities?.usbProcessingWritable;
+        return cap?.writable&&(!checkedUsbGain||session.independent(c.id))&&session.recognizedControl(op)&&(!(session.requiresVerification||preferences?.getItem('dsp408.verify')==='on')||cap.readbackSupported);
       }).map(c=>physical(c.id));
     }
     write_channels['--set-name']=!readOnly&&session.capabilities?.channelNameWritable?[...inputs(),...outputs()]:[];

@@ -89,7 +89,11 @@ For example, -12.34 dB normalizes to -12.3 dB. With verification enabled, an
 unsupported readback fails before sending. On DSP408 V0104 and FIR408 V0113P
 over TCP, set `verify=false` for an ACK-only operation on a writable parameter.
 The compact DSP profiles always check readback. USB writes require
-`verify=true` and are available for FIR408 V0113P Out8 gain on Linux.
+`verify=true` and are available for independent FIR408 V0113P input and output gains on Linux. The controller
+checks the addressed gain word and both link banks before sending a single
+0x34 command. It confirms the ACK, the addressed setting and neighboring
+bytes from fresh blocks. Out8 has a physical bench capture. All twelve
+channel selectors and gain addresses have emulator coverage.
 
 Every runtime outcome contains `requestId`, `dspId`, channel and parameter,
 requested/normalized values, `status`, `acknowledged`, `transmitted`, optional

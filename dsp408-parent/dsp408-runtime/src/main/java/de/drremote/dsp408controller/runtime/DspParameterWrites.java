@@ -169,7 +169,7 @@ final class DspParameterWrites {
             if (!session.isCurrent()) {
                 return operation.reject("session_changed", "The DSP session changed before transmission.");
             }
-            return performCompact(operation, session, channel, parameter, precondition);
+            return performCheckedScalar(operation, session, channel, parameter, precondition, interactive);
         }
         if (!catalog.firmwareRecognized()) {
             return operation.reject("unsupported_firmware", "The DSP firmware identity is not recognized.");
@@ -188,6 +188,9 @@ final class DspParameterWrites {
             return operation.reject("session_changed", "The DSP session changed before transmission.");
         }
 
+        if (catalog.requiresWriteVerification()) {
+            return performCheckedScalar(operation, session, channel, parameter, precondition, interactive);
+        }
         // No physical work may occur between the comparison and this bound
         // session write. Competing participating writers share this transaction.
         precondition.run();
@@ -232,21 +235,25 @@ final class DspParameterWrites {
                 "The DSP acknowledged the write and fresh readback matches the normalized value.");
     }
 
-    private ParameterWriteResultDto performCompact(Operation operation, DspParameterSession session, DspChannel channel,
-                                                  DspParameter parameter, Runnable precondition) throws IOException {
+    private ParameterWriteResultDto performCheckedScalar(Operation operation, DspParameterSession session, DspChannel channel,
+                                                  DspParameter parameter, Runnable precondition, boolean interactive) throws IOException {
         DspParameterReading readback;
         try {
-            readback = session.writeVerifiedCompactScalar(channel, parameter, operation.request.value(), () -> {
+            Runnable beforeSend = () -> {
                 precondition.run();
                 operation.attempted = true;
-            }, () -> operation.acknowledged = true);
+            };
+            Runnable afterAck = () -> operation.acknowledged = true;
+            readback = session.catalog().requiresWriteVerification()
+                    ? session.writeVerifiedUsbGain(channel, operation.request.value(), interactive, beforeSend, afterAck)
+                    : session.writeVerifiedCompactScalar(channel, parameter, operation.request.value(), beforeSend, afterAck);
         } catch (UnsupportedDspOperationException unsupported) {
             return operation.reject("unsupported_parameter", unsupported.getMessage());
         }
         operation.readback = new ParameterReadbackDto(readback.value(), String.format(Locale.ROOT, "%02X", readback.blockIndex()),
                 readback.receiveRevision(), readback.observedAtEpochMs());
         return operation.result(ParameterWriteStatus.VERIFIED, Boolean.TRUE, null,
-                "The DSP acknowledged the compact write and confirmed the setting and link bank.");
+                "The DSP acknowledged the write and confirmed the setting and channel links.");
     }
 
     private static final class Operation {

@@ -58,7 +58,7 @@ without editing. [Channel link guide](docs/CHANNEL-LINK-EDITOR.md)
 | `DSP408 V0104` | Live meters, settings reads, firmware-gated writes and checked link edits | Live meters, settings reads, link readback and checked PEQ, input gate, output compressor and limiter edits |
 | `DSP408 V0104P` | Live meters, crossover, dynamics and test-tone readback, and checked link edits | Live meters and readback for crossover, dynamics, test tone and links |
 | DSP204 and DSP206 V0104 / V0104P | Live meters, restricted settings reads and checked edits for supported controls, including channel links | Live meters and reads for crossover and channel links |
-| `FIR408 V0113P` | Live meters, settings reads, firmware-gated writes and link readback | Live meters, settings reads, link readback and checked PEQ, input gate, input compressor and output limiter edits. Linux also supports verified Out8 gain writes. |
+| `FIR408 V0113P` | Live meters, settings reads, firmware-gated writes and link readback | Live meters, settings reads, link readback and checked PEQ, input gate, input compressor and output limiter edits. Linux also supports verified gain on independent InA–InD and Out1–Out8 channels. |
 | `FIR408 V0115P` | Editor-scale meters, channel link reads and checked link group edits. Link edits have their own firmware gate. | Editor-scale meters and channel link reads |
 | `4x4MINI V010` and `4x4MINIPRO V010` | USB HID connection required | Live meters, stored channel settings, output crossover and link readback. A verified Linux HID endpoint also supports creating and dissolving channel link groups with readback. |
 

@@ -14,9 +14,12 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
 import java.util.function.ToIntFunction;
 import java.util.function.UnaryOperator;
 
+import de.drremote.dsp408.usb.hid.DspUsbTransport;
+import de.drremote.dsp408controller.core.library.DspFieldLocation;
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
 import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
 import de.drremote.dsp408controller.core.library.CompactCrossoverRecord;
@@ -655,6 +658,53 @@ public final class DspClient implements Closeable {
                 && session.supportsProcessingWrites();
     }
 
+    public boolean supportsVerifiedUsbGain() {
+        return "FIR408 V0113P".equals(handshakeDeviceVersion) && DspUsbTransport.supportsOut8GainOnHost()
+                && supportsUsbProcessingWrites();
+    }
+
+    /** Return the addressed gain block only after the ACK, both link banks and neighboring bytes match. */
+    public byte[] writeVerifiedUsbGain(DspFieldLocation gain, double db,
+            boolean interactive, BooleanSupplier sessionCurrent, IntConsumer beforeSend,
+            Runnable afterAck) throws IOException {
+        synchronized (compactWriteLock) {
+            if (!Double.isFinite(db) || db < -60 || db > 12) throw new IllegalArgumentException("Gain outside valid range");
+            var layout = DspChannelLinkLayout.FIR;
+            var channel = gain.channel();
+            int address = gain.blockIndex() * 50 + gain.dataOffset();
+            if (!supportsVerifiedUsbGain() || address != layout.address.applyAsInt(channel) - 6) {
+                throw new UnsupportedDspOperationException("Checked gain requires the FIR408 V0113P USB gain mapping");
+            }
+            var current = settingsSession("FIR408 V0113P", connectionGeneration, sessionCurrent);
+            var channels = layout.channels();
+            var selectors = linkSelectors(channels, layout);
+            selectors.add(gain.blockIndex());
+            var expected = readDsp408SettingsBlocks(selectors, current, layout);
+            var links = describeDsp408Links(channels, expected, layout);
+            var target = links.get(channel.index());
+            if (links.stream().anyMatch(link -> link.owner() == null)
+                    || target.owner() != channel || !target.members().equals(List.of(channel))) {
+                throw new UnsupportedDspOperationException("Gain edits require valid link banks and an independent channel");
+            }
+            byte[] block = expected.get(gain.blockIndex());
+            int currentWord = CompactCrossoverRecord.readWord(block, gain.dataOffset());
+            if (currentWord > 400) throw new UnsupportedDspOperationException("Stored FIR gain exceeds its valid range");
+            byte[] payload = DspProtocol.buildGain(channel.index(), db);
+            block[gain.dataOffset()] = payload[5];
+            block[gain.dataOffset() + 1] = payload[6];
+            beforeSend.accept(currentWord);
+            commandDispatcher.requestUsbProcessing(payload, current, interactive);
+            afterAck.run();
+            var actual = readDsp408SettingsBlocks(selectors, current, layout);
+            for (int selector : selectors) {
+                if (!Arrays.equals(expected.get(selector), actual.get(selector))) {
+                    throw new IOException("FIR gain or neighboring settings changed in addressed block " + selector);
+                }
+            }
+            return actual.get(gain.blockIndex());
+        }
+    }
+
     public Map<Integer, byte[]> readUsbProcessingBlocks(Set<Integer> selectors, BooleanSupplier current) throws IOException {
         if (!supportsUsbProcessingWrites()) throw new UnsupportedDspOperationException("USB processing unavailable");
         var firmware = handshakeDeviceVersion;
@@ -664,7 +714,7 @@ public final class DspClient implements Closeable {
 
     public void writeUsbProcessingForReadback(byte[] payload, BooleanSupplier current) throws IOException {
         if (!supportsUsbProcessingWrites()) throw new UnsupportedDspOperationException("USB processing unavailable");
-        commandDispatcher.requestUsbProcessing(payload, settingsSession(handshakeDeviceVersion, connectionGeneration, current));
+        commandDispatcher.requestUsbProcessing(payload, settingsSession(handshakeDeviceVersion, connectionGeneration, current), false);
     }
 
     /** Low-level USB gain send. The caller must verify the ACKed value with a fresh readback. */

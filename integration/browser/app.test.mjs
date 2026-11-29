@@ -122,3 +122,24 @@ test('FIR USB channel view applies the reviewed output limiter ratio, timing and
   assert.deepEqual(api.posts().map(r=>r.body),[{band:0,revision:'original-out8',
     values:{thresholdDb:-7,ratio:7,attackMs:5,releaseMs:100,kneeDb:1}}]);
 });
+
+test('direct FIR USB overview applies InB gain with readback and locks grouped outputs',async t=>{
+  const {api,page}=await visit(t,{setup(api){
+    const d=api.devices.main;d.transport='usb';d.firmware='FIR408 V0113P';d.usbProcessing={};
+    d.links=d.channels.map(c=>({channelId:c.id,ownerId:c.id,memberIds:[c.id]}));
+    for(const row of d.links.slice(-2)){row.ownerId='out7';row.memberIds=['out7','out8'];}
+  }});
+  await ready(page);
+  const input=page.locator(strip('InB'));
+  await input.locator('.strip-disclosure').click();
+  await input.locator('input[type=range]').fill('-7.2');
+  const posted=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/parameters/write'));
+  await input.locator('.apply').click();
+  assert.equal((await (await posted).json()).status,'VERIFIED');
+  assert.deepEqual(api.posts().map(r=>[r.body.channelId,r.body.value,r.body.verify]),[['inb',-7.2,true]]);
+  assert.match(api.posts()[0].ifMatch,/^"fixture-main-1\.\d+"$/);
+  assert.match(api.posts()[0].requestKey,/^[0-9a-f]{32}$/);
+  const grouped=page.locator(strip('Out8'));
+  await grouped.locator('.strip-disclosure').click();
+  assert.equal(await grouped.locator('input[type=range]').isEnabled(),false);
+});

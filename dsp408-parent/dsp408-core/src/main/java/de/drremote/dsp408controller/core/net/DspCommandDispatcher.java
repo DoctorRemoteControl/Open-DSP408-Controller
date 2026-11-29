@@ -122,8 +122,8 @@ final class DspCommandDispatcher implements DspPayloadTransport {
         return requestCaptured(payload, false, false, current, RequestScope.STANDARD, WriteRoute.STANDARD);
     }
 
-    byte[] requestUsbProcessing(byte[] payload, BooleanSupplier current) throws IOException {
-        return requestCaptured(payload, false, false, current, RequestScope.STANDARD, WriteRoute.USB_PROCESSING);
+    byte[] requestUsbProcessing(byte[] payload, BooleanSupplier current, boolean interactive) throws IOException {
+        return requestCaptured(payload, interactive, false, current, RequestScope.STANDARD, WriteRoute.USB_PROCESSING);
     }
 
     byte[] requestUsbOut8Gain(byte[] payload, boolean interactive) throws IOException {

@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import de.drremote.dsp408.protocol.DecodedFrame;
@@ -16,6 +17,7 @@ import de.drremote.dsp408.usb.hid.DspUsbTransport;
 import de.drremote.dsp408controller.core.library.DspLibraryLoader;
 import de.drremote.dsp408controller.core.net.MiniUsbFixture;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
+import de.drremote.dsp408controller.core.state.DspState;
 
 class UsbProcessingSettingsTest {
     @ParameterizedTest
@@ -82,8 +84,48 @@ class UsbProcessingSettingsTest {
         }
     }
 
+    @Test
+    void firGainRequiresTheAddressedIndependentChannelAndTheReviewedValue() throws Exception {
+        var peer = new Peer(true);
+        try (var client = MiniUsbFixture.clientFor(peer)) {
+            client.connect();
+            var catalog = new DspParameterCatalog(DspLibraryLoader.loadFir408(), peer.firmware, true, true, true);
+            var state = new DspState();
+            var session = new DspParameterSession(client, catalog, state, new Object(), action -> { action.run(); return true; });
+            for (var channel : DspChannel.values()) {
+                double target = -6 + channel.index() / 10.0;
+                int raw = 220 + channel.index();
+                var confirmed = session.writeVerifiedUsbGain(channel, target, true, () -> {}, () -> {});
+                assertEquals(target, (Double) confirmed.value(), 1e-9);
+                assertTrue(confirmed.receiveRevision() > 0);
+                assertEquals("00010434%02x%02x00".formatted(channel.index(), raw), peer.lastPayload);
+                assertEquals(Peer.GAIN_ADDRESSES[channel.index()] / 50, confirmed.blockIndex());
+            }
+            var selected = DspChannel.IN_B;
+            peer.config[Peer.GAIN_ADDRESSES[1]] = 20;
+            assertThrows(UnsupportedDspOperationException.class, () ->
+                    session.writeVerifiedUsbGain(selected, -5d, false, () -> {}, () -> {}));
+            assertEquals(12, peer.writes);
+            assertThrows(IllegalStateException.class, () -> session.writeVerifiedUsbGain(selected, -4d, false,
+                    () -> { throw new IllegalStateException("Stale revision"); }, () -> {}));
+            peer.linkLastOutputs();
+            assertThrows(UnsupportedDspOperationException.class, () ->
+                    session.writeVerifiedUsbGain(DspChannel.OUT_8, -5d, false, () -> {}, () -> {}));
+            assertEquals(12, peer.writes);
+            peer.ignoreWrite = true;
+            assertThrows(IOException.class, () -> session.writeVerifiedUsbGain(selected, -4d, false, () -> {}, () -> {}));
+            assertEquals(13, peer.writes);
+            peer.ignoreWrite = false;
+            peer.corruptLinkAfterGain = true;
+            assertThrows(IOException.class, () -> session.writeVerifiedUsbGain(selected, -4d, false, () -> {}, () -> {}));
+            assertEquals(14, peer.writes);
+        }
+    }
+
     /** Synthetic addressed USB replies. Firmware layout addresses are independent of the Java catalogs under test. */
     private static final class Peer implements DspUsbTransport {
+        static final int[] GAIN_ADDRESSES = {146, 284, 422, 560, 668, 776, 884, 992, 1100, 1208, 1316, 1424};
+        boolean corruptLinkAfterGain;
         final boolean fir;
         final String firmware;
         final byte[] config;
@@ -125,6 +167,12 @@ class UsbProcessingSettingsTest {
             writes++;
             lastPayload = HexFormat.of().formatHex(payload);
             if (!ignoreWrite) switch (payload[3]) {
+                case 0x34 -> {
+                    assertTrue(fir);
+                    int channel = Byte.toUnsignedInt(payload[4]);
+                    System.arraycopy(payload, 5, config, GAIN_ADDRESSES[channel], 2);
+                    if (corruptLinkAfterGain) config[outputLinks(0)] = 0;
+                }
                 case 0x33 -> {
                     System.arraycopy(payload,6,config,fir ? 1408 : 1376,6);
                     config[fir ? 1459 : 1435] = payload[12];

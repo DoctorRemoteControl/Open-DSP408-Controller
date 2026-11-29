@@ -18,14 +18,20 @@ import de.drremote.dsp408controller.core.protocol.DspChannel;
 class DspParameterCatalogTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void usbOnlyOffersVerifiedOut8GainOnSupportedHosts(boolean gainWritesSupported) {
+    void usbOffersOnlyMappedFirGainOnSupportedHosts(boolean gainWritesSupported) {
         var usb = new DspParameterCatalog(DspLibraryLoader.loadFir408(), "FIR408 V0113P", true, true,
                 gainWritesSupported);
         var out8Gain = usb.capability(DspChannel.OUT_8, DspParameter.GAIN);
         assertEquals(gainWritesSupported, out8Gain.writable());
         assertEquals(gainWritesSupported ? "observed" : "unavailable", out8Gain.writeEvidence());
         assertTrue(out8Gain.readbackSupported());
-        assertFalse(usb.capability(DspChannel.OUT_7, DspParameter.GAIN).writable());
+        int[] addresses = {146,284,422,560,668,776,884,992,1100,1208,1316,1424};
+        for (var channel : DspChannel.values()) {
+            assertEquals(gainWritesSupported, usb.capability(channel, DspParameter.GAIN).writable(), channel.toString());
+            var location = usb.readLocation(channel, DspParameter.GAIN);
+            assertEquals(addresses[channel.index()], 50 * location.blockIndex() + location.dataOffset());
+            assertFalse(usb.capability(channel, DspParameter.MUTE).writable());
+        }
         assertFalse(usb.capability(DspChannel.OUT_8, DspParameter.MUTE).writable());
         var classic = new DspParameterCatalog(DspLibraryLoader.loadDefault(), "DSP408 V0104", true, true,
                 gainWritesSupported);

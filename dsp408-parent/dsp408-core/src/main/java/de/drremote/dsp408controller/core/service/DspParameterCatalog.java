@@ -142,7 +142,7 @@ public final class DspParameterCatalog {
         boolean readMapped = parameter == DspParameter.MUTE
                 ? DspMuteReadEvidence.supports(library, channel, deviceVersion) : readLocation(channel, parameter) != null;
         boolean usbWriteVerified = usbGainWritesSupported && DspUsbTransport.OUT8_GAIN_FIRMWARE.equals(deviceVersion)
-                && channel == DspChannel.OUT_8 && parameter == DspParameter.GAIN;
+                && parameter == DspParameter.GAIN;
         boolean compactScalar = supportsCompactScalar(channel, parameter);
         boolean writable = connected && (compactScalar || recognized && writeMapped && (!usb || usbWriteVerified && readMapped));
         boolean inferredRead = (parameter == DspParameter.MUTE && library.hasFirFeatures())
@@ -155,7 +155,7 @@ public final class DspParameterCatalog {
                 : meterOnly ? "This parameter is unavailable on the restricted session"
                 : !recognized ? "Firmware identity and library are not a recognized profile"
                 : usb && !usbGainWritesSupported ? "USB writes are unavailable on this host"
-                : usb && !usbWriteVerified ? "USB write mapping is available for FIR408 V0113P Out8 gain"
+                : usb && !usbWriteVerified ? "USB scalar writes are available for FIR408 V0113P gain"
                 : !writeMapped ? "Write mapping is not confirmed"
                 : !readMapped ? "Readback mapping is not confirmed for this channel" : null;
         return switch (parameter) {
@@ -171,7 +171,10 @@ public final class DspParameterCatalog {
     }
 
     private String writeEvidence(DspChannel channel, DspParameter parameter, boolean usbWriteVerified) {
-        if (usb) return usbWriteVerified ? "observed" : "unavailable";
+        if (usb) {
+            if (!usbWriteVerified) return "unavailable";
+            return channel == DspChannel.OUT_8 ? "observed" : "observed_layout_with_linear_channel_mapping";
+        }
         if (library.hasFirFeatures()) return "observed_layout_with_linear_channel_mapping";
         if (parameter == DspParameter.DELAY) {
             return channel == DspChannel.IN_A || channel == DspChannel.OUT_8 ? "observed" : "inferred_linear_channel_mapping";

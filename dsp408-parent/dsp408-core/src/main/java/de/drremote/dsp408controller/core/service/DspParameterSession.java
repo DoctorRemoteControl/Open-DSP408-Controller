@@ -73,17 +73,34 @@ public final class DspParameterSession {
             write(channel, parameter, value, interactive);
             return;
         }
-        var capability = catalog.capability(channel, parameter);
-        if (!capability.writable() || !capability.readbackSupported()) {
-            throw new UnsupportedDspOperationException("USB write requires the verified Out8 gain mapping");
+        if (parameter != DspParameter.GAIN) throw new UnsupportedDspOperationException("USB requires a verified gain mapping");
+        writeVerifiedUsbGain(channel, value, interactive, () -> {}, () -> {});
+    }
+
+    public DspParameterReading writeVerifiedUsbGain(DspChannel channel, Object value, boolean interactive,
+                                                     Runnable beforeSend, Runnable afterAck) throws IOException {
+        if (!catalog.requiresWriteVerification() || !catalog.capability(channel, DspParameter.GAIN).writable()) {
+            throw new UnsupportedDspOperationException("Checked gain requires the FIR408 V0113P USB profile");
         }
-        double normalized = (Double) catalog.normalize(parameter, value);
-        requireCurrent();
-        try {
-            client.writeUsbOut8GainForReadback(normalized, interactive);
-        } catch (IllegalStateException error) {
-            throw new IOException("Captured DSP connection is no longer available", error);
-        }
+        var location = catalog.readLocation(channel, DspParameter.GAIN);
+        double normalized = (Double) catalog.normalize(DspParameter.GAIN, value);
+        requireConnectedSession();
+        Double reviewed = state.channel(channel).gainDb();
+        var data = client.writeVerifiedUsbGain(location, normalized, interactive, this::isCurrent, raw -> {
+            if (reviewed != null && DspCodecRegistry.gain().doubleToRaw(reviewed) != raw) {
+                guard.run(() -> state.markGainFromDevice(channel, DspCodecRegistry.gain().rawToDouble(raw), "USB gain readback"));
+                throw new UnsupportedDspOperationException("Stored gain changed. Review its current value before editing.");
+            }
+            beforeSend.run();
+        }, afterAck);
+        DspState.ReceivedBlock[] confirmed = new DspState.ReceivedBlock[1];
+        if (!guard.run(() -> {
+            state.storeBlock(location.blockIndex(), data);
+            state.markGainFromDevice(channel, normalized, "USB gain readback");
+            confirmed[0] = state.receivedBlock(location.blockIndex());
+        })) throw stale();
+        return new DspParameterReading(normalized, location.blockIndex(), confirmed[0].receiveRevision(),
+                confirmed[0].observedAtEpochMs());
     }
 
     private void write(DspChannel channel, DspParameter parameter, Object value, boolean interactive) throws IOException {
@@ -357,7 +374,7 @@ public final class DspParameterSession {
         DspState.ReceivedBlock snapshot = readFreshBlock(block, interactive);
         byte[] data = snapshot.data();
         if (catalog.requiresWriteVerification() && capability.writable() && data.length != BLOCK_DATA_BYTES) {
-            throw new IOException("USB Out8 gain readback requires a complete 50-byte FIR408 block");
+            throw new IOException("USB gain readback requires a complete 50-byte FIR408 block");
         }
         Object value = decode(channel, parameter, location, mute, data);
         return new DspParameterReading(value, block, snapshot.receiveRevision(), snapshot.observedAtEpochMs());
