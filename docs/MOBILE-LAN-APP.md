@@ -79,8 +79,9 @@ reload it before applying a new draft.
 
 In **Crossovers**, select a FIR408 V0113P output to read its signal path.
 In IIR mode, edit the high-pass or low-pass cutoff and slope independently.
-Switching to FIR checks the processor's shared tap budget. In FIR mode,
-**Read FIR generator** displays the stored filter type, window, cutoffs and taps.
+In IIR mode, **FIR generator** opens the stored FIR settings while IIR stays active.
+Choose **Read FIR generator** to see the filter type, window, cutoffs and taps.
+Switching the signal path to FIR checks the processor's shared tap budget.
 Each edit uses the control revision shown when its form was read. Reopen the
 view to review another form after a change advances that revision.
 

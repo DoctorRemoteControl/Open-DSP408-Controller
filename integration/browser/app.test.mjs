@@ -166,6 +166,13 @@ test('FIR USB crossover verifies the edited IIR pass and FIR mode and reads the 
   await page.locator('#nav-crossover').click();
   await page.locator('button[aria-controls=crossover-editor-Out5]').click();
   const panel=page.locator('#crossover-editor-Out5'), pass=panel.locator('form[data-op=crossover]').first();
+  const standby=panel.getByRole('button',{name:'FIR generator',exact:true});
+  await standby.click();
+  await panel.getByRole('button',{name:'Read FIR generator'}).click();
+  await panel.getByText('512',{exact:true}).first().waitFor();
+  assert.equal(await panel.locator('form[data-op=fir-mode] select').inputValue(),'iir');
+  assert.equal(await pass.isVisible(),true);assert.deepEqual(api.posts(),[]);
+  await standby.click();
   await pass.locator('input').first().fill('220');
   const edited=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/usb-processing/out5/crossover'));
   await pass.locator('button[type=submit]').click();
