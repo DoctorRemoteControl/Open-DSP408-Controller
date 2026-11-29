@@ -1,0 +1,8 @@
+{
+  "files.readonlyInclude": {
+    "dsp408-parent/dsp408-http/src/main/resources/web/console/*": true
+  },
+  "files.readonlyExclude": {
+    "dsp408-parent/dsp408-http/src/main/resources/web/console/console-adapter.js": true
+  }
+}

@@ -67,15 +67,23 @@ The packaged server uses the persistent registry and device auto-connect setting
 
 ## Update the packaged UI
 
-Keep edits to the shared screens in the independent `dsp408-console-ui` repository. From the
-Controller root, import a chosen commit and verify the manifest with the same exporter.
+Edit DSP screens, styles and translations in `web/` of
+[`DoctorRemoteControl/dsp408-console-ui`](https://github.com/DoctorRemoteControl/dsp408-console-ui).
+Set `UI_CHECKOUT` to that checkout and `UI_REVISION` to the chosen commit.
+From the Controller root, export and check the snapshot.
 
 ```sh
 python3 "$UI_CHECKOUT/tools/export_console.py" dsp408-parent/dsp408-http/src/main/resources/web/console --ref "$UI_REVISION"
 python3 "$UI_CHECKOUT/tools/export_console.py" dsp408-parent/dsp408-http/src/main/resources/web/console --ref "$UI_REVISION" --check
 ```
 
-The `console-adapter.js` beside the snapshot maps the shared operations to the Controller API.
-The installed HTTP bundle contains the UI, translations, adapter and hashes for offline use.
+The exporter owns the files listed in `console-ui.json`. VS Code opens these files and
+the manifest read-only. The Maven test for `dsp408-http` checks the names and SHA-256
+digests using only the Controller checkout.
+
+Java owns `console/console-adapter.js` and the `model.mjs`, `processing.mjs` and
+`links.mjs` modules one directory up. Together they map the shared operations to
+the native API. Device management lives in `registry.html` and `registry.mjs`.
+The installed HTTP bundle contains all of these resources for offline use.
 Run `npm run test:web` for the session and adapter, and `npm run test:browser` for the shared
 entry point against controlled HTTP fixtures. Set `DSP408_BROWSER_BIN` to use an installed Chromium.

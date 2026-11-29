@@ -106,6 +106,10 @@ repository path should be outside both source checkouts. The default LAN build
 uses the companion source and Maven Central dependencies. A normal local build
 can omit `MAVEN_OPTS` to use Maven's default repository.
 
+The HTTP module's Maven tests verify the bundled console against its SHA-256 manifest.
+Edit shared screens and translations in `DoctorRemoteControl/dsp408-console-ui/web/`.
+The Controller owns the Java API adapter and device registry. [Update the packaged UI](docs/MOBILE-LAN-APP.md#update-the-packaged-ui)
+
 Each Controller bundle manifest records `DSP408-Source-Revision`,
 `DSP408-Source-Dirty`, `DSP408-Protocol-Revision` and `DSP408-Protocol-Dirty`.
 The script derives full revisions and dirty states from the actual checkouts,

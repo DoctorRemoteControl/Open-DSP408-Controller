@@ -148,7 +148,7 @@ hardware.
 
 ## Packaged mobile browser check
 
-The harness also verifies the packaged `/app/` HTML, CSS, modules and icon,
+The harness also verifies the packaged `/app/` HTML, CSS, modules and UI manifest,
 including MIME, CSP and nosniff headers. Its interactive HTTP check sends an
 ACK-only command, repeats its request key and requires exactly one wire write
 and zero automatic block reads. Foreign-Origin writes fail before effects.
