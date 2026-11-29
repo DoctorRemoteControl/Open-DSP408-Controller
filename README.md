@@ -18,13 +18,13 @@ for the scope of the physical tests.
 
 ## Firmware profiles
 
-| Identity | TCP | USB HID |
+| Identity | TCP | USB HID reads |
 | --- | --- | --- |
 | `DSP408 V0104` | Live meters and firmware-gated settings reads and writes | Live meters and settings reads |
 | `FIR408 V0113P` | Live meters and firmware-gated settings reads and writes | Live meters and settings reads |
 | DSP204 and DSP206 V0104 / V0104P | Live meters and crossover reads. Checked crossover edits on independent channels. | Live meters and crossover reads |
 | `DSP408 V0104P` | Live meters and read-only crossover, dynamics and test tone | Live meters and read-only crossover, dynamics and test tone |
-| `4x4MINI V010` and `4x4MINIPRO V010` | Unavailable | Live meters, stored channel settings and checked link edits |
+| `4x4MINI V010` and `4x4MINIPRO V010` | Unavailable | Live meters and read-only channel settings |
 
 The controller selects its catalog from the device identity.
 [DSP408 V0104](dsp408-parent/docs/protocol-spec/DspLib-408.json) parameter
@@ -53,10 +53,8 @@ The Controller reads gain, mute and polarity for every channel, plus output
 delay and crossover settings, on connection. Live meters use the device's
 digital editor scale and expose the shared input signal and clip indicators and
 the per-output compressor indicator. The settings cache reports `READ_ONLY`.
-Open **Channel links** in the browser to review, apply or resume a checked
-link edit. These profiles have been verified offline against firmware replies.
-[Mini USB meter and settings API](dsp408-parent/dsp408-http/README.md#runtime-meters) ·
-[Link editing](dsp408-parent/dsp408-http/README.md#dsp408-channel-links)
+Reconnect to reread stored settings. These profiles have been verified offline
+against firmware replies. [Mini USB meter and settings API](dsp408-parent/dsp408-http/README.md#runtime-meters)
 
 On DSP204 and DSP206 over TCP, the browser, shell crossover actions and
 `POST /api/v1/channels/{channelId}/crossover/hp` or `/lp` support checked
@@ -93,7 +91,7 @@ crossovers are read-only in the browser. **Compare output
 crossovers** reads the physical outputs and lets you choose the rows to display.
 [Crossover and link readback](dsp408-parent/dsp408-http/README.md#dsp408-crossover-readback)
 
-On **DSP204, DSP206 and DSP408 V0104/V0104P** and **FIR408 V0115P** over LAN, **Channel links**
+On **DSP408 V0104** and **FIR408 V0115P** over LAN, **Channel links**
 also creates and dissolves groups after a preview. Creating a group copies
 the lowest channel's processing settings to its new members, including FIR
 coefficients on the FIR408. Dissolving keeps each member's current settings.
