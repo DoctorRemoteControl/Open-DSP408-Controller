@@ -15,12 +15,19 @@ try {
  const channel=page.locator('.channel[data-channel="Out8"]');
  await page.waitForFunction(()=>document.querySelector('#connection')?.dataset.state==='online',null,{timeout:15000});
  await channel.locator('.strip-disclosure').click();
- await channel.locator('input[type=range]').fill('-12.3');
+ const gain=channel.locator('input[type=range]');
+ const current=Number(await gain.inputValue());
+ const target=current===-12.3?-12.4:-12.3;
+ await gain.fill(String(target));
  const started=performance.now();
- const response=page.waitForResponse(r=>r.url().endsWith('/writable/parameters/write'));
- await channel.locator('.apply').click();
- const raw=await response;
- assert.equal((await raw.json()).status,'ACKNOWLEDGED');
+ const [raw]=await Promise.all([
+  page.waitForResponse(r=>r.url().endsWith('/writable/parameters/write')&&r.request().method()==='POST'),
+  channel.locator('.apply').click()
+ ]);
+ const write=await raw.json();
+ assert.equal(write.status,'ACKNOWLEDGED');
+ assert.equal(write.channelId,'out8');
+ assert.equal(write.normalizedValue,target);
  result.timing=await raw.headerValue('Server-Timing');
  assert.match(result.timing,/backend;dur=/);
  await channel.getByText('Command accepted · Readback pending').waitFor();
