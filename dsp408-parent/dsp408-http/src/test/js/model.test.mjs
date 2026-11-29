@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DspSession, ApiError, HttpApi, fieldView, meterReading } from '../../main/resources/web/model.mjs';
+import { DspSession, ApiError, HttpApi, fieldView, globalInputIndicators, meterReading } from '../../main/resources/web/model.mjs';
 
 const clone = value => structuredClone(value);
 const channel = {id:'out8',displayName:'Out8',index:11,gainDb:-6,muted:false,phaseInverted:false,delayMs:20,
@@ -222,6 +222,37 @@ test('the existing FIR limiter flag remains visible on a confirmed sample',()=>{
  const envelope={connected:true,deviceVersion:'FIR408 V0113P',meters:{observedAtEpochMs:1000,rawPayloadConfirmedFromDevice:true,channels:[output]}};
  const reading=meterReading(envelope,'out1',1500);
  assert.equal(reading.value,-12);assert.equal(reading.editorScale,false);assert.equal(reading.limiting,true);
+});
+
+test('confirmed Mini input indicators are device-wide and expire with the sample',()=>{
+ const input={id:'ina',levelDb:-12,editorLevelDb:-12,levelConfirmedFromDevice:true,channelMappingConfirmed:true};
+ const envelope={connected:true,deviceVersion:'4x4MINI V010',meters:{observedAtEpochMs:1000,
+  rawPayloadConfirmedFromDevice:true,globalInputSignal:true,globalInputClip:false,channels:[input]}};
+ assert.deepEqual(globalInputIndicators(envelope,1500),{signal:true,clip:false});
+ assert.equal(meterReading(envelope,'ina',1500).value,-12);
+ assert.equal(meterReading(envelope,'ina',1500).clip,false);
+ assert.equal(globalInputIndicators(envelope,4000),null);
+ assert.equal(globalInputIndicators({...envelope,connected:false},1500),null);
+});
+
+test('a read-only settings session exposes only output crossover readback',()=>{
+ const {session}=fixture();
+ session.cache={phase:'READ_ONLY'};
+ session.channels=[{id:'ina',index:0},{id:'out1',index:4}];
+ assert.equal(session.canReadCrossover('out1'),true);
+ assert.equal(session.canReadCrossover('ina'),false);
+ assert.equal(session.canReadCrossover('out5'),false);
+ assert.equal(session.classicCrossoverEditsSupported,false);
+ assert.equal(session.linkReadSupported,false);
+});
+
+test('a new read-only configuration generation supersedes opened setting panels',async()=>{
+ const {session}=await ready();
+ session.cache={phase:'READ_ONLY',generation:1};
+ const before=session.settingsContext;
+ assert.notEqual(before,null);
+ session.cache={phase:'READ_ONLY',generation:2};
+ assert.notEqual(session.settingsContext,before);
 });
 
 test('FIR408 V0115P displays the editor level, derived clip and independent limiter flag',()=>{

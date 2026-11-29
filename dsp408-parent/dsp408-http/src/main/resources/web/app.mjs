@@ -1,4 +1,4 @@
-import { DspSession, LiveUpdates, fieldView, meterReading, gainValueAt, nextGainValue } from './model.mjs';
+import { DspSession, LiveUpdates, fieldView, globalInputIndicators, meterReading, gainValueAt, nextGainValue } from './model.mjs';
 import { installCrossover, installOutputComparison, installPresets, installChannelName, describeLink } from './settings.mjs';
 import { installTestTonePanel } from './test-tone.mjs';
 import { installLinkGroups } from './channel-links.mjs';
@@ -324,8 +324,9 @@ function renderCard(id) {
   const meterOnly=session.cache.phase==='METER_ONLY';
   query('.gain-section').hidden=meterOnly&&!session.capability(id,'gain')?.writable;
   query('.switches').hidden=meterOnly&&!session.capability(id,'mute')?.writable;
-  query('.delay-form').hidden=meterOnly&&!session.capability(id,'delay')?.writable;
-  query('.card-feedback').hidden=meterOnly&&!session.compactControls;
+  query('.delay-form').hidden=meterOnly&&!session.capability(id,'delay')?.writable
+    ||session.readOnlySettings&&!session.capability(id,'delay')?.readbackSupported;
+  query('.card-feedback').hidden=meterOnly&&!session.compactControls||session.readOnlySettings;
   query('.phase-toggle').hidden=meterOnly;
   const peq=query('.peq-editor');
   peq.hidden=channel?.compactPeqAvailable!==true||!session.connected||!session.snapshotHealthy;
@@ -405,13 +406,13 @@ function render() {
   text($('device-status'),session.actionBusy?'Working…':session.connected?'Connected':'Disconnected');
   $('device-status').className=session.connected?'ready':'';
   text($('firmware'),session.capabilities?.deviceVersion?msg`${session.capabilities.deviceVersion}`:'Not identified');
-  text($('snapshot-status'),meterOnly?(session.compactControls?'Live controls':classicReadback?'Read-only settings':'Read-only meters'):session.cache.phase==='READY'?'Ready':session.cache.phase==='STALE'?'Changed':session.cache.phase.toLowerCase());
+  text($('snapshot-status'),session.readOnlySettings?'Read-only settings':meterOnly?(session.compactControls?'Live controls':classicReadback?'Read-only settings':'Read-only meters'):session.cache.phase==='READY'?'Ready':session.cache.phase==='STALE'?'Changed':session.cache.phase.toLowerCase());
   $('snapshot-status').className=session.cache.ready?'ready':'stale';
   const connection=$('connection-button');text(connection,session.actionBusy?'Please wait…':session.connected?(session.uncertain&&session.compactLanProfile?'Reconnect':'Disconnect'):'Connect');
   connection.disabled=!device||!session.serverReachable||session.actionBusy||!!session.pending;
   connection.classList.toggle('disconnect',session.connected);
-  $('refresh-button').disabled=meterOnly||!session.connected||!session.serverReachable||session.actionBusy||!!session.pending;
-  $('verify-changes').closest('details').hidden=meterOnly;
+  $('refresh-button').disabled=meterOnly||session.readOnlySettings||!session.connected||!session.serverReachable||session.actionBusy||!!session.pending;
+  $('verify-changes').closest('details').hidden=meterOnly||session.readOnlySettings;
   $('verify-changes').checked=session.verifyChanges;
   $('verify-changes').disabled=session.requiresVerification||!!session.pending||session.actionBusy;
   text($('verification-description'),session.requiresVerification
@@ -420,8 +421,15 @@ function render() {
   let notice=session.error?{tone:'error',message:session.error}:session.notice;
   if(session.uncertain)notice={tone:'error',message:session.compactLanProfile?'Write outcome uncertain. Reconnect before another edit.':'Write outcome uncertain. Reconnect if disconnected, then Refresh before changing another value.'};
   if(!notice&&meterOnly)notice={tone:'notice',message:session.compactControls?'Gain, mute and delay changes are verified by the DSP.':classicReadback?'Live meters and stored settings are available in read-only mode.':'Live meters in read-only mode.'};
+  if(!notice&&session.readOnlySettings)notice={tone:'notice',message:'Live meters and stored settings are available in read-only mode.'};
   if(!notice&&session.connected&&session.capabilities&&!session.capabilities.firmwareRecognized)notice={tone:'notice',message:session.linkPlanStorageKey?'Channel link editing is available for this firmware over LAN.':'This firmware profile is not recognized. Monitoring is available; controls are disabled.'};
   $('notice').hidden=!notice;if(notice){text($('notice'),diagnostic(notice.message));$('notice').className=`notice ${notice.tone}`;}
+  const input=globalInputIndicators(session.meters?{...session.meters,
+    connected:session.connected&&session.serverReachable&&session.snapshotHealthy}:null);
+  const inputStatus=[input?.signal===true?'Input signal':input?.signal===false?'No input signal':null,
+    input?.clip===true?'Input clipping':null].filter(Boolean);
+  $('global-input-status').hidden=inputStatus.length===0;
+  if(inputStatus.length)text($('global-input-status'),together(inputStatus.map(word)));
   $('cache-note').hidden=session.cache.phase!=='STALE';
   text($('cache-note'),'Changes do not wait for a full synchronization. Refresh reads all device settings only when you request it.');
   renderTestTone();

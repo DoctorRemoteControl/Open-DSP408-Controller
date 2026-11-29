@@ -90,12 +90,14 @@ final class DspPresetManager {
     }
 
     RawTxDto load(int presetIndex, Runnable preflight) throws Exception {
+        settingsCache.requireClassicSettings();
         byte[] payload = DspProtocol.loadPreset(presetIndex);
         // Auto-Limit can hold its monitor while entering the settings transaction.
         if (controller.isConnected()) {
             invalidateAutoLimitUndo.run();
         }
         return transactions.withMetersPaused(() -> {
+            settingsCache.requireClassicSettings();
             preflight.run();
             if (controller.isConnected()) {
                 settingsCache.markStale("Preset recall may change the active settings.");
@@ -115,12 +117,14 @@ final class DspPresetManager {
     }
 
     PresetStoreResultDto store(String slotLabel, String name, Runnable preflight) throws Exception {
+        settingsCache.requireClassicSettings();
         int presetIndex = DspProtocol.parsePresetSlot(slotLabel);
         byte[] namePayload = DspProtocol.buildPresetName(name);
         byte[] storePayload = DspProtocol.storePreset(presetIndex);
         String normalizedName = decodeNamePayload(namePayload);
 
         String confirmedName = transactions.withMetersPaused(() -> {
+            settingsCache.requireClassicSettings();
             preflight.run();
             String version = controller.deviceVersion();
             if ("DSP408 V0104".equals(version)) {
@@ -185,6 +189,7 @@ final class DspPresetManager {
     }
 
     RawTxDto readName(int presetIndex) throws Exception {
+        settingsCache.requireClassicSettings();
         controller.readPresetName(presetIndex);
         return dtoMapper.rawTx(DspProtocol.readPresetName(presetIndex));
     }

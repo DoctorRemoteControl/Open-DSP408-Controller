@@ -48,30 +48,43 @@ final class DspSettingsCache {
         return status;
     }
 
+    SettingsCacheDto initializeConnected(BooleanSupplier sessionCurrent) throws Exception {
+        if (!controller.isMiniUsb() && !controller.isClassicMeterOnly()) {
+            return synchronize("connect", sessionCurrent);
+        }
+        synchronized (statusLock) {
+            ensureCurrent(invalidationEpoch, sessionCurrent);
+            boolean mini = controller.isMiniUsb();
+            String message = mini ? "Live meters and stored settings are available in read-only mode."
+                    : controller.parameterCatalog().compactScalarLanProfile()
+                            ? "The DSP is connected for meters and verified compact LAN controls."
+                            : "The DSP is connected for live meters.";
+            status = new SettingsCacheDto(mini ? "READ_ONLY" : "METER_ONLY", false, 0, 0,
+                    List.of(), null, null, generation.incrementAndGet(), message);
+            return status;
+        }
+    }
+
     SettingsCacheDto synchronize(String reason) throws Exception {
         return synchronize(reason, () -> true);
     }
 
     SettingsCacheDto synchronize(String reason, BooleanSupplier sessionCurrent) throws Exception {
+        requireClassicSettings();
         long requestedEpoch = invalidationEpoch;
         return transactions.withMetersPaused(
                 () -> synchronizeWithMetersStopped(reason, requestedEpoch, sessionCurrent));
     }
 
-    SettingsCacheDto beginMeterOnly(BooleanSupplier sessionCurrent) throws IOException {
-        synchronized (statusLock) {
-            ensureCurrent(invalidationEpoch, sessionCurrent);
-            String message = controller.parameterCatalog().compactScalarLanProfile()
-                    ? "The DSP is connected for meters and verified compact LAN controls."
-                    : "The DSP is connected for live meters.";
-            status = new SettingsCacheDto("METER_ONLY", false, 0, 0, List.of(), null, null,
-                    generation.incrementAndGet(), message);
-            return status;
+    void requireClassicSettings() throws UnsupportedDspOperationException {
+        if (controller.isMiniUsb()) {
+            throw new UnsupportedDspOperationException("The Mini USB profile exposes read-only settings.");
         }
     }
 
     private SettingsCacheDto synchronizeWithMetersStopped(
             String reason, long requestedEpoch, BooleanSupplier sessionCurrent) throws Exception {
+        requireClassicSettings();
         if (controller.isClassicMeterOnly()) {
             throw new UnsupportedDspOperationException("This classic firmware session supports meter reads only");
         }
@@ -224,7 +237,7 @@ final class DspSettingsCache {
                     "DISCONNECTED",
                     false,
                     previous.expectedBlockCount(),
-                    controller.state().cachedBlockIndices().size(),
+                    controller.isMiniUsb() ? 0 : controller.state().cachedBlockIndices().size(),
                     previous.missingBlockIndices(),
                     previous.startedAtEpochMs(),
                     previous.completedAtEpochMs(),

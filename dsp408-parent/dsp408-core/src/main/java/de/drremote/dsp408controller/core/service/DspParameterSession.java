@@ -9,6 +9,7 @@ import java.util.function.UnaryOperator;
 
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
 import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
+import de.drremote.dsp408controller.core.library.MiniUsbProfile;
 import de.drremote.dsp408controller.core.library.CompactCrossoverRecord;
 import de.drremote.dsp408controller.core.library.CompactScalar;
 import de.drremote.dsp408controller.core.library.DspFieldLocation;
@@ -339,6 +340,9 @@ public final class DspParameterSession {
         if (!capability.readbackSupported()) {
             throw new UnsupportedDspOperationException("Readback mapping is not confirmed for this captured firmware and channel");
         }
+        if (catalog.miniUsbProfile()) {
+            return readMiniScalar(channel, parameter);
+        }
         DspFieldLocation location = parameter == DspParameter.MUTE ? null : catalog.readLocation(channel, parameter);
         MuteReadSpec mute = catalog.library().muteReadSpec();
         int block = parameter == DspParameter.MUTE ? mute.blockIndex() : location.blockIndex();
@@ -349,6 +353,34 @@ public final class DspParameterSession {
         }
         Object value = decode(channel, parameter, location, mute, data);
         return new DspParameterReading(value, block, snapshot.receiveRevision(), snapshot.observedAtEpochMs());
+    }
+
+    private DspParameterReading readMiniScalar(DspChannel channel, DspParameter parameter) throws IOException {
+        requireConnectedSession();
+        int gain = MiniUsbProfile.gainAddress(channel);
+        int address = switch (parameter) {
+            case GAIN -> gain;
+            case MUTE -> MiniUsbProfile.muteWordAddress(channel);
+            case PHASE -> gain + 2;
+            case DELAY -> gain + 4;
+        };
+        int block = address / MiniUsbProfile.BLOCK_DATA_SIZE;
+        DspParameterReading[] reading = new DspParameterReading[1];
+        if (!guard.run(() -> {
+            var snapshot = state.receivedBlock(block);
+            var row = state.channel(channel);
+            Object value = switch (parameter) {
+                case GAIN -> row.gainConfirmedFromDevice() ? row.gainDb() : null;
+                case MUTE -> row.muteConfirmedFromDevice() ? row.muted() : null;
+                case PHASE -> row.phaseConfirmedFromDevice() ? row.phaseInverted() : null;
+                case DELAY -> row.delayConfirmedFromDevice() ? row.delayMs() : null;
+            };
+            if (value != null && snapshot != null) {
+                reading[0] = new DspParameterReading(value, block, snapshot.receiveRevision(), snapshot.observedAtEpochMs());
+            }
+        })) throw stale();
+        if (reading[0] == null) throw new IOException("No confirmed Mini USB value in the configuration snapshot");
+        return reading[0];
     }
 
     private DspState.ReceivedBlock readFreshBlock(int block, boolean interactive) throws IOException {
@@ -376,6 +408,9 @@ public final class DspParameterSession {
 
     public String readChannelName(DspChannel channel) throws IOException {
         requireConnectedSession();
+        if (catalog.miniUsbProfile()) {
+            return readMiniChannelName(channel);
+        }
         Integer address = catalog.library().channelNameAddress(channel);
         if (!catalog.firmwareRecognized() || address == null) {
             throw new UnsupportedDspOperationException("No confirmed channel name mapping on this firmware");
@@ -387,6 +422,25 @@ public final class DspParameterSession {
             length++;
         }
         return new String(bytes, 0, length, java.nio.charset.StandardCharsets.US_ASCII);
+    }
+
+    private String readMiniChannelName(DspChannel channel) throws IOException {
+        if (!MiniUsbProfile.channels().contains(channel)) {
+            throw new UnsupportedDspOperationException("No channel name on this Mini channel");
+        }
+        int address = MiniUsbProfile.nameAddress(channel);
+        int block = address / MiniUsbProfile.BLOCK_DATA_SIZE;
+        DspState.ReceivedBlock[] received = new DspState.ReceivedBlock[1];
+        if (!guard.run(() -> received[0] = state.receivedBlock(block))) throw stale();
+        if (received[0] == null) throw new IOException("No Mini USB channel name in the configuration snapshot");
+        byte[] data = received[0].data();
+        int start = address % MiniUsbProfile.BLOCK_DATA_SIZE;
+        var name = new StringBuilder(8);
+        for (int index = start; index < start + 8 && data[index] != 0; index++) {
+            int value = Byte.toUnsignedInt(data[index]);
+            name.append(value >= 0x20 && value <= 0x7e ? (char) value : '?');
+        }
+        return name.toString();
     }
 
     public byte[] renameChannel(DspChannel channel, String expectedName, String name) throws IOException {

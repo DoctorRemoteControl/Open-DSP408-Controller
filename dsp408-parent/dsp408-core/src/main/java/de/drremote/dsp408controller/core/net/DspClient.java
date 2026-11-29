@@ -25,6 +25,7 @@ import de.drremote.dsp408controller.core.library.CompactMatrix;
 import de.drremote.dsp408controller.core.library.CompactPeq;
 import de.drremote.dsp408controller.core.library.CompactScalar;
 import de.drremote.dsp408controller.core.library.Dsp408V0104pSettings;
+import de.drremote.dsp408controller.core.library.MiniUsbProfile;
 import de.drremote.dsp408controller.core.library.TestToneReadSpec;
 import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
@@ -42,6 +43,7 @@ public final class DspClient implements Closeable {
     private volatile boolean handshakeReady;
     private volatile String handshakeDeviceVersion;
     private volatile ClassicMeterOnlyProfile meterOnlyProfile;
+    private volatile String miniUsbVersion;
     private final Object compactWriteLock = new Object();
     private long compactScalarRevision;
     private boolean connecting;
@@ -90,8 +92,12 @@ public final class DspClient implements Closeable {
 		session.setResponseListener((token, payload) -> {
             synchronized (this) {
                 if (session.owns(token)) {
+                    if (miniUsbVersion != null && DspCommandPolicy.commandByte(payload) == 0x40
+                            && !MiniUsbProfile.matchesMeter(payload)) {
+                        return;
+                    }
                     String version = DspProtocol.handshakeDeviceVersion(payload);
-                    if (version != null) handshakeDeviceVersion = version;
+                    if (version != null && miniUsbVersion == null) handshakeDeviceVersion = version;
                     commandDispatcher.signalResponse(payload);
                 }
             }
@@ -158,7 +164,7 @@ public final class DspClient implements Closeable {
                 if (!session.isConnected() || !attemptActive.getAsBoolean()) {
                     throw new IOException("DSP connection closed during handshake");
                 }
-                startKeepAlive();
+                if (miniUsbVersion == null) startKeepAlive();
                 handshakeReady = true;
             }
         } catch (IOException | RuntimeException error) {
@@ -184,14 +190,27 @@ public final class DspClient implements Closeable {
     public void sendHandshakeSequence() throws IOException {
         if (config.transport() == DspConnectionConfig.Transport.USB) {
             commandDispatcher.request(DspProtocol.handshakeInit());
-            commandDispatcher.request(DspProtocol.handshakeAck());
-            commandDispatcher.request(DspProtocol.systemInfoRequest());
+            byte[] identity = commandDispatcher.request(DspProtocol.handshakeAck());
+            String version = DspProtocol.handshakeDeviceVersion(identity);
+            if (MiniUsbProfile.belongsToFamily(version)) {
+                if (!MiniUsbProfile.matchesIdentity(identity)) {
+                    throw new IOException("Unsupported or malformed Mini USB identity");
+                }
+                miniUsbVersion = version;
+            }
+            byte[] system = commandDispatcher.request(DspProtocol.systemInfoRequest());
+            if (miniUsbVersion != null && !MiniUsbProfile.matchesSystemInfo(system)) {
+                throw new IOException("Malformed Mini USB system information");
+            }
         } else {
             sessionCommands.sendHandshakeSequence();
         }
     }
 
     public void sendObservedStartupSequence(boolean firDevice) throws IOException {
+        if (miniUsbVersion != null) {
+            throw new UnsupportedDspOperationException("Use Mini USB startup reads");
+        }
 		sessionCommands.sendObservedStartupSequence(firDevice);
     }
 
@@ -201,6 +220,10 @@ public final class DspClient implements Closeable {
     }
 
     private void validateMeterOnlyRequest(byte[] payload, boolean checkedCompact) {
+        if (miniUsbVersion != null) {
+            if (!checkedCompact && allowsMiniRead(payload)) return;
+            throw new UnsupportedDspOperationException("This USB operation is unavailable on Mini firmware");
+        }
         ClassicMeterOnlyProfile profile = meterOnlyProfile;
         if (profile == null && !checkedCompact) return;
         if (profile != null && payload != null && payload.length >= 4 && payload[0] == 0 && payload[1] == 1
@@ -219,6 +242,22 @@ public final class DspClient implements Closeable {
             }
         }
         throw new UnsupportedDspOperationException("Use the verified operation for restricted classic firmware");
+    }
+
+    private static boolean allowsMiniRead(byte[] payload) {
+        if (payload == null || payload.length < 4 || payload[0] != 0 || payload[1] != 1
+                || Byte.toUnsignedInt(payload[2]) != payload.length - 3) {
+            return false;
+        }
+        return switch (Byte.toUnsignedInt(payload[3])) {
+            case 0x12, 0x2C, 0x40 -> payload.length == 4;
+            case 0x27 -> payload.length == 5 && Byte.toUnsignedInt(payload[4]) < MiniUsbProfile.BLOCK_COUNT;
+            default -> false;
+        };
+    }
+
+    public String miniUsbVersion() {
+        return miniUsbVersion;
     }
 
     private boolean validCompactWrite(ClassicMeterOnlyProfile profile, int command, byte[] payload) {
@@ -278,6 +317,17 @@ public final class DspClient implements Closeable {
     /** Requires one addressed block reply containing all 50 data bytes. */
     public byte[] readFullParameterBlockData(int blockIndex) throws IOException {
         return readExactParameterBlockData(blockIndex, ClassicMeterOnlyProfile.BLOCK_DATA_SIZE);
+    }
+
+    public Map<Integer, byte[]> readMiniConfiguration(BooleanSupplier current) throws IOException {
+        if (miniUsbVersion == null) {
+            throw new UnsupportedDspOperationException("Mini configuration requires a verified Mini USB session");
+        }
+        var blocks = new HashMap<Integer, byte[]>();
+        for (int index = 0; index < MiniUsbProfile.BLOCK_COUNT; index++) {
+            blocks.put(index, readExactParameterBlockData(index, MiniUsbProfile.blockSize(index), current));
+        }
+        return Map.copyOf(blocks);
     }
 
     private byte[] readExactParameterBlockData(int blockIndex, int dataLength) throws IOException {
@@ -1729,6 +1779,7 @@ public final class DspClient implements Closeable {
         connectionGeneration++;
         handshakeReady = false;
         handshakeDeviceVersion = null;
+        miniUsbVersion = null;
 		DspClientSession.CloseState sessionState = session.beginClose();
 		boolean hadResources = sessionState.hadResources()
 				|| backgroundTasks.hasResources()

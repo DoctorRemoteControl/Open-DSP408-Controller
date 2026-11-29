@@ -214,12 +214,14 @@ export function installChannelName(card,id,session) {
     heading.textContent=name&&name!==physical?`${physical} · ${name}`:physical;
   };
   const render=()=>{
-    const next=session.capabilities?.channelNameWritable===true?session.settingsContext:null;
+    const editable=session.capabilities?.channelNameWritable===true;
+    const next=editable||session.readOnlySettings?session.settingsContext:null;
     panel.hidden=!next;
+    form.hidden=!editable;
     if(context!==next){
       context=next;attempt++;previous=null;busy=false;panel.open=false;input.value='';show(status,'');title(null);
     }
-    input.disabled=button.disabled=previous===null||busy||session.actionBusy||!!session.pending||session.uncertain||!session.instanceId;
+    input.disabled=button.disabled=!editable||previous===null||busy||session.actionBusy||!!session.pending||session.uncertain||!session.instanceId;
   };
   const read=async()=>{
     const token=++attempt;
@@ -228,7 +230,7 @@ export function installChannelName(card,id,session) {
       const result=await session.settingsRequest(path);
       if(token!==attempt)return;
       if(typeof result.name!=='string')throw new Error('Stored channel name unavailable');
-      input.value=previous=result.name;title(result.name);reviewed=session.revision;show(status,'');
+      input.value=previous=result.name;title(result.name);reviewed=session.revision;show(status,form.hidden?result.name:'');
     } catch(error){if(token===attempt)show(status,diagnostic(error.message));}
     finally {if(token===attempt)render();}
   };

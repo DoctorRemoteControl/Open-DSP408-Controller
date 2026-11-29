@@ -187,7 +187,8 @@ public final class DspCommandProcessor {
     }
 
     private void handleState() {
-        log.accept(DspTextFormatter.formatState(controller.state()));
+        log.accept(controller.isMiniUsb() ? DspTextFormatter.formatMiniUsbState(controller.state())
+                : DspTextFormatter.formatState(controller.state()));
     }
 
     private void handleScanBlocks() throws IOException {
@@ -206,6 +207,11 @@ public final class DspCommandProcessor {
     }
 
     private void handleRefresh() throws IOException {
+        if (controller.isMiniUsb()) {
+            controller.requestRuntimeMeters();
+            log.accept("Mini USB meter refresh complete.");
+            return;
+        }
         controller.requestSystemInfo();
         controller.scanParameterBlocks();
         controller.requestRuntimeMeters();

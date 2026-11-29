@@ -26,6 +26,7 @@ import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
 import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
 import de.drremote.dsp408controller.core.library.CompactCrossoverRecord;
 import de.drremote.dsp408controller.core.library.CompactMatrix;
+import de.drremote.dsp408controller.core.library.MiniUsbProfile;
 import de.drremote.dsp408controller.core.net.DspClient.StoredChannelLink;
 import de.drremote.dsp408controller.core.net.DspFrameCodec;
 import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
@@ -104,13 +105,19 @@ final class DspRuntimeDtoMapper {
     }
 
     private CrossoverDto compactCrossover(DspChannel channel) {
+        if (controller.isMiniUsb() && channel.index() >= DspChannel.OUT_1.index()) {
+            return storedCrossover(channel, false);
+        }
         if (!controller.supportsCompactCrossoverReads() && !controller.hasDsp408V0104pReadback()) return null;
+        return storedCrossover(channel, controller.supportsCompactCrossoverLanWrites());
+    }
+
+    CrossoverDto storedCrossover(DspChannel channel, boolean writable) {
         var crossover = controller.state().crossover(channel);
         if (!crossover.hasAnyValues()) return null;
         var highPass = crossoverFilter(crossover.highPass());
         var lowPass = crossoverFilter(crossover.lowPass());
-        return new CrossoverDto(highPass, lowPass,
-                highPass != null && lowPass != null && controller.supportsCompactCrossoverLanWrites());
+        return new CrossoverDto(highPass, lowPass, highPass != null && lowPass != null && writable);
     }
 
     static ChannelLinkDto channelLink(StoredChannelLink stored) {
@@ -145,9 +152,12 @@ final class DspRuntimeDtoMapper {
     }
 
     List<ChannelDto> channels() {
-        return controller.physicalChannels().stream()
-                .map(channel -> channel(controller.state().channel(channel)))
-                .toList();
+        DspState state = controller.state();
+        synchronized (state) {
+            return controller.physicalChannels().stream()
+                    .map(channel -> channel(state.channel(channel)))
+                    .toList();
+        }
     }
 
     DeviceInfoDto deviceInfo() {
@@ -188,6 +198,7 @@ final class DspRuntimeDtoMapper {
     }
 
     List<String> cachedBlockIndices() {
+        if (controller.isMiniUsb()) return List.of();
         return controller.state().cachedBlockIndices().stream()
                 .map(DspRuntimeDtoMapper::formatIndexHex)
                 .toList();
@@ -432,9 +443,10 @@ final class DspRuntimeDtoMapper {
 
     private MeterStateDto meters(MeterState meterState) {
         byte[] rawPayload = meterState.lastRuntimePayload();
+        boolean mini = controller.isMiniUsb();
         List<Integer> tailBytes = new ArrayList<>();
         if (rawPayload != null) {
-            for (int offset = 40; offset < rawPayload.length; offset++) {
+            for (int offset = mini ? MiniUsbProfile.METER_STATUS_OFFSET : 40; offset < rawPayload.length; offset++) {
                 tailBytes.add(rawPayload[offset] & 0xFF);
             }
         }
@@ -448,7 +460,9 @@ final class DspRuntimeDtoMapper {
                 tailBytes,
                 meterState.lastRuntimePayloadObservedAtEpochMs(),
                 meterState.runtimePayloadConfirmedFromDevice(),
-                meterState.lastRuntimePayloadUpdateSource()
+                meterState.lastRuntimePayloadUpdateSource(),
+                mini ? MiniUsbProfile.inputSignal(rawPayload) : null,
+                mini ? MiniUsbProfile.inputClip(rawPayload) : null
         );
     }
 
@@ -465,6 +479,9 @@ final class DspRuntimeDtoMapper {
             return null;
         }
         DspChannel channel = meter.channel();
+        if (controller.isMiniUsb()) {
+            return miniMeter(meter, rawPayload);
+        }
         LimiterState limiter = channel.index() >= DspChannel.OUT_1.index()
                 ? controller.state().limiter(channel)
                 : null;
@@ -520,6 +537,24 @@ final class DspRuntimeDtoMapper {
                 flags == null ? null : outputDynamics(channel, flags),
                 editorLevelDb
         );
+    }
+
+    private MeterDto miniMeter(MeterChannelState meter, byte[] rawPayload) {
+        DspChannel channel = meter.channel();
+        Integer rawValue = meter.rawValue();
+        Double level = rawValue == null ? null : MiniUsbProfile.decodeMeterDb(rawValue, meter.slotByte2());
+        Boolean compressorFlag = MiniUsbProfile.compressorFlag(rawPayload, channel);
+        OutputDynamicsMeterDto dynamics = null;
+        if (compressorFlag != null) {
+            CompressorState compressor = controller.state().compressor(channel);
+            Integer ratio = compressor.ratioConfirmedFromDevice() ? compressor.ratioIndex() : null;
+            Boolean indicator = MiniUsbProfile.compressorActive(rawPayload, channel, ratio);
+            dynamics = new OutputDynamicsMeterDto(compressorFlag, indicator, null, indicator);
+        }
+        return new MeterDto(channelId(channel), channel.displayName(), channel.index(), meter.rawLowByte(),
+                meter.rawHighByte(), rawValue, level, meter.slotByte2(), null, null,
+                level != null && meter.confirmedFromDevice(), false, false, false, true, false, false,
+                meter.lastUpdateSource(), null, null, dynamics, level);
     }
 
     private Boolean limiterActivity(LimiterState limiter) {

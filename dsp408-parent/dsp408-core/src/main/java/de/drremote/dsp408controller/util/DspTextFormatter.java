@@ -3,6 +3,7 @@ package de.drremote.dsp408controller.util;
 import java.util.List;
 import java.util.Locale;
 
+import de.drremote.dsp408controller.core.library.MiniUsbProfile;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
 import de.drremote.dsp408controller.core.state.ChannelState;
 import de.drremote.dsp408controller.core.state.CompressorState;
@@ -65,6 +66,16 @@ public final class DspTextFormatter {
         }
 
         return sb.toString().trim();
+    }
+
+    public static String formatMiniUsbState(DspState state) {
+        synchronized (state) {
+            String separator = System.lineSeparator() + System.lineSeparator();
+            String channels = String.join(separator, MiniUsbProfile.channels().stream()
+                    .map(channel -> formatChannelState(state, channel)).toList());
+            String meters = formatMetersState(state);
+            return meters.isBlank() ? channels : channels + separator + meters;
+        }
     }
 
     public static String formatMatrixState(DspState state) {

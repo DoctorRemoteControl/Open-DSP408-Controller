@@ -18,6 +18,8 @@ import de.drremote.dsp408controller.core.codec.DspCodecRegistry.FilterCodecs;
 import de.drremote.dsp408controller.core.decode.CrossoverBlockDecoder;
 import de.drremote.dsp408controller.core.decode.DspPayloadRouter;
 import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
+import de.drremote.dsp408controller.core.library.MiniUsbProfile;
+import de.drremote.dsp408controller.core.decode.MiniUsbReadback;
 import de.drremote.dsp408controller.core.library.CompactCrossoverRecord;
 import de.drremote.dsp408controller.core.library.CompactDynamics;
 import de.drremote.dsp408controller.core.library.CompactDynamics.Control;
@@ -92,6 +94,7 @@ public final class DspController {
 	private final Object lifecycleLock = new Object();
 	private volatile DspClient client;
 	private volatile boolean startupReady;
+    private volatile boolean miniUsbProfile;
 	private volatile DspPayloadRouter router;
 	private volatile Consumer<String> activeLog;
 	private volatile String deviceVersion;
@@ -122,7 +125,8 @@ public final class DspController {
     /** Reads cached identity and bundled mappings only; does not contact the DSP. */
     public DspParameterCatalog parameterCatalog() {
         synchronized (lifecycleLock) {
-            return new DspParameterCatalog(library, deviceVersion, isConnected(), client != null && client.usesUsb());
+            return new DspParameterCatalog(library, deviceVersion, isConnected(),
+                    miniUsbProfile || client != null && client.usesUsb());
         }
     }
 
@@ -132,7 +136,7 @@ public final class DspController {
             DspLibrary capturedLibrary = library;
             String capturedVersion = deviceVersion;
             DspParameterCatalog catalog = new DspParameterCatalog(capturedLibrary, capturedVersion, isConnected(),
-                    capturedClient != null && capturedClient.usesUsb());
+                    miniUsbProfile || capturedClient != null && capturedClient.usesUsb());
             return new DspParameterSession(capturedClient, catalog, state, firWriteLock, action -> {
                 synchronized (lifecycleLock) {
                     if (capturedClient == null || client != capturedClient || library != capturedLibrary
@@ -163,7 +167,7 @@ public final class DspController {
 	}
 
 	public int maxParameterBlockIndex() {
-		return library.maxParameterBlockIndex();
+		return isMiniUsb() ? MiniUsbProfile.BLOCK_COUNT - 1 : library.maxParameterBlockIndex();
 	}
 
 	/** Returns the active library's gain read location, or null if it is unmapped. */
@@ -180,10 +184,11 @@ public final class DspController {
 	}
 
 	public boolean meterChannelMappingConfirmed() {
-		return library.meterLayout().channelMappingConfirmed();
+		return isMiniUsb() || library.meterLayout().channelMappingConfirmed();
 	}
 
 	public boolean meterLevelCalibrationConfirmed() {
+		if (isMiniUsb()) return false;
 		var layout = library.meterLayout();
 		return layout.levelCalibrationConfirmed() && !layout.usesFir408V0115pMeterProfile(reportedDeviceVersion());
 	}
@@ -198,6 +203,10 @@ public final class DspController {
 
 	public boolean isClassicMeterOnly() {
 		return ClassicMeterOnlyProfile.forVersion(reportedDeviceVersion()) != null;
+	}
+
+	public boolean isMiniUsb() {
+		return miniUsbProfile;
 	}
 
 	public boolean supportsCompactCrossoverReads() {
@@ -421,11 +430,11 @@ public final class DspController {
     }
 
 	public List<DspChannel> physicalChannels() {
-		return ClassicMeterOnlyProfile.channelsForVersion(reportedDeviceVersion());
+		return isMiniUsb() ? MiniUsbProfile.channels() : ClassicMeterOnlyProfile.channelsForVersion(reportedDeviceVersion());
 	}
 
 	public boolean meterLimiterMappingConfirmed() {
-		return library.meterLayout().limiterMappingConfirmed();
+		return !isMiniUsb() && library.meterLayout().limiterMappingConfirmed();
 	}
 
 	/** Reads the output status bits from one complete classic meter response. */
@@ -440,6 +449,10 @@ public final class DspController {
 	}
 
 	public Integer outputCompressorRatioWord(DspChannel channel) {
+		if (isMiniUsb()) {
+			var stored = state.compressor(channel);
+			return stored == null ? null : stored.ratioIndex();
+		}
 		var meterOnly = ClassicMeterOnlyProfile.forVersion(reportedDeviceVersion());
 		if (meterOnly != null) {
 			return meterOnlyWord(meterOnly, channel, 0);
@@ -449,6 +462,7 @@ public final class DspController {
 	}
 
 	public Integer outputLimiterThresholdWord(DspChannel channel) {
+		if (isMiniUsb()) return null;
 		var meterOnly = ClassicMeterOnlyProfile.forVersion(reportedDeviceVersion());
 		if (meterOnly != null) {
 			return meterOnlyWord(meterOnly, channel, ClassicMeterOnlyProfile.LIMITER_THRESHOLD_OFFSET);
@@ -488,6 +502,7 @@ public final class DspController {
 	}
 
 	public boolean meterClipThresholdConfirmed(DspChannel channel) {
+		if (isMiniUsb()) return false;
 		DspLibrary activeLibrary = library;
 		var layout = activeLibrary.meterLayout();
 		if (isClassicMeterOnly()) {
@@ -521,10 +536,13 @@ public final class DspController {
 	}
 
 	public void connect(DspConnectionConfig config, Consumer<String> log) throws IOException {
+        connect(new DspClient(config, log), log);
+    }
+
+    void connect(DspClient candidate, Consumer<String> log) throws IOException {
         if (Thread.currentThread().isInterrupted()) {
             throw new IOException("DSP connection canceled");
         }
-        DspClient candidate = new DspClient(config, log);
         DspClient previous;
         synchronized (lifecycleLock) {
             if (Thread.currentThread().isInterrupted()) {
@@ -532,6 +550,7 @@ public final class DspController {
             }
             previous = client;
             startupReady = false;
+            miniUsbProfile = false;
             client = candidate;
             state.reset();
             meterOnlySettings = Map.of();
@@ -555,7 +574,21 @@ public final class DspController {
             ensureCurrentClient(candidate);
             candidate.connect(library.hasFirFeatures(), () -> client == candidate);
             ensureCurrentClient(candidate);
+            String miniVersion = candidate.miniUsbVersion();
+            boolean mini = miniVersion != null;
+            if (mini) {
+                synchronized (lifecycleLock) {
+                    ensureCurrentClient(candidate);
+                    deviceVersion = miniVersion;
+                    if (library.hasFirFeatures()) library = DspLibraryLoader.loadDefault();
+                    miniUsbProfile = true;
+                }
+                if (log != null) log.accept("Device version detected: " + miniVersion);
+            }
             String version = deviceVersion;
+            if (!mini && MiniUsbProfile.belongsToFamily(version)) {
+                throw new UnsupportedDspOperationException("Mini firmware requires a verified USB profile");
+            }
             var meterOnly = ClassicMeterOnlyProfile.forVersion(version);
             if (meterOnly != null && library.hasFirFeatures()) {
                 throw new UnsupportedDspOperationException(
@@ -567,7 +600,9 @@ public final class DspController {
             }
             boolean compactScalars = !candidate.usesUsb() && ClassicMeterOnlyProfile.forScalarVersion(version) != null;
             Map<Integer, byte[]> meterSettings = new HashMap<>();
-            if (meterOnly == null) {
+            if (mini) {
+                meterSettings.putAll(candidate.readMiniConfiguration(() -> client == candidate));
+            } else if (meterOnly == null) {
                 candidate.sendObservedStartupSequence(library.hasFirFeatures());
             } else {
                 candidate.restrictToClassicMeterReads(meterOnly);
@@ -597,6 +632,9 @@ public final class DspController {
                 if (!candidate.isConnected()) {
                     throw new IOException("DSP connection closed during startup");
                 }
+                if (mini && (!isMiniUsb() || !MiniUsbReadback.publishConfiguration(state, meterSettings))) {
+                    throw new IOException("Mini USB configuration readback is invalid");
+                }
                 if (meterOnly != null && !meterOnly.crossoverBlocks().isEmpty()) {
                     CrossoverBlockDecoder.decodeCompact(state, meterOnly, meterSettings);
                 }
@@ -613,7 +651,7 @@ public final class DspController {
                     }
                 }
                 if (compactScalars) DspParameterSession.publishCompactScalars(state, meterOnly, meterSettings);
-                meterOnlySettings = Map.copyOf(meterSettings);
+                if (!mini) meterOnlySettings = Map.copyOf(meterSettings);
                 startupReady = true;
             }
         } catch (IOException | RuntimeException error) {
@@ -736,6 +774,9 @@ public final class DspController {
 	}
 
 	public void readParameterBlock(int blockIndex) throws IOException {
+		if (isMiniUsb()) {
+			throw new UnsupportedDspOperationException("Mini USB configuration is read as one snapshot on connection");
+		}
 		requireClient().readParameterBlock(blockIndex);
 	}
 
@@ -1209,6 +1250,19 @@ public final class DspController {
 	}
 
 	private void routePayload(byte[] payload) {
+		if (isMiniUsb() || client != null && client.miniUsbVersion() != null) {
+			if (startupReady && MiniUsbProfile.matchesMeter(payload)) {
+				MiniUsbReadback.publishMeters(state, payload);
+			} else if (MiniUsbProfile.matchesSystemInfo(payload)) {
+				updateSystemInfo(payload);
+			}
+			return;
+		}
+		if (client != null && client.usesUsb() && DspProtocol.isHandshakeAckReply(payload)
+				&& MiniUsbProfile.belongsToFamily(DspProtocol.handshakeDeviceVersion(payload))) {
+			// Install Mini identity only from the completed, matched USB handshake.
+			return;
+		}
 		if ((deviceVersion == null || deviceVersion.isBlank())
 				&& LIBRARY_AUTO.equals(preferredLibraryType)
 				&& payload != null

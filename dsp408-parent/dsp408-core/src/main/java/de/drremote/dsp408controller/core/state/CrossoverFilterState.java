@@ -80,12 +80,19 @@ public final class CrossoverFilterState {
 
     /** Replaces the active slope as reported by compact firmware. Mode zero carries no slope. */
     public synchronized void updateFromCompact(double frequencyHz, CrossoverSlope slope, boolean bypass, String source) {
-        updateFrequency(frequencyHz, source, true);
+        updateFromReadback(frequencyHz, slope, bypass, source);
+    }
+
+    /** Replaces the device observation, including fields with unknown readback values. */
+    public synchronized void updateFromReadback(Double frequencyHz, CrossoverSlope slope, Boolean bypass, String source) {
+        updateFrequency(frequencyHz, frequencyHz == null ? null : source, frequencyHz != null);
+        this.frequencyDirty = false;
         this.slope = slope;
         this.lastSlopeUpdateSource = slope == null ? null : source;
         this.slopeConfirmedFromDevice = slope != null;
         this.slopeDirty = false;
-        updateBypass(bypass, source, true);
+        updateBypass(bypass, bypass == null ? null : source, bypass != null);
+        this.bypassDirty = false;
     }
 
     public synchronized void updateSlope(CrossoverSlope slope, String source, boolean confirmed) {

@@ -70,6 +70,11 @@ class OpenApiMeterContractTest {
             assertNotNull(root.at("/components/schemas/MeterStateDto").get("properties"));
             assertNotNull(root.at("/components/schemas/MeterStateDto/properties/rawPayloadHex"));
             assertNotNull(root.at("/components/schemas/MeterStateDto/properties/tailBytesRaw"));
+            for (String indicator : new String[] {"globalInputSignal", "globalInputClip"}) {
+                var types = root.at("/components/schemas/MeterStateDto/properties/" + indicator + "/type");
+                assertEquals("boolean", types.path(0).asText());
+                assertEquals("null", types.path(1).asText());
+            }
             assertNotNull(root.at("/components/schemas/StateDto/properties/meters"));
             assertNotNull(root.at("/components/schemas/SettingsCacheDto/properties/ready"));
             assertNotNull(root.at("/components/schemas/SettingsCacheDto/properties/missingBlockIndices"));

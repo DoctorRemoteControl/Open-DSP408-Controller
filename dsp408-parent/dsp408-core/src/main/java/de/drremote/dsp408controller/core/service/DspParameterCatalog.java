@@ -11,6 +11,7 @@ import de.drremote.dsp408controller.core.library.DspFieldLocation;
 import de.drremote.dsp408controller.core.library.DspLibrary;
 import de.drremote.dsp408controller.core.library.DspMuteReadEvidence;
 import de.drremote.dsp408controller.core.library.DspWriteCapabilities.Operation;
+import de.drremote.dsp408controller.core.library.MiniUsbProfile;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
 
 /** Immutable, RAM-only capabilities for one captured device identity and library. */
@@ -36,7 +37,7 @@ public final class DspParameterCatalog {
         this.usb = usb;
         this.deviceVersion = deviceVersion;
         this.connected = connected;
-        recognized = ("DSP408 V0104".equals(deviceVersion)
+        recognized = miniUsbProfile() || ("DSP408 V0104".equals(deviceVersion)
                 && "dsp408_field_library".equals(library.libraryType()))
                 || ("FIR408 V0113P".equals(deviceVersion)
                 && "dsp408_fir_field_library".equals(library.libraryType()));
@@ -54,6 +55,7 @@ public final class DspParameterCatalog {
     public boolean connected() { return connected; }
     public boolean firmwareRecognized() { return recognized; }
     public boolean requiresWriteVerification() { return usb; }
+    public boolean miniUsbProfile() { return usb && MiniUsbProfile.matches(deviceVersion); }
 
     public boolean compactScalarLanProfile() {
         return !usb && !library.hasFirFeatures() && ClassicMeterOnlyProfile.forScalarVersion(deviceVersion) != null;
@@ -110,6 +112,15 @@ public final class DspParameterCatalog {
 
     private DspParameterCapability describe(DspChannel channel, DspParameter parameter,
                                             boolean usbGainWritesSupported) {
+        if (miniUsbProfile()) {
+            boolean readable = MiniUsbProfile.channels().contains(channel)
+                    && (parameter != DspParameter.DELAY || channel.index() >= DspChannel.OUT_1.index());
+            return new DspParameterCapability(parameter, channel,
+                    parameter == DspParameter.GAIN || parameter == DspParameter.DELAY ? "number" : "boolean",
+                    parameter == DspParameter.GAIN ? "dB" : parameter == DspParameter.DELAY ? "ms" : null,
+                    null, null, List.of(), false, readable, "unavailable", readable ? "observed" : "unavailable",
+                    readable ? "Mini USB provides read access" : "This setting is unavailable on the Mini channel");
+        }
         boolean meterOnly = ClassicMeterOnlyProfile.forVersion(deviceVersion) != null;
         boolean writeMapped = parameter != DspParameter.PHASE || library.writeCapabilities().supports(Operation.PHASE, channel);
         boolean readMapped = parameter == DspParameter.MUTE

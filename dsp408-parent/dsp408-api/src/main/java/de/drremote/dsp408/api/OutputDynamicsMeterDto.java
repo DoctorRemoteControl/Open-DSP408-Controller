@@ -1,6 +1,6 @@
 package de.drremote.dsp408.api;
 
-/** The V0104 compressor bit and the v1.05 editor's derived display states. */
+/** Output compressor activity and the editor indicators supported by the active profile. */
 public record OutputDynamicsMeterDto(
         boolean compressorActive,
         Boolean compressorIndicatorActive,

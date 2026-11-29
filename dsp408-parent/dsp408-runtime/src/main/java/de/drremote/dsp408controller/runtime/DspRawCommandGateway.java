@@ -24,6 +24,7 @@ final class DspRawCommandGateway {
     }
 
     RawTxDto sendRawHex(String payloadHex) throws Exception {
+        settingsCache.requireClassicSettings();
         byte[] payload = Hex.parseFlexible(payloadHex);
         controller.sendRaw(payload);
         undoInvalidator.run();
@@ -34,6 +35,7 @@ final class DspRawCommandGateway {
     }
 
     void loginPin(String pin) throws Exception {
+        settingsCache.requireClassicSettings();
         controller.login(pin);
     }
 }

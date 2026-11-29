@@ -1,6 +1,7 @@
 # open-DSP-408
 
-Java 21 / OSGi controller for t.racks DSP 204, DSP 206, DSP 408 and FIR408. The Maven
+Java 21 / OSGi controller for t.racks DSP 204, DSP 206, DSP 408, FIR408, 4x4 Mini
+and 4x4 Mini Pro. The Maven
 reactor is in [`dsp408-parent`](dsp408-parent/README.md); it contains the core
 protocol client, runtime service, shell, HTTP API, Matrix integration and Karaf
 features.
@@ -23,6 +24,7 @@ for the scope of the physical tests.
 | `FIR408 V0113P` | Live meters and firmware-gated settings reads and writes | Live meters and settings reads |
 | DSP204 and DSP206 V0104 / V0104P | Live meters and crossover reads. Checked crossover edits on independent channels. | Live meters and crossover reads |
 | `DSP408 V0104P` | Live meters and read-only crossover, dynamics and test tone | Live meters and read-only crossover, dynamics and test tone |
+| `4x4MINI V010` and `4x4MINIPRO V010` | Unavailable | Live meters and read-only channel settings |
 
 The controller selects its catalog from the device identity.
 [DSP408 V0104](dsp408-parent/docs/protocol-spec/DspLib-408.json) parameter
@@ -45,6 +47,14 @@ verifies the stored setting and every link word in the selected bank after
 the ACK. Phase and full settings operations are unavailable on these
 profiles. Reconnect to refresh the stored values and LIMIT settings. These
 profiles have been verified offline against firmware replies.
+
+The 4x4 Mini and Mini Pro USB profiles expose four inputs and four outputs.
+The Controller reads gain, mute and polarity for every channel, plus output
+delay and crossover settings, on connection. Live meters use the device's
+digital editor scale and expose the shared input signal and clip indicators and
+the per-output compressor indicator. The settings cache reports `READ_ONLY`.
+Reconnect to reread stored settings. These profiles have been verified offline
+against firmware replies. [Mini USB meter and settings API](dsp408-parent/dsp408-http/README.md#runtime-meters)
 
 On DSP204 and DSP206 over TCP, the browser, shell crossover actions and
 `POST /api/v1/channels/{channelId}/crossover/hp` or `/lp` support checked

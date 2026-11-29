@@ -417,7 +417,8 @@ to direct HTTP calls, shell commands, Matrix commands and JSON preset
 operations because the check is implemented in the shared controller.
 
 The `/raw` endpoint deliberately bypasses this protection and is intended only
-for explicit protocol diagnostics.
+for explicit protocol diagnostics. The 4x4 Mini and Mini Pro USB profiles disable
+this endpoint.
 
 PowerShell example:
 
@@ -428,6 +429,8 @@ Invoke-RestMethod `
   -InFile .\preset.json `
   -Uri "http://localhost:8181/api/v1/dsps/fir408/preset/apply"
 ```
+
+## Runtime meters
 
 Read the last cached meter values:
 
@@ -473,6 +476,17 @@ indicators from fresh samples even if the level is unavailable. Its LIMIT
 indicator follows the combined panel state.
 V0104P support here covers metering and the configuration readbacks used to
 qualify the output indicator.
+
+The `4x4MINI V010` and `4x4MINIPRO V010` profiles return eight meter channels
+over USB. `levelDb` and `editorLevelDb` use the unsigned Q27 digital editor
+scale. The `FF FF FF` silence marker and a zero word report approximately
+`-282.56 dB`. `globalInputSignal` and `globalInputClip` are shared across the
+four inputs. The output compressor indicator requires a nonzero stored ratio
+when its raw bit is active. Per-channel clipping and separate limiter activity
+are unavailable. The settings cache reports `READ_ONLY` and channel GETs
+include the confirmed gain, mute, polarity and output delay values. Output
+crossover GETs use the confirmed USB startup readback. Reconnect to reread the
+stored settings.
 
 Channel responses also expose `phaseInverted` and `delayMs` together with
 independent `phaseConfirmedFromDevice`, `delayConfirmedFromDevice`, dirty-state

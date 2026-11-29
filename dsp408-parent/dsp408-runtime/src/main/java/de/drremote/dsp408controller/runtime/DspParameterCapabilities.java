@@ -10,6 +10,7 @@ import de.drremote.dsp408.api.ChannelCapabilitiesDto;
 import de.drremote.dsp408.api.ParameterCapabilityDto;
 import de.drremote.dsp408.api.ParameterStepDto;
 import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
+import de.drremote.dsp408controller.core.library.MiniUsbProfile;
 import de.drremote.dsp408controller.core.service.DspController;
 import de.drremote.dsp408controller.core.service.DspParameter;
 import de.drremote.dsp408controller.core.service.DspParameterCapability;
@@ -28,16 +29,19 @@ final class DspParameterCapabilities {
     CapabilitiesDto get() {
         DspParameterCatalog catalog = controller.parameterCatalog();
         List<String> names = Arrays.stream(DspParameter.values()).map(DspParameter::id).toList();
-        List<ChannelCapabilitiesDto> channels = ClassicMeterOnlyProfile.channelsForVersion(catalog.deviceVersion()).stream()
+        var physicalChannels = catalog.miniUsbProfile() ? MiniUsbProfile.channels()
+                : ClassicMeterOnlyProfile.channelsForVersion(catalog.deviceVersion());
+        List<ChannelCapabilitiesDto> channels = physicalChannels.stream()
                 .map(channel -> new ChannelCapabilitiesDto(DspRuntimeDtoMapper.channelId(channel), channel.displayName(),
                         channel.index(), Arrays.stream(DspParameter.values())
                                 .map(parameter -> map(catalog.capability(channel, parameter))).toList()))
                 .toList();
         String reason = !catalog.connected() ? "DSP is disconnected"
+                : catalog.miniUsbProfile() ? "Mini USB settings are read-only"
                 : catalog.compactScalarLanProfile() ? "Gain, mute and delay support checked LAN edits"
                 : ClassicMeterOnlyProfile.forVersion(catalog.deviceVersion()) != null ? "Live meters with restricted settings"
                 : !catalog.firmwareRecognized() ? "Firmware identity and library are not a recognized profile" : null;
-        boolean fullSettings = catalog.connected() && catalog.firmwareRecognized();
+        boolean fullSettings = catalog.connected() && catalog.firmwareRecognized() && !catalog.miniUsbProfile();
         boolean lanWrites = fullSettings && !catalog.requiresWriteVerification();
         return new CapabilitiesDto(idSupplier.get(), catalog.connected(), catalog.firmwareRecognized(),
                 catalog.deviceVersion(), catalog.libraryType(), names, channels, reason, fullSettings, lanWrites, lanWrites);

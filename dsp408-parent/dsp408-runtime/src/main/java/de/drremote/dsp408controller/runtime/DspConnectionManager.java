@@ -179,8 +179,7 @@ final class DspConnectionManager implements AutoCloseable {
             ensureCurrent(attempt);
             SettingsCacheDto cache;
             try {
-                cache = controller.isClassicMeterOnly() ? settingsCache.beginMeterOnly(() -> isCurrent(attempt))
-                        : settingsCache.synchronize("connect", () -> isCurrent(attempt));
+                cache = settingsCache.initializeConnected(() -> isCurrent(attempt));
             } catch (Exception error) {
                 ensureCurrent(attempt);
                 if (!controller.isConnected()) {

@@ -45,6 +45,20 @@ export function fieldView(channel, parameter) {
   return {value:known?raw:null,confirmed:known&&channel?.[CONFIRMED[parameter]]===true,dirty:channel?.[DIRTY[parameter]]===true};
 }
 
+function freshMeterSample(envelope, now) {
+  const meters=envelope?.meters;
+  const age=numeric(meters?.observedAtEpochMs)?now-meters.observedAtEpochMs:Infinity;
+  return envelope?.connected===true&&meters?.rawPayloadConfirmedFromDevice===true&&age>=-1000&&age<=2500;
+}
+
+export function globalInputIndicators(envelope, now=Date.now()) {
+  if(!freshMeterSample(envelope,now))return null;
+  const {globalInputSignal,globalInputClip}=envelope.meters;
+  const signal=typeof globalInputSignal==='boolean'?globalInputSignal:null;
+  const clip=typeof globalInputClip==='boolean'?globalInputClip:null;
+  return signal===null&&clip===null?null:{signal,clip};
+}
+
 export function meterReading(envelope, id, now=Date.now()) {
   const meters=envelope?.meters;
   const value=meters?.channels?.find(channel=>channel.id===id);
@@ -56,8 +70,7 @@ export function meterReading(envelope, id, now=Date.now()) {
   const levelDb=hasEditorLevel?value.editorLevelDb:value?.levelDb;
   const known=value?.levelConfirmedFromDevice===true && value?.channelMappingConfirmed===true
     && (value.levelCalibrationConfirmed===true||editorScale) && numeric(levelDb);
-  const age=numeric(meters?.observedAtEpochMs)?now-meters.observedAtEpochMs:Infinity;
-  const sampleFresh=envelope?.connected===true&&meters?.rawPayloadConfirmedFromDevice===true&&age>=-1000&&age<=2500;
+  const sampleFresh=freshMeterSample(envelope,now);
   const fresh=known&&sampleFresh;
   const dynamics=value?.outputDynamics;
   const limiterKnown=value?.limiterConfirmedFromDevice===true&&value?.limiterMappingConfirmed===true;
@@ -125,8 +138,10 @@ export class DspSession {
 
   canReadCrossover(channel) {
     return this.classicCrossovers || (this.capabilities?.firmwareRecognized &&
-      this.capabilities.deviceVersion==='FIR408 V0113P' && channel.startsWith('out'));
+      this.capabilities.deviceVersion==='FIR408 V0113P' && channel.startsWith('out')) ||
+      (this.readOnlySettings&&this.channels.some(row=>row.id===channel&&row.index>=4));
   }
+  get readOnlySettings() {return this.cache.phase==='READ_ONLY';}
   get classicCrossovers() {
     return /^DSP(?:204|206|408) V0104P?$/.test(this.capabilities?.deviceVersion??'');
   }
@@ -175,7 +190,8 @@ export class DspSession {
   }
   get settingsContext() {
     return this.connected && this.serverReachable && this.snapshotHealthy
-      ? JSON.stringify([this.generation,this.deviceId,this.instanceId,this.capabilities?.deviceVersion,this.selectedDevice?.transport]) : null;
+      ? JSON.stringify([this.generation,this.deviceId,this.instanceId,this.capabilities?.deviceVersion,
+          this.selectedDevice?.transport,this.readOnlySettings?this.cache.generation:null]) : null;
   }
   get crossoverContext() {
     return this.settingsContext===null?null:JSON.stringify([this.settingsContext,this._crossoverRevision]);

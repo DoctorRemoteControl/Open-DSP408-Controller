@@ -26,17 +26,16 @@ final class DspBlockManager {
     }
 
     List<String> cachedBlockIndices() {
-        return controller.state().cachedBlockIndices().stream()
-                .map(DspRuntimeDtoMapper::formatIndexHex)
-                .toList();
+        return dtoMapper.cachedBlockIndices();
     }
 
     BlockDto cachedBlock(String blockIndexHex) {
         int index = parseHexIndex(blockIndexHex);
-        return dtoMapper.block(index, controller.state().getBlock(index));
+        return dtoMapper.block(index, controller.isMiniUsb() ? null : controller.state().getBlock(index));
     }
 
     BlockDto read(String blockIndexHex) throws Exception {
+        settingsCache.requireClassicSettings();
         int index = parseHexIndex(blockIndexHex);
         byte[] data = transactions.readFreshParameterBlock(index);
         settingsCache.promoteComplete();

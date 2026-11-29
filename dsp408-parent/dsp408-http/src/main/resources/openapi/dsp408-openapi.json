@@ -155,7 +155,7 @@
           "parameters"
         ],
         "summary": "Get firmware-aware parameter capabilities from RAM",
-        "description": "Gain, mute, phase and delay for all twelve channels. Recognized identities are exactly DSP408 V0104 and FIR408 V0113P. Offline or unknown identities never advertise writable=true. This request does not connect, bootstrap, query hardware or synchronize settings.",
+        "description": "Gain, mute, phase and delay capabilities for the physical channels. Mini and Mini Pro V010 use observed USB readback capabilities. Offline or unknown identities never advertise writable=true. This request does not connect, bootstrap, query hardware or synchronize settings.",
         "responses": {
           "200": {
             "$ref": "#/components/responses/ParameterCapabilitiesResponse"
@@ -221,7 +221,7 @@
           "parameters"
         ],
         "summary": "Get firmware-aware parameter capabilities from RAM",
-        "description": "Gain, mute, phase and delay for all twelve channels. Recognized identities are exactly DSP408 V0104 and FIR408 V0113P. Offline or unknown identities never advertise writable=true. This request does not connect, bootstrap, query hardware or synchronize settings.",
+        "description": "Gain, mute, phase and delay capabilities for the physical channels. Mini and Mini Pro V010 use observed USB readback capabilities. Offline or unknown identities never advertise writable=true. This request does not connect, bootstrap, query hardware or synchronize settings.",
         "responses": {
           "200": {
             "$ref": "#/components/responses/ParameterCapabilitiesResponse"
@@ -1584,7 +1584,7 @@
               "string",
               "null"
             ],
-            "description": "Exact firmware identity; recognized profiles are DSP408 V0104 and FIR408 V0113P."
+            "description": "Exact device identity returned by the firmware. Mini and Mini Pro V010 are recognized through their USB profiles."
           },
           "libraryType": {
             "type": [
@@ -1610,7 +1610,7 @@
             "items": {
               "$ref": "#/components/schemas/ChannelCapabilitiesDto"
             },
-            "description": "All twelve channels for the bundled catalog; empty when a provider has no capability support."
+            "description": "Physical channels in profile order. Empty when a provider has no capability support."
           },
           "nativePresetWritable": {"type":"boolean","description":"Checked native preset recall and store are available over LAN."},
           "channelNameWritable": {"type":"boolean","description":"Channel names support checked rename over LAN."},
@@ -2117,13 +2117,13 @@
           "rawValue": {"type": ["integer", "null"], "minimum": 0, "maximum": 65535},
           "levelDb": {
             "type": ["number", "null"],
-            "description": "Decoded meter level. DSP408 V0104, DSP408 V0104P and FIR408 V0115P follow their editor scale for packed Float32 amplitudes, with -140 dB for zero and null for invalid amplitudes. FIR408 V0115P also uses -140 dB for the FF silence marker. FIR408 V0113P retains the empirical calibration and a -60 dB floor in this field."
+            "description": "Decoded meter level. DSP408 V0104, DSP408 V0104P and FIR408 V0115P follow their editor scale for packed Float32 amplitudes, with -140 dB for zero and null for invalid amplitudes. FIR408 V0115P also uses -140 dB for the FF silence marker. FIR408 V0113P retains the empirical calibration and a -60 dB floor in this field. The 4x4 Mini and Mini Pro USB profiles use their unsigned Q27 editor scale."
           },
           "editorLevelDb": {
             "type": ["number", "null"],
-            "description": "Original editor level for DSP408 V0104 and V0104P, and FIR408 V0113P and V0115P. Zero yields -140 dB. The FF silence marker also yields -140 dB on FIR408. Invalid amplitudes, other firmware and unavailable samples yield null."
+            "description": "Original editor level for DSP408 V0104 and V0104P, and FIR408 V0113P and V0115P. Zero yields -140 dB, as does the FF silence marker on FIR408. On 4x4 Mini and Mini Pro USB, unsigned Q27 zero and the FF FF FF marker yield approximately -282.56 dB. Invalid amplitudes, other firmware and unavailable samples yield null."
           },
-          "aux": {"type": ["integer", "null"], "minimum": 0, "maximum": 255, "description": "Third meter slot byte. It supplies the low transmitted mantissa byte for the editor-scale level conversions."},
+          "aux": {"type": ["integer", "null"], "minimum": 0, "maximum": 255, "description": "Third meter slot byte. It supplies the low transmitted mantissa byte for packed Float32 or the low transmitted unsigned Q27 byte on 4x4 Mini and Mini Pro USB."},
           "limiterActive": {"type": ["boolean", "null"], "description": "Runtime limiter flag for Out1 through Out8. On DSP408 V0104 and V0104P this is the raw meter bit. The output dynamics indicator also depends on the stored threshold."},
           "clipActive": {"type": ["boolean", "null"], "description": "Per-channel clipping state. FIR408 V0113P uses physical LED bounds. DSP408 V0104, DSP408 V0104P and FIR408 V0115P use firmware emulation bounds. A word that spans the switching point, an invalid sample, or an unsupported threshold yields null. The historical InA and InB estimate applies before firmware identification."},
           "levelConfirmedFromDevice": {"type": "boolean", "description": "A runtime meter sample from the DSP yielded a valid level. See channelMappingConfirmed for mapping evidence."},
@@ -2137,7 +2137,7 @@
           "lastLimiterUpdateSource": {"type": ["string", "null"]},
           "lastClipUpdateSource": {"type": ["string", "null"]},
           "outputDynamics": {
-            "description": "DSP408 V0104 and V0104P output dynamics from a meter reply. Null on input channels, other profiles or before a reply.",
+            "description": "DSP408 V0104 and V0104P output dynamics, or 4x4 Mini and Mini Pro USB output compressor activity, from a meter reply. Null on input channels, other profiles or before a reply.",
             "oneOf": [{"$ref": "#/components/schemas/OutputDynamicsMeterDto"}, {"type": "null"}]
           }
         }
@@ -2146,10 +2146,10 @@
         "type": "object",
         "required": ["compressorActive", "compressorIndicatorActive", "limiterIndicatorActive", "overviewIndicatorActive"],
         "properties": {
-          "compressorActive": {"type": "boolean", "description": "Raw compressor flag from the classic meter tail."},
+          "compressorActive": {"type": "boolean", "description": "Raw compressor flag from the meter response."},
           "compressorIndicatorActive": {"type": ["boolean", "null"], "description": "Panel compressor contribution. A set flag also requires a nonzero stored ratio word."},
-          "limiterIndicatorActive": {"type": ["boolean", "null"], "description": "Panel limiter contribution. A set flag also requires a stored threshold word other than 220."},
-          "overviewIndicatorActive": {"type": ["boolean", "null"], "description": "True if either editor indicator is active. Null when the result depends on a missing setting."}
+          "limiterIndicatorActive": {"type": ["boolean", "null"], "description": "Panel limiter contribution. On DSP408 V0104 and V0104P a set flag also requires a stored threshold word other than 220. Null on 4x4 Mini and Mini Pro USB."},
+          "overviewIndicatorActive": {"type": ["boolean", "null"], "description": "True if either supported editor indicator is active. Null when the result depends on a missing setting."}
         }
       },
       "MeterStateDto": {
@@ -2157,14 +2157,16 @@
         "required": ["channels", "statusConfirmedFromDevice", "tailBytesRaw", "rawPayloadConfirmedFromDevice"],
         "properties": {
           "channels": {"type": "array", "items": {"$ref": "#/components/schemas/MeterDto"}},
-          "statusByteRaw": {"type": ["integer", "null"], "minimum": 0, "maximum": 255, "description": "Raw status byte. In the ordinary V0104 catalog it is the output compressor mask."},
+          "statusByteRaw": {"type": ["integer", "null"], "minimum": 0, "maximum": 255, "description": "Raw status byte. Its output compressor mask is used on the ordinary V0104 and 4x4 Mini USB profiles."},
           "statusConfirmedFromDevice": {"type": "boolean"},
           "lastStatusUpdateSource": {"type": ["string", "null"]},
           "rawPayloadHex": {"type": ["string", "null"], "description": "Most recent complete cmd 0x40 response payload, including the FIR408-specific tail."},
-          "tailBytesRaw": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "description": "Payload bytes from offset 40 through the end of the latest runtime-meter response."},
+          "tailBytesRaw": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "description": "Payload bytes from offset 28 on 4x4 Mini and Mini Pro USB and from offset 40 on the other profiles."},
           "observedAtEpochMs": {"type": ["integer", "null"], "format": "int64"},
           "rawPayloadConfirmedFromDevice": {"type": "boolean"},
-          "lastRawPayloadUpdateSource": {"type": ["string", "null"]}
+          "lastRawPayloadUpdateSource": {"type": ["string", "null"]},
+          "globalInputSignal": {"type": ["boolean", "null"], "description": "Shared input signal indicator from a 4x4 Mini or Mini Pro USB response. Null when unavailable."},
+          "globalInputClip": {"type": ["boolean", "null"], "description": "Shared input clipping indicator from a 4x4 Mini or Mini Pro USB response. Null when unavailable."}
         }
       },
       "MeterStateEnvelope": {
@@ -2181,7 +2183,7 @@
         "type": "object",
         "required": ["phase", "ready", "expectedBlockCount", "cachedBlockCount", "missingBlockIndices", "generation", "message"],
         "properties": {
-          "phase": {"type": "string", "enum": ["EMPTY", "SYNCHRONIZING", "READY", "DEGRADED", "STALE", "DISCONNECTED", "METER_ONLY"]},
+          "phase": {"type": "string", "enum": ["EMPTY", "SYNCHRONIZING", "READY", "DEGRADED", "STALE", "DISCONNECTED", "METER_ONLY", "READ_ONLY"], "description": "READ_ONLY exposes the Mini USB profile's confirmed configuration values. The classic block settings cache is unavailable in this phase."},
           "ready": {"type": "boolean"},
           "expectedBlockCount": {"type": "integer", "minimum": 0},
           "cachedBlockCount": {"type": "integer", "minimum": 0},

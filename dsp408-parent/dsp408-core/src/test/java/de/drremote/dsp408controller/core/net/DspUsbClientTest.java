@@ -22,10 +22,53 @@ import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class DspUsbClientTest {
+    @ParameterizedTest
+    @CsvSource({"4x4MINI V010", "4x4MINIPRO V010"})
+    void miniUsbRejectsBlocksOutsideTheMiniLayoutAndRawWrites(String firmware) throws Exception {
+        var session = new ReplyingSession();
+        session.firmware = firmware;
+        try (var client = new DspClient(DspConnectionConfig.usb(Optional.empty()), null, session)) {
+            client.connect();
+            assertThrows(UnsupportedDspOperationException.class, () -> client.readParameterBlockData(10));
+            assertThrows(UnsupportedDspOperationException.class, () -> client.sendPayload(
+                    new byte[]{0, 1, 2, 0x20, 1}));
+            assertEquals(List.of(0x10, 0x13, 0x2C), session.sent);
+            var blocks = client.readMiniConfiguration(() -> true);
+            assertEquals(10, blocks.size());
+            assertEquals(30, blocks.get(9).length);
+            assertEquals(List.of(0, 1, 2, 3, 4, 5, 6, 7, 8, 9), session.blockReads);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"4x4MINI V010 ", "4x4MI\0NI V010", "4x4MINIPRO V011", "4x4mini V010"})
+    void miniUsbRejectsMalformedOrUnknownIdentityBeforeRequestingSystemInfo(String firmware) {
+        var session = new ReplyingSession();
+        session.firmware = firmware;
+        try (var client = new DspClient(DspConnectionConfig.usb(Optional.empty()), null, session)) {
+            assertThrows(IOException.class, client::connect);
+            assertFalse(client.isConnected());
+            assertEquals(List.of(0x10, 0x13), session.sent);
+        }
+    }
+
+    @Test
+    void miniUsbRejectsMalformedSystemInfo() {
+        var session = new ReplyingSession();
+        session.firmware = "4x4MINIPRO V010";
+        session.malformedMiniSystemInfo = true;
+        try (var client = new DspClient(DspConnectionConfig.usb(Optional.empty()), null, session)) {
+            assertThrows(IOException.class, client::connect);
+            assertFalse(client.isConnected());
+            assertEquals(List.of(0x10, 0x13, 0x2C), session.sent);
+        }
+    }
+
     @Test
     void usesMatchedUsbHandshakeAndDoesNotWaitForTcpReadyMarker() throws Exception {
         var session = new ReplyingSession();
@@ -202,6 +245,7 @@ class DspUsbClientTest {
         boolean linkSettings;
         boolean running;
         boolean failHandshake;
+        boolean malformedMiniSystemInfo;
         String firmware;
         BiConsumer<Object, byte[]> responses;
 
@@ -220,10 +264,13 @@ class DspUsbClientTest {
                 reply = java.util.Arrays.copyOf(reply, name.length + 4);
                 reply[2] = (byte) (name.length + 1);
                 System.arraycopy(name, 0, reply, 4, name.length);
+            } else if (payload[3] == 0x2c && firmware != null && firmware.startsWith("4x4MINI") && !malformedMiniSystemInfo) {
+                reply = new byte[]{1, 0, 8, 0x2c, 0, 0, 0, 0, 0, 0, 1};
             } else if (payload[3] == 0x27) {
                 blockReads.add(Byte.toUnsignedInt(payload[4]));
                 boolean fir = firmware != null && firmware.startsWith("FIR408 ");
-                int size = payload[4] == 28 && !fir ? 48 : 50;
+                boolean miniTail = firmware != null && firmware.startsWith("4x4MINI") && payload[4] == 9;
+                int size = miniTail ? 30 : payload[4] == 28 && !fir ? 48 : 50;
                 reply = java.util.Arrays.copyOf(new byte[]{1, 0, (byte)(size + 2), 0x24, payload[4]}, size + 5);
                 if (payload[4] == 28) {
                     reply[41] = 3;

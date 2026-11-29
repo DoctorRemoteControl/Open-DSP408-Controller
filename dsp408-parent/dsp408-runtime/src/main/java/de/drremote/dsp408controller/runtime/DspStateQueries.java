@@ -22,6 +22,7 @@ import de.drremote.dsp408.api.TrafficStatusDto;
 import de.drremote.dsp408controller.core.net.DspTrafficSnapshot;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
 import de.drremote.dsp408controller.core.service.DspController;
+import de.drremote.dsp408controller.core.service.UnsupportedDspOperationException;
 
 /** Owns read-only state projections and channel-kind validation. */
 final class DspStateQueries {
@@ -42,7 +43,10 @@ final class DspStateQueries {
     }
 
     ChannelDto channel(String channelId) {
-        return dtoMapper.channel(controller.state().channel(physicalChannel(channelId)));
+        var state = controller.state();
+        synchronized (state) {
+            return dtoMapper.channel(state.channel(physicalChannel(channelId)));
+        }
     }
 
     List<ChannelLinkDto> channelLinks() throws IOException {
@@ -50,7 +54,17 @@ final class DspStateQueries {
     }
 
     CrossoverDto crossover(String channelId) throws IOException {
-        return dtoMapper.crossover(controller.readDsp408Crossover(physicalChannel(channelId)));
+        DspChannel channel = physicalChannel(channelId);
+        if (controller.isMiniUsb()) {
+            if (channel.index() < DspChannel.OUT_1.index()) {
+                throw new UnsupportedDspOperationException("Mini USB crossover readback is available on outputs.");
+            }
+            synchronized (controller.state()) {
+                var crossover = dtoMapper.storedCrossover(channel, false);
+                return crossover == null ? new CrossoverDto(null, null) : crossover;
+            }
+        }
+        return dtoMapper.crossover(controller.readDsp408Crossover(channel));
     }
 
     List<MatrixOutputDto> matrixOutputs() {
