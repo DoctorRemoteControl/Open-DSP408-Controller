@@ -81,11 +81,12 @@ firmware confirmed the configuration positions and replies in emulation.
 The **Test tone** panel reads the stored source and sine frequency over LAN
 and USB. It presents both values as read-only.
 
-Over TCP on DSP204 and DSP206 V0104/V0104P, the browser's **Test tone**
-panel reads the global source and sine frequency. It applies changes on
-request and confirms the source and selector from the DSP. The generator
-can be switched off by selecting **Analog input**.
-[Test-tone controls and API](dsp408-parent/dsp408-http/README.md#compact-dsp-test-tone)
+The browser's **Test tone** panel reads the global source and stored sine
+frequency on DSP408 V0104 and V0104P over LAN and USB and on DSP204 and DSP206
+V0104/V0104P over LAN. On DSP408 V0104 and both compact models, a LAN change
+requires a DSP acknowledgment and readback of both stored words. **Analog
+input** switches the generator off.
+[Test-tone controls and API](dsp408-parent/dsp408-http/README.md#dsp-test-tone)
 
 ## Install a server
 

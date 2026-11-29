@@ -9,9 +9,11 @@ export function installTestTonePanel(panel, session) {
   const applyButton = panel.querySelector('#test-tone-apply');
   let settings = null, busy = false, generation = null, sequence = 0;
 
-  const available = () => (session.compactLanProfile || session.capabilities?.deviceVersion === 'DSP408 V0104P')
+  const firmware = () => session.capabilities?.deviceVersion;
+  const available = () => (session.compactLanProfile || ['DSP408 V0104', 'DSP408 V0104P'].includes(firmware()))
     && session.connected && session.serverReachable && session.snapshotHealthy;
-  const canWrite = () => session.compactLanProfile && settings && settings.writable !== false;
+  const canWrite = () => (session.compactLanProfile || (firmware() === 'DSP408 V0104' && session.selectedDevice?.transport !== 'usb'))
+    && settings && settings.writable !== false;
 
   function renderControls() {
     const ready = available() && canWrite() && !busy;

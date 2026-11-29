@@ -22,7 +22,6 @@ import de.drremote.dsp408controller.core.library.CompactMatrix;
 import de.drremote.dsp408controller.core.library.CompactPeq;
 import de.drremote.dsp408controller.core.library.CompactScalar;
 import de.drremote.dsp408controller.core.library.Dsp408V0104pSettings;
-import de.drremote.dsp408controller.core.library.DspLibraryLoader;
 import de.drremote.dsp408controller.core.library.TestToneReadSpec;
 import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
@@ -293,13 +292,16 @@ public final class DspClient implements Closeable {
 
     public record CompactTestToneSettings(int sourceRaw, int sineSelectorRaw) { }
 
+    private record TestToneBlock(int index, int dataLength, int sourceOffset, int selectorOffset) { }
+
+    private static final TestToneBlock DSP408_TEST_TONE = new TestToneBlock(
+            Dsp408V0104pSettings.TEST_TONE.blockIndex(), Dsp408V0104pSettings.FINAL_BLOCK_SIZE,
+            Dsp408V0104pSettings.TEST_TONE.sourceDataOffset(), Dsp408V0104pSettings.TEST_TONE.sineFrequencyDataOffset());
+
     public CompactTestToneSettings readCompactTestTone(String firmware, BooleanSupplier sessionCurrent) throws IOException {
         synchronized (compactWriteLock) {
-            var profile = requireCompactTestToneProfile(firmware);
-            long generation = connectionGeneration;
-            BooleanSupplier current = () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
-                    && sessionCurrent.getAsBoolean();
-            return readCompactTestTone(profile, current);
+            var block = compactTestToneBlock(firmware);
+            return readTestToneBlock(block, testToneSession(firmware, connectionGeneration, sessionCurrent));
         }
     }
 
@@ -309,65 +311,95 @@ public final class DspClient implements Closeable {
                     || !"DSP408 V0104P".equals(handshakeDeviceVersion)) {
                 throw new UnsupportedDspOperationException("DSP408 V0104P is required");
             }
-            long generation = connectionGeneration;
-            if (!sessionCurrent.getAsBoolean()) throw new IOException("DSP connection changed before test-tone read");
-            var mapping = Dsp408V0104pSettings.TEST_TONE;
-            byte[] data = readExactParameterBlockData(mapping.blockIndex(), Dsp408V0104pSettings.FINAL_BLOCK_SIZE);
-            if (generation != connectionGeneration || !sessionCurrent.getAsBoolean()) {
-                throw new IOException("DSP connection changed during test-tone read");
-            }
-            return new CompactTestToneSettings(CompactCrossoverRecord.readWord(data, mapping.sourceDataOffset()),
-                    CompactCrossoverRecord.readWord(data, mapping.sineFrequencyDataOffset()));
+            return readTestToneBlock(DSP408_TEST_TONE,
+                    testToneSession("DSP408 V0104P", connectionGeneration, sessionCurrent));
         }
     }
 
-    private ClassicMeterOnlyProfile requireCompactTestToneProfile(String firmware) {
+    public CompactTestToneSettings readDsp408V0104TestTone(BooleanSupplier sessionCurrent) throws IOException {
+        synchronized (compactWriteLock) {
+            requireDsp408V0104TestTone();
+            return readTestToneBlock(DSP408_TEST_TONE,
+                    testToneSession("DSP408 V0104", connectionGeneration, sessionCurrent));
+        }
+    }
+
+    private void requireDsp408V0104TestTone() {
+        if (meterOnlyProfile != null || !"DSP408 V0104".equals(handshakeDeviceVersion)) {
+            throw new UnsupportedDspOperationException("DSP408 V0104 is required");
+        }
+    }
+
+    private TestToneBlock compactTestToneBlock(String firmware) {
         var profile = ClassicMeterOnlyProfile.forScalarVersion(firmware);
         if (usesUsb() || profile == null || profile != meterOnlyProfile || !firmware.equals(handshakeDeviceVersion)) {
             throw new UnsupportedDspOperationException("Compact test-tone control requires a supported LAN connection");
         }
-        return profile;
+        int sourceOffset = profile.peqTailSize() - 12;
+        return new TestToneBlock(profile.peqTailBlock(), profile.peqTailSize(), sourceOffset, sourceOffset + 2);
     }
 
-    private CompactTestToneSettings readCompactTestTone(ClassicMeterOnlyProfile profile, BooleanSupplier current)
-            throws IOException {
-        int block = profile.peqTailBlock(); // The generator words precede the compact PEQ masks.
-        int sourceAt = profile.peqTailSize() - 12;
-        byte[] data = readCompactBlocks(profile, Set.of(block), current).get(block);
-        return new CompactTestToneSettings(CompactCrossoverRecord.readWord(data, sourceAt),
-                CompactCrossoverRecord.readWord(data, sourceAt + 2));
+    private BooleanSupplier testToneSession(String firmware, long generation, BooleanSupplier sessionCurrent) {
+        return () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
+                && sessionCurrent.getAsBoolean();
+    }
+
+    private CompactTestToneSettings readTestToneBlock(TestToneBlock block, BooleanSupplier current) throws IOException {
+        if (!current.getAsBoolean()) throw new IOException("DSP connection changed before test-tone read");
+        byte[] data = readExactParameterBlockData(block.index(), block.dataLength());
+        if (!current.getAsBoolean()) throw new IOException("DSP connection changed during test-tone read");
+        return new CompactTestToneSettings(CompactCrossoverRecord.readWord(data, block.sourceOffset()),
+                CompactCrossoverRecord.readWord(data, block.selectorOffset()));
     }
 
     /** Writes the compact generator pair and confirms it in the short final configuration block. */
     public byte[] writeVerifiedCompactTestTone(String firmware, int source, Integer newSelector,
                                                BooleanSupplier sessionCurrent) throws IOException {
         synchronized (compactWriteLock) {
-            var profile = requireCompactTestToneProfile(firmware);
-            long generation = connectionGeneration;
-            BooleanSupplier current = () -> generation == connectionGeneration && firmware.equals(handshakeDeviceVersion)
-                    && sessionCurrent.getAsBoolean();
-            int selector;
-            if (newSelector == null) {
-                selector = readCompactTestTone(profile, current).sineSelectorRaw();
-                if (!DspProtocol.isTestToneSineSelector(selector)) {
-                    if (source != 0) throw new IOException("Stored test-tone sine selector is outside the known range");
-                    selector = 0; // Allow returning to analog even when the inactive selector is corrupt.
-                }
-            } else {
-                selector = newSelector;
+            var block = compactTestToneBlock(firmware);
+            return writeVerifiedTestTone(firmware, block, source, newSelector, true, sessionCurrent);
+        }
+    }
+
+    public byte[] writeVerifiedDsp408V0104TestTone(int source, Integer newSelector, BooleanSupplier sessionCurrent)
+            throws IOException {
+        synchronized (compactWriteLock) {
+            requireDsp408V0104TestTone();
+            if (usesUsb()) throw new UnsupportedDspOperationException("DSP408 V0104 test-tone writes require LAN");
+            return writeVerifiedTestTone("DSP408 V0104", DSP408_TEST_TONE, source, newSelector, false, sessionCurrent);
+        }
+    }
+
+    private byte[] writeVerifiedTestTone(String firmware, TestToneBlock block, int source, Integer newSelector,
+                                         boolean compact, BooleanSupplier sessionCurrent) throws IOException {
+        long generation = connectionGeneration;
+        BooleanSupplier current = testToneSession(firmware, generation, sessionCurrent);
+        int selector;
+        if (newSelector == null) {
+            DspProtocol.buildTestToneSource(source); // Validate the source before reading.
+            selector = readTestToneBlock(block, current).sineSelectorRaw();
+            if (!DspProtocol.isTestToneSineSelector(selector)) {
+                if (source != 0) throw new IOException("Stored test-tone sine selector is outside the known range");
+                selector = 0; // Analog input restores the signal path even if the inactive selector is corrupt.
             }
-            byte[] payload = DspProtocol.buildTestToneSource(source, selector);
-            try {
+        } else {
+            selector = newSelector;
+        }
+        byte[] payload = DspProtocol.buildTestToneSource(source, selector);
+        try {
+            if (compact) {
                 commandDispatcher.requestVerifiedCompactWrite(payload, current);
-                var after = readCompactTestTone(profile, current);
-                if (after.sourceRaw() != source || after.sineSelectorRaw() != selector) {
-                    throw new IOException("Compact test-tone readback differs from the expected source or sine selector");
-                }
-                return payload;
-            } catch (IOException | RuntimeException error) {
-                invalidateCompactWriteSession(generation);
-                throw error;
+            } else {
+                commandDispatcher.requestAcknowledgedWrite(payload, current);
             }
+            var after = readTestToneBlock(block, current);
+            if (after.sourceRaw() != source || after.sineSelectorRaw() != selector) {
+                throw new IOException("Test-tone readback differs from the expected source or sine selector");
+            }
+            return payload;
+        } catch (IOException | RuntimeException error) {
+            invalidateCompactWriteSession(generation);
+            throw error;
         }
     }
 
@@ -381,13 +413,8 @@ public final class DspClient implements Closeable {
         if (spec.blockIndex() != 0x1C || offset < 0 || offset > dataLength - 2) {
             throw new IOException("Invalid V0104 test tone selector location");
         }
-        byte[] request = DspProtocol.readParameterBlock(spec.blockIndex());
-        byte[] response = commandDispatcher.request(request);
-        if (!DspCommandPolicy.fullParameterBlockReplyMatches(request, response, dataLength)) {
-            throw new IOException("Expected an addressed 48-byte parameter block reply for 0x1C");
-        }
-        byte[] data = DspProtocol.blockResponseData(response);
-        int selector = Byte.toUnsignedInt(data[offset]) | (Byte.toUnsignedInt(data[offset + 1]) << 8);
+        byte[] data = readExactParameterBlockData(spec.blockIndex(), dataLength);
+        int selector = CompactCrossoverRecord.readWord(data, offset);
         if (!DspProtocol.isTestToneSineSelector(selector)) {
             throw new IOException("V0104 test tone sine selector out of range: " + selector);
         }
@@ -1281,12 +1308,7 @@ public final class DspClient implements Closeable {
     public void setTestToneSource(int sourceIndex) throws IOException {
         if ("DSP408 V0104".equals(handshakeDeviceVersion)) {
             long generation = connectionGeneration;
-            DspProtocol.buildTestToneSource(sourceIndex); // Check the source before requesting readback.
-            int selector = readV0104TestToneSelector(DspLibraryLoader.loadDefault().testToneReadSpec());
-            if (!commandDispatcher.sendWhileCurrent(DspProtocol.buildTestToneSource(sourceIndex, selector),
-                    () -> generation == connectionGeneration)) {
-                throw new IOException("DSP test tone source write was superseded");
-            }
+            writeVerifiedDsp408V0104TestTone(sourceIndex, null, () -> generation == connectionGeneration);
             return;
         }
 		dynamicsCommands.setTestToneSource(sourceIndex);
@@ -1297,11 +1319,16 @@ public final class DspClient implements Closeable {
     }
 
     public void setTestToneSineFrequencyRaw(int selectorRaw) throws IOException {
-		dynamicsCommands.setTestToneSineFrequencyRaw(selectorRaw);
+        if ("DSP408 V0104".equals(handshakeDeviceVersion)) {
+            long generation = connectionGeneration;
+            writeVerifiedDsp408V0104TestTone(3, selectorRaw, () -> generation == connectionGeneration);
+        } else {
+            dynamicsCommands.setTestToneSineFrequencyRaw(selectorRaw);
+        }
     }
 
     public void setTestToneSineFrequencyHz(double hz) throws IOException {
-		dynamicsCommands.setTestToneSineFrequencyHz(hz);
+        setTestToneSineFrequencyRaw(DspProtocol.findNearestTestToneSineSelector(hz));
     }
 
     public void setTestToneOff() throws IOException {

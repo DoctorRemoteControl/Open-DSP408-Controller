@@ -132,10 +132,6 @@ final class DspDynamicsPayloadCommands {
 		send(DspProtocol.buildTestToneSineFrequencyRaw(selectorRaw));
 	}
 
-	void setTestToneSineFrequencyHz(double hz) throws IOException {
-		send(DspProtocol.buildTestToneSineFrequencyHz(hz));
-	}
-
 	private void send(byte[] payload) throws IOException {
 		transport.send(payload);
 	}

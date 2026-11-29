@@ -1040,11 +1040,17 @@ public final class DspController {
     public StoredTestTone readStoredTestTone() throws IOException {
         DspClient current = requireClient();
         String firmware = reportedDeviceVersion();
-        boolean readOnly = "DSP408 V0104P".equals(firmware);
         BooleanSupplier sessionCurrent = () -> isCurrentCompactSession(current, firmware);
-        var settings = readOnly ? current.readDsp408V0104pTestTone(sessionCurrent)
-                : current.readCompactTestTone(firmware, sessionCurrent);
-        return new StoredTestTone(settings.sourceRaw(), settings.sineSelectorRaw(), !readOnly);
+        if ("DSP408 V0104P".equals(firmware)) {
+            var settings = current.readDsp408V0104pTestTone(sessionCurrent);
+            return new StoredTestTone(settings.sourceRaw(), settings.sineSelectorRaw(), false);
+        }
+        if ("DSP408 V0104".equals(firmware)) {
+            var settings = current.readDsp408V0104TestTone(sessionCurrent);
+            return new StoredTestTone(settings.sourceRaw(), settings.sineSelectorRaw(), !current.usesUsb());
+        }
+        var settings = current.readCompactTestTone(firmware, sessionCurrent);
+        return new StoredTestTone(settings.sourceRaw(), settings.sineSelectorRaw(), true);
     }
 
     public DspClient.CompactTestToneSettings readCompactTestTone() throws IOException {
@@ -1062,16 +1068,11 @@ public final class DspController {
 		// Preset recall can replace the generator settings between the read and the source write.
 		synchronized (firWriteLock) {
 			DspParameterSession session = openParameterSession();
-            if (ClassicMeterOnlyProfile.forScalarVersion(session.catalog().deviceVersion()) != null) {
-                return sendCompactTestTone(session, sourceIndex, null);
+            if (usesVerifiedTestTone(session.catalog().deviceVersion())) {
+                return sendVerifiedTestTone(session, sourceIndex, null);
             }
-			int currentSelector;
-			if ("DSP408 V0104".equals(session.catalog().deviceVersion())) {
-				currentSelector = session.readV0104TestToneSelector();
-			} else {
-				Integer selector = state.testToneState().sineFrequencyRaw();
-				currentSelector = selector != null && DspProtocol.isTestToneSineSelector(selector) ? selector : 0;
-			}
+			Integer selector = state.testToneState().sineFrequencyRaw();
+			int currentSelector = selector != null && DspProtocol.isTestToneSineSelector(selector) ? selector : 0;
 			return sendTestTone(session, DspProtocol.buildTestToneSource(sourceIndex, currentSelector));
 		}
 	}
@@ -1080,22 +1081,29 @@ public final class DspController {
 		synchronized (firWriteLock) {
 			byte[] payload = DspProtocol.buildTestToneSineFrequencyRaw(selector);
             DspParameterSession session = openParameterSession();
-            if (ClassicMeterOnlyProfile.forScalarVersion(session.catalog().deviceVersion()) != null) {
-                return sendCompactTestTone(session, 3, selector);
+            if (usesVerifiedTestTone(session.catalog().deviceVersion())) {
+                return sendVerifiedTestTone(session, 3, selector);
             }
             return sendTestTone(session, payload);
 		}
 	}
 
-    private byte[] sendCompactTestTone(DspParameterSession session, int source, Integer selector) throws IOException {
+    private static boolean usesVerifiedTestTone(String firmware) {
+        return "DSP408 V0104".equals(firmware) || ClassicMeterOnlyProfile.forScalarVersion(firmware) != null;
+    }
+
+    private byte[] sendVerifiedTestTone(DspParameterSession session, int source, Integer selector) throws IOException {
         DspClient current;
         synchronized (lifecycleLock) {
-            if (!session.isCurrent()) throw new IOException("DSP connection changed before compact test-tone write");
+            if (!session.isCurrent()) throw new IOException("DSP connection changed before test-tone write");
             current = client;
         }
         final byte[] payload;
         try {
-            payload = current.writeVerifiedCompactTestTone(session.catalog().deviceVersion(), source, selector, session::isCurrent);
+            String firmware = session.catalog().deviceVersion();
+            payload = "DSP408 V0104".equals(firmware)
+                    ? current.writeVerifiedDsp408V0104TestTone(source, selector, session::isCurrent)
+                    : current.writeVerifiedCompactTestTone(firmware, source, selector, session::isCurrent);
         } catch (IOException | RuntimeException error) {
             synchronized (lifecycleLock) {
                 if (client == current && !current.isConnected()) state.testToneState().reset();
@@ -1103,7 +1111,7 @@ public final class DspController {
             throw error;
         }
         synchronized (lifecycleLock) {
-            if (!session.isCurrent()) throw new IOException("DSP connection changed after compact test-tone readback");
+            if (!session.isCurrent()) throw new IOException("DSP connection changed after test-tone readback");
             int confirmedSelector = Byte.toUnsignedInt(payload[5]);
             synchronized (state) {
                 state.markTestToneSourceFromDevice(source, DspProtocol.testToneSourceLabel(source), "readback");

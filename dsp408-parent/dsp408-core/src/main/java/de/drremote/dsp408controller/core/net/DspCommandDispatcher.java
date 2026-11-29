@@ -115,6 +115,10 @@ final class DspCommandDispatcher implements DspPayloadTransport {
         return requestCaptured(payload, false, true, current, false, false);
     }
 
+    void requestAcknowledgedWrite(byte[] payload, BooleanSupplier current) throws IOException {
+        requestCaptured(payload, false, false, current, false, false);
+    }
+
     void requestVerifiedCompactWrite(byte[] payload, BooleanSupplier current) throws IOException {
         requestCaptured(payload, false, false, current, true, false);
     }

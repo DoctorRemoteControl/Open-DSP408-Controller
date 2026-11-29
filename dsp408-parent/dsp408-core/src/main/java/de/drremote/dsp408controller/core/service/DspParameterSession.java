@@ -428,15 +428,6 @@ public final class DspParameterSession {
         send(payload, false);
     }
 
-    int readV0104TestToneSelector() throws IOException {
-        requireCurrent();
-        try {
-            return client.readV0104TestToneSelector(catalog.library().testToneReadSpec());
-        } catch (IllegalStateException error) {
-            throw new IOException("Captured DSP connection is no longer available", error);
-        }
-    }
-
     void publishIfCurrent(Runnable action) {
         guard.run(action);
     }

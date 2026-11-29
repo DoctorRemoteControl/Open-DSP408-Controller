@@ -240,6 +240,26 @@ for (const transport of ['tcp','usb']) {
  }}));
 }
 
+for (const transport of ['tcp','usb']) {
+ test(`DSP408 V0104 test tone honors ${transport} write capability`,async()=>visit(async(page,api)=>{
+  const panel=page.locator('#test-tone');
+  await panel.getByText('Test tone',{exact:true}).click({timeout:5000});
+  await panel.getByText('Sine · 1000 Hz stored',{exact:true}).waitFor();
+  if(transport==='usb'){
+   assert.ok(await panel.locator('#test-tone-apply').isHidden());
+   assert.equal(api.posts().length,0);
+  } else {
+   await panel.getByLabel('Test tone source').selectOption('analoginput');
+   await panel.getByRole('button',{name:'Apply test tone'}).click();
+   await panel.getByText('Analog input · 1000 Hz stored',{exact:true}).waitFor();
+   assert.deepEqual(api.posts().map(entry=>entry.path),['/api/v1/dsps/main/test-tone/off']);
+  }
+ },{ready:false,setup:api=>{
+  Object.assign(api.devices.main,{firmware:'DSP408 V0104',transport,usbDevice:'/dev/hidraw4',
+   testTone:{sourceRaw:3,sineSelectorRaw:1,sineFrequenciesHz:[20,1000],writable:transport==='tcp'}});
+ }}));
+}
+
 test('DSP408 V0104P shows read-only crossover and dynamics settings',async()=>visit(async(page,api)=>{
  const crossover=page.locator(card('out2')+' .crossover-readback');
  await crossover.getByText('Crossover (read-only)',{exact:true}).click();

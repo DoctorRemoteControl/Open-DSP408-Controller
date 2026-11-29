@@ -84,7 +84,7 @@ is needed. See [headless server](../../docs/HEADLESS-SERVER.md) for managed setu
 - `POST /api/v1/channels/{channelId}/compressor`
 - `GET /api/v1/channels/{outputId}/limiter`
 - `POST /api/v1/channels/{channelId}/limiter`
-- `GET /api/v1/test-tone` (DSP204 and DSP206 LAN, DSP408 V0104P LAN and USB)
+- `GET /api/v1/test-tone` (DSP204 and DSP206 LAN, DSP408 V0104/V0104P LAN and USB)
 - `POST /api/v1/test-tone/source`
 - `POST /api/v1/test-tone/sine`
 - `POST /api/v1/test-tone/off`
@@ -100,10 +100,10 @@ is needed. See [headless server](../../docs/HEADLESS-SERVER.md) for managed setu
 - `POST /api/v1/raw`
 - `POST /api/v1/command`
 
-## Compact DSP test tone
+## DSP test tone
 
-Open **Test tone** in the browser for DSP204 or DSP206 V0104/V0104P
-connected over LAN. Opening the panel reads the stored settings. Choose a
+Open **Test tone** in the browser for DSP408 V0104/V0104P connected over LAN
+or USB, or DSP204 or DSP206 V0104/V0104P connected over LAN. Opening the panel reads the stored settings. Choose a
 source and, for sine, one of the 31 frequencies from 20 Hz to 20 kHz.
 **Apply test tone** sends the change. Select **Analog input** to stop the
 generator and restore the input path.
@@ -111,15 +111,17 @@ generator and restore the input path.
 `GET /api/v1/test-tone` reads the stored source and sine selector from the
 connected DSP. It returns `sourceRaw`, `sineSelectorRaw` and the frequency
 list `sineFrequenciesHz` in selector order, plus the `writable` flag.
-On DSP408 V0104P the browser shows the read-only values, and the GET
-response sets `writable` to `false` over LAN and USB. Invalid stored words are
+The GET response sets `writable` to `false` on DSP408 V0104P and on DSP408
+V0104 over USB. Invalid stored words are
 returned as raw values. In a multi-device server, use
 `/api/v1/dsps/{dspId}/test-tone` and the corresponding device-specific
 write paths.
 
 The existing `/api/v1/test-tone/source`, `/sine` and `/off` operations
-support DSP204 and DSP206 V0104 and V0104P over LAN. They acknowledge
-success after reading both generator words from the addressed final block.
+perform checked changes on LAN for DSP408 V0104 and DSP204/206
+V0104/V0104P. They return success after matching the ACK and reading both
+generator words from the addressed final block. If confirmation fails, the
+Controller disconnects so the caller can reconnect and check the stored state.
 Source changes preserve a valid sine selector. Analog input disables the
 generator and uses selector zero to recover an out-of-range stored selector.
 The generator is global and the command carries no amplitude setting.

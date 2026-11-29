@@ -57,6 +57,23 @@ class DspUsbClientTest {
     }
 
     @Test
+    void dsp408V0104UsbReadsTestToneAndRejectsCheckedAndLegacyWrites() throws Exception {
+        var session = new ReplyingSession();
+        session.firmware = "DSP408 V0104";
+        try (var client = new DspClient(DspConnectionConfig.usb(Optional.empty()), null, session)) {
+            client.connect(true);
+            var tone = client.readDsp408V0104TestTone(() -> true);
+            assertEquals(0x0103, tone.sourceRaw());
+            assertEquals(0x0111, tone.sineSelectorRaw());
+            assertThrows(UnsupportedDspOperationException.class,
+                    () -> client.writeVerifiedDsp408V0104TestTone(0, null, () -> true));
+            assertThrows(UnsupportedDspOperationException.class, client::setTestToneOff);
+            assertThrows(UnsupportedDspOperationException.class, () -> client.setTestToneSineFrequencyHz(1000));
+            assertEquals(List.of(0x10, 0x13, 0x2C, 0x27), session.sent);
+        }
+    }
+
+    @Test
     void usbFailurePreventsConnectedStateAndLaterRequests() {
         var session = new ReplyingSession();
         session.failHandshake = true;
