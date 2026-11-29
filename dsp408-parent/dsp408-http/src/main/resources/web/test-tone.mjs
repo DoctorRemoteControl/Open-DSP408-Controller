@@ -1,3 +1,6 @@
+import { msg, word, text, option, diagnostic } from './i18n.mjs';
+
+const sourceLabels = ['Analog input', 'Pink noise', 'White noise', 'Sine'];
 const sourceValues = ['analoginput', 'pinknoise', 'whitenoise', 'sine'];
 
 export function installTestTonePanel(panel, session) {
@@ -36,11 +39,11 @@ export function installTestTonePanel(panel, session) {
     settings = reply;
     const hz = settings.sineFrequenciesHz[settings.sineSelectorRaw];
     source.value = sourceValues[settings.sourceRaw] ?? '';
-    frequency.replaceChildren(new Option('Choose frequency', ''),
+    frequency.replaceChildren(option('Choose frequency', ''),
       ...settings.sineFrequenciesHz.map((value, index) => new Option(`${value} Hz`, index)));
     frequency.value = hz === undefined ? '' : String(settings.sineSelectorRaw);
-    const stored = source.value ? source.selectedOptions[0].textContent : `Unknown source (raw ${settings.sourceRaw})`;
-    current.textContent = `${stored} · ${hz === undefined ? `Unknown sine selector (raw ${settings.sineSelectorRaw})` : `${hz} Hz stored`}`;
+    const stored = source.value ? word(sourceLabels[settings.sourceRaw]) : msg`Unknown source (raw ${settings.sourceRaw})`;
+    text(current,msg`${stored} · ${hz === undefined ? msg`Unknown sine selector (raw ${settings.sineSelectorRaw})` : msg`${hz} Hz stored`}`);
   }
 
   async function request(edit = null) {
@@ -48,7 +51,7 @@ export function installTestTonePanel(panel, session) {
     const token = ++sequence;
     const target = session.deviceId;
     busy = true;
-    status.textContent = edit ? 'Applying and checking test tone…' : 'Reading test tone…';
+    text(status,edit ? 'Applying and checking test tone…' : 'Reading test tone…');
     renderControls();
     try {
       if (edit) await session.writeTestTone(edit.source, edit.raw, target);
@@ -56,12 +59,12 @@ export function installTestTonePanel(panel, session) {
       const reply = await session.readTestTone(target);
       if (token !== sequence) return;
       show(reply);
-      status.textContent = edit ? 'Test tone read back from DSP.' : canWrite() ? '' : 'Stored test tone settings are read-only.';
+      text(status,edit ? 'Test tone read back from DSP.' : canWrite() ? '' : 'Stored test tone settings are read-only.');
     } catch (error) {
       if (token !== sequence) return;
       settings = null;
-      current.textContent = '';
-      status.textContent = error.message;
+      text(current,'');
+      text(status,diagnostic(error.message));
     } finally {
       if (token === sequence) {
         busy = false;
@@ -87,8 +90,8 @@ export function installTestTonePanel(panel, session) {
       panel.open = false;
       settings = null;
       busy = false;
-      current.textContent = '';
-      status.textContent = '';
+      text(current,'');
+      text(status,'');
     }
     renderControls();
   };

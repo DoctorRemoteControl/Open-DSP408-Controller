@@ -14,7 +14,8 @@
   <a class="skip-link" href="#channels">Skip to channels</a>
   <header class="topbar">
     <a class="brand" href="./" aria-label="DSP Raider home"><img src="./icon.svg" width="34" height="34" alt=""><span>DSP<span class="brand-light">RAIDER</span><small>NETWORK AUDIO CONTROL</small></span></a>
-    <span class="connection-pill" id="server-status">Connecting to server</span>
+    <div class="topbar-controls"><select id="language" aria-label="Language"><option value="en" lang="en">EN</option><option value="de" lang="de">DE</option></select>
+    <span class="connection-pill" id="server-status">Connecting to server</span></div>
   </header>
   <main>
     <section class="workspace-heading" aria-labelledby="page-title">
@@ -105,7 +106,7 @@
     <div id="empty-state" class="empty-state"><span class="empty-mark" aria-hidden="true">≋</span><h2 id="empty-title">Finding your processors</h2><p id="empty-description">Connecting to the DSP server. No device settings are changed.</p><button id="retry-button" class="button secondary" hidden>Retry server</button></div>
     <div id="channels" class="channel-groups" aria-label="DSP channels"></div>
     <footer><span class="footer-mark" aria-hidden="true">●</span><span id="footer-status">Local network control</span><span id="timing-status" class="footer-timing mono"></span><span class="footer-note">Changes are sent only when you use a control.</span></footer>
-    <noscript><p class="notice">JavaScript is required for device control. No commands are sent while it is disabled.</p></noscript>
+    <noscript><p class="notice">JavaScript is required for device control. No commands are sent while it is disabled. <span lang="de">Für die Gerätesteuerung ist JavaScript erforderlich. Bei deaktiviertem JavaScript werden keine Befehle gesendet.</span></p></noscript>
   </main>
   <template id="channel-template">
     <article class="channel-card">

@@ -15,7 +15,7 @@ public final class DspWebAppServlet extends HttpServlet {
     private static final Map<String,String> ASSETS=Map.of(
             "/","text/html","/index.html","text/html","/styles.css","text/css",
             "/app.mjs","text/javascript","/model.mjs","text/javascript","/test-tone.mjs","text/javascript",
-            "/icon.svg","image/svg+xml","/settings.mjs","text/javascript");
+            "/icon.svg","image/svg+xml","/settings.mjs","text/javascript","/i18n.mjs","text/javascript");
     private HttpService httpService;
     private boolean registered;
 

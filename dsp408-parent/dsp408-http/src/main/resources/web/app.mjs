@@ -2,6 +2,9 @@ import { DspSession, LiveUpdates, fieldView, meterReading, gainValueAt, nextGain
 import { installCrossover, installOutputComparison, installPresets, installChannelName, describeLink } from './settings.mjs';
 import { installTestTonePanel } from './test-tone.mjs';
 
+import { installLanguage, registerMarkup, text, attr, msg, word, option, diagnostic } from './i18n.mjs';
+
+installLanguage(document.getElementById('language'));
 const session=new DspSession();
 const $=id=>document.getElementById(id);
 const cards=new Map(), drafts=new Map(), baselines=new Map();
@@ -12,7 +15,7 @@ const renderLinkGroups=installLinkGroups($('channel-links'));
 const renderComparison=installOutputComparison($('output-comparison'),session);
 const renderPresets=installPresets($('presets'),session);
 const names={gain:'Gain',mute:'Mute',phase:'Phase',delay:'Delay'};
-const text=(element,value)=>{if(element.textContent!==String(value))element.textContent=String(value);};
+const together=parts=>parts.reduce((left,right)=>msg`${left} · ${right}`);
 const format=(value,digits=1)=>typeof value==='number'&&Number.isFinite(value)?value.toFixed(digits).replace('-','−'):'—';
 const failure=error=>{if(!session.notice)session.notice={tone:'error',message:error.message};render();};
 
@@ -39,7 +42,10 @@ function installLinkGroups(panel) {
     const rows=(channels??[]).map(({channelId,ownerId,memberIds})=>{
       const row=document.createElement('tr');
       const members=!ownerId?'Unknown':memberIds.length===1?'Independent':memberIds.map(name).join(', ');
-      for(const value of [name(channelId),ownerId?name(ownerId):'—',members])text(row.insertCell(),value);
+      row.insertCell().textContent=name(channelId);
+      row.insertCell().textContent=ownerId?name(ownerId):'—';
+      if(!ownerId||memberIds.length===1)text(row.insertCell(),members);
+      else row.insertCell().textContent=members;
       return row;
     });
     body.replaceChildren(...rows);
@@ -89,9 +95,9 @@ function installDynamicsEditor(card, id, isInput) {
   const controls={gate:[...shared,'holdMs'],compressor:[...shared,'kneeDb','ratio'],limiter:[...shared,'kneeDb']};
   const ratios=['1:1.0','1:1.1','1:1.3','1:1.5','1:1.7','1:2.0','1:2.5','1:3.0',
     '1:3.5','1:4.0','1:5.0','1:6.0','1:8.0','1:10','1:20','LIMIT'];
-  picker.replaceChildren(...(isInput?['gate']:['compressor','limiter']).map(kind=>new Option(names[kind],kind)));
+  picker.replaceChildren(...(isInput?['gate']:['compressor','limiter']).map(kind=>option(names[kind],kind)));
   picker.closest('label').hidden=isInput;
-  form.elements.ratio.replaceChildren(new Option('Choose ratio',''),...ratios.map(value=>new Option(value,value)));
+  form.elements.ratio.replaceChildren(option('Choose ratio',''),...ratios.map(value=>new Option(value,value)));
   let row=null,busy=false;
   const current=(device,kind)=>card.isConnected&&!editor.hidden&&session.connected&&session.snapshotHealthy
     &&session.deviceId===device&&picker.value===kind;
@@ -112,7 +118,7 @@ function installDynamicsEditor(card, id, isInput) {
       input.value=active?storedValue(row,input.name)??'':'';
     }
     const bypass=kind==='compressor'?storedValue(row,'ratio'):row?.thresholdDb;
-    text(state,bypass==null?'':`Stored bypass ${bypass==={gate:-90,compressor:'1:1.0',limiter:20}[kind]?'on':'off'}`);
+    text(state,bypass==null?'':msg`Stored bypass ${word(bypass==={gate:-90,compressor:'1:1.0',limiter:20}[kind]?'on':'off')}`);
     text(status,row?.compactWritable===false?'Stored dynamics settings cannot be edited.':message);
   };
   const read=async()=>{
@@ -123,7 +129,7 @@ function installDynamicsEditor(card, id, isInput) {
       const result=await session.readDynamics(id,kind,device);
       if(current(device,kind))show(result[kind],kind);
     } catch(error) {
-      if(current(device,kind))show(null,kind,error.message);
+      if(current(device,kind))show(null,kind,diagnostic(error.message));
     } finally {setBusy(false);}
   };
   editor.addEventListener('toggle',()=>{if(editor.open)void read();});
@@ -145,9 +151,9 @@ function installDynamicsEditor(card, id, isInput) {
       }
       await session.writeDynamics(id,kind,values,device);
       const result=await session.readDynamics(id,kind,device);
-      if(current(device,kind))show(result[kind],kind,`${names[kind]} read back from DSP`);
+      if(current(device,kind))show(result[kind],kind,msg`${word(names[kind])} read back from DSP`);
     } catch(error) {
-      if(current(device,kind))show(null,kind,`Confirmation unavailable. ${error.message}`);
+      if(current(device,kind))show(null,kind,msg`Confirmation unavailable. ${diagnostic(error.message)}`);
     } finally {setBusy(false);}
   });
 }
@@ -184,7 +190,7 @@ function installMatrixEditor(card, id) {
       const {output}=await session.readMatrixOutput(id,device);
       if(current(device))show(output);
     } catch(error) {
-      if(current(device))show(null,error.message);
+      if(current(device))show(null,diagnostic(error.message));
     } finally {setBusy(false);}
   };
   const apply=async(write,message)=>{
@@ -202,7 +208,7 @@ function installMatrixEditor(card, id) {
       const result=await session.readMatrixOutput(id,device);
       if(current(device))show(result.output,message);
     } catch(error) {
-      if(current(device))show(null,`Confirmation unavailable. ${error.message}`);
+      if(current(device))show(null,msg`Confirmation unavailable. ${diagnostic(error.message)}`);
     } finally {setBusy(false);}
   };
   editor.addEventListener('toggle',()=>{if(editor.open)void read();});
@@ -230,7 +236,7 @@ function installPeqEditor(card, id) {
   const fields=form.querySelector('fieldset');
   const {type,hz,q,gainDb,bypass}=form.elements;
   const types=['Peak','Low Shelf','High Shelf','LP -6dB','LP -12dB','HP -6dB','HP -12dB','All Pass 1','All Pass 2'];
-  type.replaceChildren(new Option('Choose type',''),...types.map(value=>new Option(value,value)));
+  type.replaceChildren(option('Choose type',''),...types.map(value=>new Option(value,value)));
   let data=null,busy=false;
   const current=()=>card.isConnected&&!editor.hidden&&session.connected&&session.snapshotHealthy;
   const setBusy=value=>{
@@ -262,7 +268,7 @@ function installPeqEditor(card, id) {
     if(busy||!current())return;
     setBusy(true);text(status,'Reading PEQ bands…');
     try {await load(session.deviceId);}
-    catch(error){data=null;showBand();text(status,error.message);}
+    catch(error){data=null;showBand();text(status,diagnostic(error.message));}
     finally {setBusy(false);}
   };
   editor.addEventListener('toggle',()=>{if(editor.open)void read();});
@@ -279,7 +285,7 @@ function installPeqEditor(card, id) {
       await session.writePeq(id,data.input,band,body,device);
       await load(device,'Band read back from DSP');
     } catch(error) {
-      data=null;showBand();text(status,`Band confirmation unavailable. ${error.message}`);
+      data=null;showBand();text(status,msg`Band confirmation unavailable. ${diagnostic(error.message)}`);
     } finally {setBusy(false);}
   });
 }
@@ -292,20 +298,20 @@ function ensureCards() {
   for(const [kind,title] of [['inputs','INPUTS'],['outputs','OUTPUTS']]) {
     const group=document.createElement('section');group.className='channel-group';group.dataset.group=kind;
     const heading=document.createElement('div');heading.className='group-header';
-    const h2=document.createElement('h2');h2.textContent=title;const count=document.createElement('span');count.className='count';
+    const h2=document.createElement('h2');text(h2,title);const count=document.createElement('span');count.className='count';
     heading.append(h2,count);const grid=document.createElement('div');grid.className='channel-grid';
     const selected=channels.filter(c=>(c.index<4?'inputs':'outputs')===kind);count.textContent=selected.length;
     for(const channel of selected) {
-      const card=$('channel-template').content.firstElementChild.cloneNode(true);card.dataset.channel=channel.id;
+      const card=$('channel-template').content.firstElementChild.cloneNode(true);registerMarkup(card);card.dataset.channel=channel.id;
       const control=(selector)=>card.querySelector(selector);
       const name=channel.displayName||channel.id;const suffix=encodeURIComponent(channel.id);
-      text(control('.channel-name'),name);text(control('.channel-index'),String(channel.index+1).padStart(2,'0'));
+      control('.channel-name').textContent=name;text(control('.channel-index'),String(channel.index+1).padStart(2,'0'));
       text(control('.channel-kind'),kind==='inputs'?'IN':'OUT');
-      const range=control('.gain-slider');range.id=`gain-${suffix}`;range.setAttribute('aria-label',`${name} gain`);control('.gain-label').htmlFor=range.id;
-      const delay=control('.delay-input');delay.id=`delay-${suffix}`;delay.setAttribute('aria-label',`${name} delay in milliseconds`);control('.delay-label').htmlFor=delay.id;
-      control('.level-meter').setAttribute('aria-label',`${name} level`);
-      control('.mute-toggle').setAttribute('aria-label',`${name} mute`);control('.phase-toggle').setAttribute('aria-label',`${name} phase inversion`);
-      control('.delay-apply').setAttribute('aria-label',`Apply ${name} delay`);
+      const range=control('.gain-slider');range.id=`gain-${suffix}`;attr(range,'aria-label',msg`${name} gain`);control('.gain-label').htmlFor=range.id;
+      const delay=control('.delay-input');delay.id=`delay-${suffix}`;attr(delay,'aria-label',msg`${name} delay in milliseconds`);control('.delay-label').htmlFor=delay.id;
+      attr(control('.level-meter'),'aria-label',msg`${name} level`);
+      attr(control('.mute-toggle'),'aria-label',msg`${name} mute`);attr(control('.phase-toggle'),'aria-label',msg`${name} phase inversion`);
+      attr(control('.delay-apply'),'aria-label',msg`Apply ${name} delay`);
       const draft=(parameter,value)=>{
         const key=`${channel.id}:${parameter}`;
         if(!drafts.has(key))drafts.set(key,{baseline:baselines.has(key)?baselines.get(key):fieldView(session.channel(channel.id),parameter).value,value});
@@ -369,12 +375,12 @@ function renderCard(id) {
     connected:session.connected&&session.serverReachable&&session.snapshotHealthy}:null,id);
   card.classList.toggle('meter-stale',!level.fresh);
   query('.level-meter').value=level.value??-60;
-  text(query('.meter-number'),`${format(level.value)} ${level.editorScale?'dB (editor)':'dB'}`);
+  text(query('.meter-number'),msg`${format(level.value)} ${word(level.editorScale?'dB (editor)':'dB')}`);
   const indicators=[level.clip&&'Clipping',level.compressing&&'Compressor active',
     level.panelLimit===true?'LIMIT':level.panelLimit===undefined&&level.limiting&&'Limiter active'].filter(Boolean);
   const unknown=[level.fresh&&level.clip===null&&'CLIP unknown',
     level.fresh&&id.startsWith('out')&&level.panelLimit===null&&'LIMIT unknown'].filter(Boolean);
-  text(query('.meter-state'),[...indicators,...unknown].join(' · ') ||
+  text(query('.meter-state'),indicators.length||unknown.length?together([...indicators,...unknown].map(word)):
     (level.fresh?'Live level':level.value===null?'Awaiting confirmed level':'Last reading · stale'));
   query('.meter-state').classList.toggle('hot',indicators.length>0);
   const meterOnly=session.cache.phase==='METER_ONLY';
@@ -403,13 +409,13 @@ function renderCard(id) {
   if(gainDraft)range.value=gainDraft.value;else range.value=gain.value??range.min;
   const displayed=gainDraft?gainDraft.value:gain.value;
   text(query('.gain-value'),`${format(displayed)} dB`);
-  range.setAttribute('aria-valuetext',`${format(displayed)} decibels`);
+  attr(range,'aria-valuetext',msg`${format(displayed)} decibels`);
   text(query('.gain-evidence'),pending&&session.pending.parameter==='gain'?'Sending…':gainDraft?'Preview':gain.confirmed?'Read back':gain.value===null?'Unknown':'Unconfirmed');
   for(const parameter of ['mute','phase']) {
     const field=fieldView(channel,parameter),button=query(`.${parameter}-toggle`),cap=session.capability(id,parameter);
     button.disabled=!session.canControl(id,parameter);button.setAttribute('aria-pressed',String(field.value===true));
     text(button,parameter==='mute'?(field.value===true?'Muted':field.value===false?'Mute':'Set mute'):`Phase ${field.value===null?'—':field.value?'180°':'0°'}`);
-    button.title=session.verifyChanges?(cap?.readbackSupported?'Write and verify from the device.':'No confirmed readback mapping is available.'):'Wait for the device ACK without an extra readback.';
+    attr(button,'title',session.verifyChanges?(cap?.readbackSupported?'Write and verify from the device.':'No confirmed readback mapping is available.'):'Wait for the device ACK without an extra readback.');
   }
   const delay=query('.delay-input'),delayField=fieldView(channel,'delay'),delayCap=session.capability(id,'delay');
   const delayDraft=drafts.get(`${id}:delay`);
@@ -419,11 +425,11 @@ function renderCard(id) {
   else if(document.activeElement!==delay)delay.value=delayField.value===null?'':Number(delayField.value.toFixed(4));
   let message,tone='';
   const outcome=session.lastResult;
-  if(pending)message=`${names[session.pending.parameter]} · waiting for device response…`;
-  else if(session.conflict?.channelId===id){message=`${names[session.conflict.parameter]} conflict · draft ${format(session.conflict.value)} · current ${format(session.conflict.current)} · review before sending`;tone='error';}
+  if(pending)message=msg`${word(names[session.pending.parameter])} · waiting for device response…`;
+  else if(session.conflict?.channelId===id){message=msg`${word(names[session.conflict.parameter])} conflict · draft ${format(session.conflict.value)} · current ${format(session.conflict.current)} · review before sending`;tone='error';}
   else if(outcome?.channelId===id) {
-    message=`${names[outcome.parameter]} · ${{VERIFIED:'read back',ACKNOWLEDGED:'ACK received',REJECTED:'not sent',UNCERTAIN:'outcome unknown'}[outcome.status]}`;
-    if(outcome.status==='VERIFIED'||outcome.status==='ACKNOWLEDGED')message+=` · ${typeof outcome.normalizedValue==='boolean'?(outcome.normalizedValue?'on':'off'):format(outcome.normalizedValue,outcome.parameter==='delay'?3:1)}`;
+    message=together([word(names[outcome.parameter]),word({VERIFIED:'read back',ACKNOWLEDGED:'ACK received',REJECTED:'not sent',UNCERTAIN:'outcome unknown'}[outcome.status])]);
+    if(outcome.status==='VERIFIED'||outcome.status==='ACKNOWLEDGED')message=together([message,typeof outcome.normalizedValue==='boolean'?word(outcome.normalizedValue?'on':'off'):format(outcome.normalizedValue,outcome.parameter==='delay'?3:1)]);
     tone=outcome.status==='VERIFIED'?'success':outcome.status==='UNCERTAIN'||outcome.status==='REJECTED'?'error':'';
   } else if(gainDraft)message='Gain preview · release to send';
   else if(!session.connected)message='Connect the device to enable controls';
@@ -440,12 +446,17 @@ function render() {
   const selector=$('device-select');
   const optionsKey=JSON.stringify(session.devices.map(d=>[d.id,d.transport,d.defaultDevice]));
   if(selector.dataset.options!==optionsKey) {
-    selector.replaceChildren(...session.devices.map(device=>{const option=document.createElement('option');option.value=device.id;option.textContent=device.id+(device.transport==='usb'?' · USB':'')+(device.defaultDevice?' · Default':'');return option;}));
+    selector.replaceChildren(...session.devices.map(device=>{
+      const parts=[msg`${device.id}`];
+      if(device.transport==='usb')parts.push('USB');
+      if(device.defaultDevice)parts.push(word('Default'));
+      return option(together(parts),device.id);
+    }));
     selector.dataset.options=optionsKey;
   }
   selector.value=session.deviceId||'';selector.disabled=!session.devices.length||!!session.pending||session.actionBusy;
   const device=session.selectedDevice;
-  const address=device?.transport==='usb'?`USB · ${device.usbDevice||'Automatic selection'}`:device?`${device.ip}:${device.port}`:'No device selected';
+  const address=device?.transport==='usb'?msg`USB · ${device.usbDevice||word('Automatic selection')}`:device?msg`${device.ip}:${device.port}`:'No device selected';
   text($('device-address'),address);
   $('usb-registration').hidden=session.registryMode!=='managed';
   $('usb-fields').disabled=!session.serverReachable||session.actionBusy||!!session.pending;
@@ -455,7 +466,7 @@ function render() {
   $('live-status').className=`live-status ${session.streamStatus}`;
   text($('device-status'),session.actionBusy?'Working…':session.connected?'Connected':'Disconnected');
   $('device-status').className=session.connected?'ready':'';
-  text($('firmware'),session.capabilities?.deviceVersion||'Not identified');
+  text($('firmware'),session.capabilities?.deviceVersion?msg`${session.capabilities.deviceVersion}`:'Not identified');
   text($('snapshot-status'),meterOnly?(session.compactControls?'Live controls':classicReadback?'Read-only settings':'Read-only meters'):session.cache.phase==='READY'?'Ready':session.cache.phase==='STALE'?'Changed':session.cache.phase.toLowerCase());
   $('snapshot-status').className=session.cache.ready?'ready':'stale';
   const connection=$('connection-button');text(connection,session.actionBusy?'Please wait…':session.connected?(session.uncertain&&session.compactLanProfile?'Reconnect':'Disconnect'):'Connect');
@@ -472,7 +483,7 @@ function render() {
   if(session.uncertain)notice={tone:'error',message:session.compactLanProfile?'Write outcome uncertain. Reconnect before another edit.':'Write outcome uncertain. Reconnect if disconnected, then Refresh before changing another value.'};
   if(!notice&&meterOnly)notice={tone:'notice',message:session.compactControls?'Gain, mute and delay changes are verified by the DSP.':classicReadback?'Live meters and stored settings are available in read-only mode.':'Live meters in read-only mode.'};
   if(!notice&&session.connected&&session.capabilities&&!session.capabilities.firmwareRecognized)notice={tone:'notice',message:'This firmware profile is not recognized. Monitoring is available; controls are disabled.'};
-  $('notice').hidden=!notice;if(notice){text($('notice'),notice.message);$('notice').className=`notice ${notice.tone}`;}
+  $('notice').hidden=!notice;if(notice){text($('notice'),diagnostic(notice.message));$('notice').className=`notice ${notice.tone}`;}
   $('cache-note').hidden=session.cache.phase!=='STALE';
   text($('cache-note'),'Changes do not wait for a full synchronization. Refresh reads all device settings only when you request it.');
   renderTestTone();
@@ -490,13 +501,13 @@ function render() {
     $('cache-note').hidden=false;text($('cache-note'),'Controls are paused until the server is reachable again. Displayed readings may be old.');
   }
   const timing=session.lastInteractionTiming;
-  text($('timing-status'),timing?`Last change: ${Math.round(timing.totalMs)} ms${timing.backendMs===null?'':` · server ${Math.round(timing.backendMs)} ms`}`:'');
-  $('timing-status').title='Total includes browser, network and response handling. Server time includes queueing and the DSP; their difference is not a pure Wi-Fi measurement.';
+  text($('timing-status'),timing?together([msg`Last change: ${Math.round(timing.totalMs)} ms`,...(timing.backendMs===null?[]:[msg`server ${Math.round(timing.backendMs)} ms`])]):'');
+  attr($('timing-status'),'title','Total includes browser, network and response handling. Server time includes queueing and the DSP; their difference is not a pure Wi-Fi measurement.');
   if(restoreFocus) {
     if(restoreFocus.generation!==session.generation||document.activeElement!==document.body)restoreFocus=null;
     else if(restoreFocus.element.isConnected&&!restoreFocus.element.disabled){restoreFocus.element.focus({preventScroll:true});restoreFocus=null;}
   }
-  text($('footer-status'),session.connected?`${session.deviceId} · ${cards.size} channels · local network`:'Local network · device disconnected');
+  text($('footer-status'),session.connected?msg`${session.deviceId} · ${cards.size} channels · local network`:'Local network · device disconnected');
 }
 
 async function submit(id,parameter,value,baseline) {
@@ -517,8 +528,8 @@ $('usb-form').addEventListener('submit',async event=>{
   try {
     const id=await session.registerUsb($('usb-id').value,$('usb-selector').value);
     event.target.reset();
-    text(feedback,`Registered ${id}.`);
-  } catch(error) {text(feedback,error.message);feedback.className='error';}
+    text(feedback,msg`Registered ${id}.`);
+  } catch(error) {text(feedback,diagnostic(error.message));feedback.className='error';}
 });
 $('connection-button').addEventListener('click',()=>{void session.connection(session.connected?(session.uncertain&&session.compactLanProfile?'reconnect':'disconnect'):'connect').catch(failure);});
 $('refresh-button').addEventListener('click',()=>{void session.refreshDevice().catch(failure);});

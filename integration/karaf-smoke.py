@@ -299,6 +299,8 @@ class Validation:
     def web_app(self):
         for asset, mime in (("", "text/html"), ("styles.css", "text/css"),
                             ("app.mjs", "text/javascript"), ("model.mjs", "text/javascript"),
+                            ("i18n.mjs", "text/javascript"), ("settings.mjs", "text/javascript"),
+                            ("test-tone.mjs", "text/javascript"),
                             ("icon.svg", "image/svg+xml")):
             with urllib.request.urlopen(f"http://127.0.0.1:{self.ports['http']}/app/" + asset, timeout=5) as response:
                 data = response.read()

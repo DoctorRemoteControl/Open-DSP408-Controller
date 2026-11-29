@@ -99,6 +99,18 @@ button:hover:enabled {
   margin-top:5px;
   font-weight:500
 }
+.topbar-controls {
+  display:flex;
+  align-items:center;
+  gap:clamp(4px,1vw,16px)
+}
+#language {
+  width:auto;
+  min-height:44px;
+  padding:4px 5px;
+  font:inherit;
+  font-size:.85rem
+}
 .connection-pill {
   display:inline-flex;
   gap:8px;

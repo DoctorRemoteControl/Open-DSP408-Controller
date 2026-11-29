@@ -97,7 +97,7 @@ export class DspSession {
     this._reset();
   }
   _reset() {
-    this.crossoverRecords=new Map();this.linkGroups=null;this._linkAttempt=0;
+    this.crossoverRecords=new Map();this._crossoverReads=new Map();this.linkGroups=null;this._linkAttempt=0;
     this.instanceId=null;this.revision=null;this._ackFloor=null;this.controlStateSupported=null;this.conflict=null;this.capabilities=null;this.channels=[];this.cache={phase:'EMPTY',ready:false};this.meters=null;
     this.connected=false;this.serverReachable=false;this.snapshotHealthy=false;
     this.lastInteractionTiming=null;this._verifyChanges=false;this.uncertain=this._uncertainDevices.has(this.deviceId);this.lastResult=null;this.notice=null;this.error=null;
@@ -106,7 +106,7 @@ export class DspSession {
   _emit() {
     const context=this.settingsContext;
     if(context!==this._readContext){
-      this._readContext=context;this.linkGroups=null;this.crossoverRecords.clear();this._linkAttempt++;
+      this._readContext=context;this.linkGroups=null;this.crossoverRecords.clear();this._crossoverReads.clear();this._linkAttempt++;
     }
     for(const listener of this.listeners)listener(this);
   }
@@ -185,15 +185,19 @@ export class DspSession {
   }
 
   async readCrossover(channel,device=this.deviceId) {
-    const context=this.settingsContext;
+    const context=this.settingsContext,request=Symbol();
+    this._crossoverReads.set(channel,request);
+    this.crossoverRecords.delete(channel);
+    this._emit();
     try {
       const data=await this.api.request(this._path(`/channels/${encodeURIComponent(channel)}/crossover`,device),{timeout:15000});
       if(context!==this.settingsContext||device!==this.deviceId)throw new Error('Processor changed during crossover read');
+      if(this._crossoverReads.get(channel)!==request)throw new Error('Crossover read superseded');
       this.crossoverRecords.set(channel,data);return data;
-    } catch(error) {
-      if(context===this.settingsContext)this.crossoverRecords.delete(channel);
-      throw error;
-    } finally {this._emit();}
+    } finally {
+      if(this._crossoverReads.get(channel)===request)this._crossoverReads.delete(channel);
+      this._emit();
+    }
   }
 
   readDynamics(channel,processor,device=this.deviceId) {
