@@ -189,9 +189,9 @@ final class DspChannelPostHandler {
 
     private ChannelLinkEditPlanDto linkEditPlan(Map<String, Object> body) {
         Object values = body.get("beforeMasks");
-        if (!(values instanceof List<?> list) || list.size() != 12
+        if (!(values instanceof List<?> list) || !List.of(6, 8, 12).contains(list.size())
                 || list.stream().anyMatch(mask -> !(mask instanceof Integer value) || value < 0 || value > 255)) {
-            throw new IllegalArgumentException("The link plan must have twelve mask bytes");
+            throw new IllegalArgumentException("The link plan must have six, eight or twelve mask bytes");
         }
         String hash = requestParser.requireString(body, "configHash");
         String signature = requestParser.requireString(body, "presetSignature");

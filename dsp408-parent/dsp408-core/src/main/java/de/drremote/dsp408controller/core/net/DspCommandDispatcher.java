@@ -21,6 +21,8 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 	private static final long MISSING_METER_RECOVERY_QUIET_MS = 200L;
 	private static final long QUEUE_WAIT_TIMEOUT_SECONDS = 15L;
 
+    enum RequestScope { STANDARD, COMPACT_WRITE, LINK_EDIT }
+
 	@FunctionalInterface
 	interface FrameWriter {
 		byte[] write(byte[] payload) throws IOException;
@@ -33,7 +35,7 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 	private final BooleanSupplier running;
 	private final BooleanSupplier connected;
 	private final FrameWriter frameWriter;
-	private final BiConsumer<byte[], Boolean> validatePayload;
+	private final BiConsumer<byte[], RequestScope> validatePayload;
 	private final Consumer<BooleanSupplier> connectionCloser;
 	private final Consumer<String> log;
 	private final DspTrafficGate trafficGate = new DspTrafficGate();
@@ -50,12 +52,12 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 
 	DspCommandDispatcher(BooleanSupplier running, BooleanSupplier connected,
 			FrameWriter frameWriter, Consumer<BooleanSupplier> connectionCloser, Consumer<String> log) {
-		this(running, connected, frameWriter, connectionCloser, log, (payload, checkedCompact) -> { });
+		this(running, connected, frameWriter, connectionCloser, log, (payload, scope) -> { });
 	}
 
 	DspCommandDispatcher(BooleanSupplier running, BooleanSupplier connected,
 			FrameWriter frameWriter, Consumer<BooleanSupplier> connectionCloser, Consumer<String> log,
-			BiConsumer<byte[], Boolean> validatePayload) {
+			BiConsumer<byte[], RequestScope> validatePayload) {
 		this.running = running;
 		this.connected = connected;
 		this.frameWriter = frameWriter;
@@ -86,7 +88,7 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 	}
 
     boolean sendWhileCurrent(byte[] payload, BooleanSupplier current) throws IOException {
-        return enqueue(payload, false, false, null, current, false);
+        return enqueue(payload, false, false, null, current, RequestScope.STANDARD);
     }
 
     boolean sendInteractive(byte[] payload) throws IOException {
@@ -108,33 +110,37 @@ final class DspCommandDispatcher implements DspPayloadTransport {
         if (DspCommandPolicy.commandByte(payload) == 0x34) {
             throw new IllegalArgumentException("A captured gain command requires the verified USB entry point");
         }
-        return requestCaptured(payload, false, false, current, false, false);
+        return requestCaptured(payload, false, false, current, RequestScope.STANDARD, false);
     }
 
     byte[] requestUsbOut8Gain(byte[] payload, boolean interactive) throws IOException {
-        return requestCaptured(payload, interactive, false, null, false, true);
+        return requestCaptured(payload, interactive, false, null, RequestScope.STANDARD, true);
     }
 
     byte[] requestFirPreset(byte[] payload, BooleanSupplier current) throws IOException {
-        return requestCaptured(payload, false, true, current, false, false);
+        return requestCaptured(payload, false, true, current, RequestScope.STANDARD, false);
     }
 
     void requestAcknowledgedWrite(byte[] payload, BooleanSupplier current) throws IOException {
-        requestCaptured(payload, false, false, current, false, false);
+        requestCaptured(payload, false, false, current, RequestScope.STANDARD, false);
     }
 
     void requestVerifiedCompactWrite(byte[] payload, BooleanSupplier current) throws IOException {
-        requestCaptured(payload, false, false, current, true, false);
+        requestCaptured(payload, false, false, current, RequestScope.COMPACT_WRITE, false);
     }
 
     byte[] requestVerifiedCompactGateBlock(BooleanSupplier current) throws IOException {
-        return requestCaptured(DspProtocol.readParameterBlock(0), false, false, current, true, false);
+        return requestCaptured(DspProtocol.readParameterBlock(0), false, false, current, RequestScope.COMPACT_WRITE, false);
+    }
+
+    byte[] requestLinkEdit(byte[] payload, BooleanSupplier current) throws IOException {
+        return requestCaptured(payload, false, DspProtocol.isKeepAliveRequest(payload), current, RequestScope.LINK_EDIT, false);
     }
 
     private byte[] requestCaptured(byte[] payload, boolean interactive, boolean firPreset, BooleanSupplier current,
-                                   boolean checkedCompact, boolean usbGain) throws IOException {
+                                   RequestScope scope, boolean usbGain) throws IOException {
 		var capture = new ResponseCapture(firPreset, usbGain);
-		boolean transmitted = enqueue(payload, false, interactive, capture, current, checkedCompact);
+		boolean transmitted = enqueue(payload, false, interactive, capture, current, scope);
 		byte[] response = capture.response;
 		if (!transmitted || response == null) throw new IOException("DSP request has no matched response");
 		return response;
@@ -142,7 +148,7 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 
 	void completePresetStore() throws IOException {
 		// Capturing a reply keeps this 0x12 out of background traffic coalescing.
-		if (!enqueue(DspProtocol.keepAlive(), false, false, new ResponseCapture(false), null, false)) {
+		if (!enqueue(DspProtocol.keepAlive(), false, false, new ResponseCapture(false), null, RequestScope.STANDARD)) {
 			throw new IOException("DSP preset completion was not transmitted");
 		}
 	}
@@ -195,11 +201,11 @@ final class DspCommandDispatcher implements DspPayloadTransport {
     }
 
     private boolean enqueue(byte[] payload, boolean reliableWrite, boolean interactive) throws IOException {
-		return enqueue(payload, reliableWrite, interactive, null, null, false);
+		return enqueue(payload, reliableWrite, interactive, null, null, RequestScope.STANDARD);
     }
 
 	private boolean enqueue(byte[] payload, boolean reliableWrite, boolean interactive,
-			ResponseCapture responseCapture, BooleanSupplier current, boolean checkedCompact) throws IOException {
+			ResponseCapture responseCapture, BooleanSupplier current, RequestScope scope) throws IOException {
 		if (Thread.currentThread().isInterrupted()) {
 			throw new IOException("Interrupted before submitting DSP command");
 		}
@@ -210,7 +216,7 @@ final class DspCommandDispatcher implements DspPayloadTransport {
                 throw new IOException("DSP connection changed before command submission");
             }
 			ensureConnected();
-			validatePayload.accept(payload, checkedCompact);
+			validatePayload.accept(payload, scope);
 			owner = workerThread;
             String coalesceKey = responseCapture == null ? DspCommandPolicy.coalesceKey(payload) : null;
             completion = interactive

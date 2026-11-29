@@ -44,7 +44,8 @@ final class DspParameterCapabilities {
         boolean fullSettings = catalog.connected() && catalog.firmwareRecognized() && !catalog.miniUsbProfile();
         boolean lanWrites = fullSettings && !catalog.requiresWriteVerification();
         return new CapabilitiesDto(idSupplier.get(), catalog.connected(), catalog.firmwareRecognized(),
-                catalog.deviceVersion(), catalog.libraryType(), names, channels, reason, fullSettings, lanWrites, lanWrites);
+                catalog.deviceVersion(), catalog.libraryType(), names, channels, reason, fullSettings, lanWrites, lanWrites,
+                catalog.channelLinksWritable());
     }
 
     private static ParameterCapabilityDto map(DspParameterCapability capability) {

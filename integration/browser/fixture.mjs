@@ -24,6 +24,8 @@ export async function fixture() {
   const compact=name=>d.compactScalars&&d.transport!=='usb'&&name!=='phase';
   return {dspId:id,connected:d.connected,firmwareRecognized:recognized,
    deviceVersion:firmwareVersion(d),
+   channelLinksWritable:!state.unknownFirmware&&d.connected&&d.transport!=='usb'
+    &&/^(DSP(?:204|206|408) V0104P?|FIR408 V0115P)$/.test(firmwareVersion(d)),
    presetExportSupported:d.connected&&recognized,nativePresetWritable:d.connected&&recognized&&d.transport!=='usb',
    channelNameWritable:d.connected&&recognized&&d.transport!=='usb',
    channels:d.channels.map(c=>({...c,parameters:Object.keys(fields).map(name=>({

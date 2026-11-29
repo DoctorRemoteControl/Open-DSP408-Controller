@@ -222,7 +222,7 @@ masks returns `ownerId: null` and an empty `memberIds` for its rows.
 The read requires complete replies for the addressed link-word blocks. Block
 `0x1C` is 48 bytes on DSP408 V0104/V0104P and 50 bytes on both FIR versions.
 
-On **DSP408 V0104** and **FIR408 V0115P** over LAN, choose **Create group**
+On **DSP204, DSP206 and DSP408 V0104/V0104P** and **FIR408 V0115P** over LAN, choose **Create group**
 and select at least two independent channels from the same bank. The lowest
 physical channel becomes the leader. After confirmation, the device copies
 its processing settings to the other members, including FIR coefficients on
@@ -244,7 +244,8 @@ Power loss during a firmware write and physical flash timing remain unverified.
 For API clients, send `{"operation":"create","channels":["out2","out8"]}` to
 `POST /api/v1/dsps/{dspId}/links/plan`. For dissolution, use `"dissolve"`
 and a single member in `channels`. The response contains the full group
-(`memberIds`) and the settings evidence for the edit. Send that response as
+(`memberIds`) and the settings evidence for the edit. The raw mask list has
+six rows on DSP204, eight on DSP206 and twelve on either 408. Send that response as
 the body of `POST /api/v1/dsps/{dspId}/links/apply` with an `Idempotency-Key`
 of 16–128 letters, digits or `._~-`. A successful apply returns freshly
 read `channels`. Within the two-minute cache window, a repeated delivery of

@@ -477,8 +477,8 @@ public final class DspParameterSession {
     }
 
     private void requireLinkEditLibrary() {
-        if (!DspClient.supportsChannelLinkReadback(catalog.deviceVersion(), catalog.library().hasFirFeatures())) {
-            throw new UnsupportedDspOperationException("Link edits require the matching DSP parameter library");
+        if (!catalog.channelLinksWritable()) {
+            throw new UnsupportedDspOperationException("Link edits require a supported LAN profile and matching library");
         }
     }
 

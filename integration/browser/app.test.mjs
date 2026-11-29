@@ -520,7 +520,7 @@ test('a late link review is discarded when a different DSP is selected',async()=
  api.devices.second.links=structuredClone(api.devices.main.links);
 }}));
 
-for(const [firmware,transport] of [['DSP408 V0104','usb'],['FIR408 V0115P','usb'],['DSP408 V0104P','tcp'],['FIR408 V0113P','tcp'],['DSP206 V0104P','tcp']]){
+for(const [firmware,transport] of [['DSP408 V0104','usb'],['FIR408 V0115P','usb'],['DSP204 V0104P','usb'],['FIR408 V0113P','tcp']]){
  test(firmware+' '+transport+' shows read-only link groups',async()=>visit(async(page,api)=>{
   const panel=await openLinks(page);
   await panel.getByText('Link groups are read-only for this processor.',{exact:true}).waitFor({timeout:2000});
@@ -532,6 +532,20 @@ for(const [firmware,transport] of [['DSP408 V0104','usb'],['FIR408 V0115P','usb'
   api.devices.main.transport=transport;
   api.devices.main.usbDevice='/dev/hidraw4';
  }}));
+}
+
+for(const [firmware,last,count] of [['DSP204 V0104','Out4',6],['DSP206 V0104P','Out6',8],['DSP408 V0104P','Out8',12]]) {
+ test(firmware+' can create a group on the last physical output',async()=>visit(async(page,api)=>{
+  const panel=await openLinks(page);
+  await panel.getByLabel('Channel bank').selectOption('out');
+  await panel.getByRole('checkbox',{name:'Out2',exact:true}).check();
+  await panel.getByRole('checkbox',{name:last,exact:true}).check();
+  await panel.getByRole('button',{name:'Review link change'}).click();
+  await panel.getByRole('button',{name:'Apply link change'}).click();
+  await panel.getByText('Link groups verified on the DSP.',{exact:true}).waitFor();
+  assert.equal(linkPosts(api)[1].body.beforeMasks.length,count);
+  assert.deepEqual(linkPosts(api)[1].body.memberIds,['out2',last.toLowerCase()]);
+ },{ready:false,setup:api=>classicOutputs(api,firmware)}));
 }
 
 test('DSP408 V0104P shows read-only crossover and dynamics settings',async()=>visit(async(page,api)=>{
@@ -912,8 +926,9 @@ test('a processor deleted while hidden is replaced by a current selection on ret
 function classicOutputs(api, firmware='DSP408 V0104') {
  const device=api.devices.main;
  device.firmware=firmware;
- if(firmware.startsWith('DSP206')) {
-  device.channels=device.channels.filter(c=>c.index<2||c.index>=4&&c.index<10);
+ if(/^DSP20[46]/.test(firmware)) {
+  const outputs=Number(firmware[5]);
+  device.channels=device.channels.filter(c=>c.index<2||c.index>=4&&c.index<4+outputs);
   device.cache='METER_ONLY';
  }
  device.crossovers={};device.links=[];

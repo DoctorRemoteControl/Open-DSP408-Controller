@@ -12,6 +12,7 @@ import de.drremote.dsp408controller.core.library.DspLibrary;
 import de.drremote.dsp408controller.core.library.DspMuteReadEvidence;
 import de.drremote.dsp408controller.core.library.DspWriteCapabilities.Operation;
 import de.drremote.dsp408controller.core.library.MiniUsbProfile;
+import de.drremote.dsp408controller.core.net.DspClient;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
 
 /** Immutable, RAM-only capabilities for one captured device identity and library. */
@@ -56,6 +57,11 @@ public final class DspParameterCatalog {
     public boolean firmwareRecognized() { return recognized; }
     public boolean requiresWriteVerification() { return usb; }
     public boolean miniUsbProfile() { return usb && MiniUsbProfile.matches(deviceVersion); }
+
+    public boolean channelLinksWritable() {
+        return connected && !usb && DspClient.supportsChannelLinkWrite(deviceVersion)
+                && DspClient.supportsChannelLinkReadback(deviceVersion, library.hasFirFeatures());
+    }
 
     public boolean compactScalarLanProfile() {
         return !usb && !library.hasFirFeatures() && ClassicMeterOnlyProfile.forScalarVersion(deviceVersion) != null;

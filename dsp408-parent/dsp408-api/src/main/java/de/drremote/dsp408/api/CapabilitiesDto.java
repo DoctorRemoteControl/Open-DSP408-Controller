@@ -6,7 +6,15 @@ import java.util.List;
 public record CapabilitiesDto(String dspId, boolean connected, boolean firmwareRecognized,
         String deviceVersion, String libraryType, List<String> parameterNames,
         List<ChannelCapabilitiesDto> channels, String unavailableReason,
-        boolean presetExportSupported, boolean nativePresetWritable, boolean channelNameWritable) {
+        boolean presetExportSupported, boolean nativePresetWritable, boolean channelNameWritable,
+        boolean channelLinksWritable) {
+    public CapabilitiesDto(String dspId, boolean connected, boolean firmwareRecognized, String deviceVersion,
+            String libraryType, List<String> parameterNames, List<ChannelCapabilitiesDto> channels, String unavailableReason,
+            boolean presetExportSupported, boolean nativePresetWritable, boolean channelNameWritable) {
+        this(dspId, connected, firmwareRecognized, deviceVersion, libraryType, parameterNames, channels, unavailableReason,
+                presetExportSupported, nativePresetWritable, channelNameWritable, false);
+    }
+
     public CapabilitiesDto(String dspId, boolean connected, boolean firmwareRecognized, String deviceVersion,
             String libraryType, List<String> parameterNames, List<ChannelCapabilitiesDto> channels, String unavailableReason) {
         this(dspId, connected, firmwareRecognized, deviceVersion, libraryType, parameterNames, channels, unavailableReason,

@@ -91,7 +91,7 @@ crossovers are read-only in the browser. **Compare output
 crossovers** reads the physical outputs and lets you choose the rows to display.
 [Crossover and link readback](dsp408-parent/dsp408-http/README.md#dsp408-crossover-readback)
 
-On **DSP408 V0104** and **FIR408 V0115P** over LAN, **Channel links**
+On **DSP204, DSP206 and DSP408 V0104/V0104P** and **FIR408 V0115P** over LAN, **Channel links**
 also creates and dissolves groups after a preview. Creating a group copies
 the lowest channel's processing settings to its new members, including FIR
 coefficients on the FIR408. Dissolving keeps each member's current settings.

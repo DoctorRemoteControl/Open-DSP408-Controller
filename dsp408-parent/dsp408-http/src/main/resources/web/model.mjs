@@ -151,14 +151,13 @@ export class DspSession {
   get linkPlanKeys() {
     const device=this.selectedDevice;
     if((device?.transport??'tcp')!=='tcp'||!device?.ip||!(device.port>0))return {};
-    return Object.fromEntries(['DSP408 V0104','FIR408 V0115P'].map(firmware=>
+    return Object.fromEntries(['DSP204','DSP206','DSP408'].flatMap(model=>[model+' V0104',model+' V0104P'])
+      .concat('FIR408 V0115P').map(firmware=>
       [firmware,'dsp408.link-plan.1:'+JSON.stringify([device.id,device.ip,device.port,firmware])]));
   }
   get linkPlanStorageKey() {
     const firmware=this.capabilities?.deviceVersion;
-    // V0115P link commands have their own verified profile, independent of generic parameter writes.
-    if(!this.capabilities?.firmwareRecognized&&firmware!=='FIR408 V0115P')return null;
-    return this.linkPlanKeys[firmware]??null;
+    return this.capabilities?.channelLinksWritable===true?this.linkPlanKeys[firmware]??null:null;
   }
   get canEditChannelLinks() {
     return !!(this.linkPlanStorageKey&&this.settingsContext&&!this.pending&&!this.actionBusy&&!this.uncertain);
