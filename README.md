@@ -4,6 +4,8 @@ Java 21 controller for t.racks DSP204, DSP206, DSP408, FIR408, 4x4 Mini and
 4x4 Mini Pro processors. It runs on Apache Karaf and provides an HTTP/JSON
 API, an optional browser interface, a Karaf shell and a Matrix integration.
 The server connects to the DSP by TCP or USB HID, depending on the firmware.
+The 4x4 Mini and 4x4 Mini Pro with V010 firmware connect by USB HID to the
+machine running the Controller.
 
 ## Get started
 
@@ -34,6 +36,21 @@ curl --fail-with-body "$api/dsps/main/capabilities"
 curl --fail-with-body "$api/dsps/main/meters"
 ```
 
+### Connect a 4x4 Mini or Mini Pro
+
+Plug the processor into the Controller host. In the managed browser interface,
+choose **Add USB device**, register it and select **Connect**. For API setup,
+register it with `transport: "usb"` and leave the library on `auto`.
+See [USB host setup and selectors](dsp408-parent/dsp408-runtime/README.md#direct-usb-on-linux-and-windows)
+and [API registration](docs/HEADLESS-SERVER.md#register-and-operate-devices).
+
+Both models expose live meters and stored settings for four inputs and four
+outputs, plus output crossover and channel link readback. On a verified
+Linux HID endpoint, **Channel links** also supports creating and dissolving
+groups with readback. The settings cache stays `READ_ONLY`. Channel views
+show verified values after a successful link edit. Reconnect to reread settings
+without editing. [Channel link guide](docs/CHANNEL-LINK-EDITOR.md)
+
 ## Firmware profiles
 
 | Device identity | TCP | USB HID |
@@ -46,11 +63,7 @@ curl --fail-with-body "$api/dsps/main/meters"
 | `4x4MINI V010` and `4x4MINIPRO V010` | USB HID connection required | Live meters, stored channel settings, output crossover and link readback. A verified Linux HID endpoint also supports creating and dissolving channel link groups with readback. |
 
 The cache phase is `METER_ONLY` on DSP204/206 V0104/V0104P and DSP408 V0104P.
-Supported controls remain available in this phase. The Mini and Mini Pro report
-`READ_ONLY` for their settings cache. The Controller reads stored values at
-connection and updates them after a verified link edit. To reread settings
-without editing, reconnect. USB selectors and host permissions are described in the
-[USB setup guide](dsp408-parent/dsp408-runtime/README.md#direct-usb-on-linux-and-windows).
+Supported controls remain available in this phase.
 
 The operation references give the firmware, readback and editing rules for
 [gain, mute, phase and delay](docs/PARAMETER-API.md#discover-support),
