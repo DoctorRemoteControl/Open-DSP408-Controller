@@ -9,6 +9,15 @@ import org.junit.jupiter.api.Test;
 class DspProtocolEqualizerPayloadTest {
 
     @Test
+    void geqFaderSelectsNearestTenthWithDecimalMidpointsUpward() {
+        for (int raw = 0; raw < 240; raw++) {
+            double midpoint = (raw - 119.5) / 10;
+            assertEquals(raw, Byte.toUnsignedInt(DspProtocol.buildInputGeq(0, 1, Math.nextDown(midpoint))[6]));
+            assertEquals(raw + 1, Byte.toUnsignedInt(DspProtocol.buildInputGeq(0, 1, midpoint)[6]));
+        }
+    }
+
+    @Test
     void buildsCrossoverPayloadsWithConfirmedCommandAndModeBytes() {
         assertArrayEquals(
                 hex("00 01 05 32 06 1F 00 0A"),

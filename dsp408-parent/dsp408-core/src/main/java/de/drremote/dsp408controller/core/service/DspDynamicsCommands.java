@@ -142,7 +142,7 @@ final class DspDynamicsCommands {
 				DspCodecRegistry.dynamicsTimeMsToRaw(attackMs, 1.0, 999.0));
 		double normalizedReleaseMs = DspCodecRegistry.rawToDynamicsTimeMs(
 				DspCodecRegistry.dynamicsTimeMsToRaw(releaseMs, 10.0, 3000.0));
-		double normalizedKneeDb = Math.max(0.0, Math.min(12.0, Math.round(kneeDb)));
+		int normalizedKneeDb = DspCodecRegistry.wholeDbKnee(kneeDb);
 		double normalizedThresholdDb = DspCodecRegistry.rawToDynamicsThresholdDb(
 				DspCodecRegistry.dynamicsThresholdDbToRaw(thresholdDb, -90.0, 20.0));
 
@@ -151,7 +151,7 @@ final class DspDynamicsCommands {
 				ratioRaw,
 				DspCodecRegistry.dynamicsTimeMsToRaw(normalizedAttackMs, 1.0, 999.0),
 				DspCodecRegistry.dynamicsTimeMsToRaw(normalizedReleaseMs, 10.0, 3000.0),
-				(int) Math.round(normalizedKneeDb),
+				normalizedKneeDb,
 				DspCodecRegistry.dynamicsThresholdDbToRaw(normalizedThresholdDb, -90.0, 20.0),
 				DspCodecRegistry.peqFrequency().doubleToRaw(existing.frequencyHz()),
 				existing.typeContextRaw(),

@@ -71,7 +71,7 @@ final class DspDynamicsProtocol {
         int ratioRaw = compressorRatioLabelToRaw(ratioLabel);
         int attackRaw = DspCodecRegistry.dynamicsTimeMsToRaw(attackMs, 1.0, 999.0);
         int releaseRaw = DspCodecRegistry.dynamicsTimeMsToRaw(releaseMs, 10.0, 3000.0);
-        int kneeRaw = clampInt((int) Math.round(kneeDb), 0, 12);
+        int kneeRaw = DspCodecRegistry.wholeDbKnee(kneeDb);
         int thresholdRaw = DspCodecRegistry.dynamicsThresholdDbToRaw(thresholdDb, -90.0, 20.0);
         return buildCompressor(output, ratioRaw, attackRaw, releaseRaw, kneeRaw, thresholdRaw);
     }

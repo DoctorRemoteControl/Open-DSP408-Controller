@@ -103,8 +103,8 @@ class DspControllerTransportTimingTest {
                 }
                 active.get(3, TimeUnit.SECONDS);
                 for (Future<?> command : pending) command.get(3, TimeUnit.SECONDS);
-                controller.setGain(DspChannel.OUT_1, -20.0);
-                assertEquals(-20.0, controller.state().channel(DspChannel.OUT_1).gainDb());
+                controller.setGain(DspChannel.OUT_1, -19.85);
+                assertEquals(-19.8, controller.state().channel(DspChannel.OUT_1).gainDb());
                 assertTrue(controller.isConnected());
                 checked.countDown();
                 fakeDsp.get(3, TimeUnit.SECONDS);

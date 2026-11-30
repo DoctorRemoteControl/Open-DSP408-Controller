@@ -177,7 +177,7 @@ final class DspEqualizerProtocol {
         checkInputChannelIndex(inputChannelIndex);
         checkInputGeqBandIndex(bandIndex);
 
-        int gainRaw = DspCodecRegistry.peqGain().doubleToRaw(gainDb);
+        int gainRaw = DspCodecRegistry.geqGainToRaw(gainDb);
         return new byte[]{
                 0x00,
                 0x01,

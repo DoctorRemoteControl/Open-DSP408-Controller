@@ -9,6 +9,12 @@ import org.junit.jupiter.api.Test;
 class DspProtocolDynamicsPayloadTest {
 
     @Test
+    void compressorRequiresWholeDbKnee() {
+        assertThrows(IllegalArgumentException.class, () -> DspProtocol.buildCompressor(
+                DspChannel.OUT_1, "1:4.0", 10, 1000, 6.2, -10));
+    }
+
+    @Test
     void buildsInputGatePayloadWithConfirmedFieldOrder() {
         assertArrayEquals(
                 hex("00 01 0A 3E 01 09 00 E7 03 63 00 64 00"),

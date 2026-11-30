@@ -73,6 +73,7 @@ public final class CompactDynamics {
             }
             return switch (field) {
                 case THRESHOLD -> DspCodecRegistry.dynamicsThresholdDbToRaw(value, min, max);
+                case KNEE -> this == LIMITER ? (int) value : DspCodecRegistry.wholeDbKnee(value);
                 case ATTACK, RELEASE, HOLD -> DspCodecRegistry.dynamicsTimeMsToRaw(value, min, max);
                 default -> (int) Math.round(value);
             };

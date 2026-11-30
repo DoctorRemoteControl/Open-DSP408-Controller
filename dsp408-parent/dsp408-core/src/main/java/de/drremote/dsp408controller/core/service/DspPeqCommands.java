@@ -305,8 +305,7 @@ final class DspPeqCommands {
 		verify(Operation.INPUT_GEQ, channel, "Input GEQ");
 		checkInputGeqBandIndex(bandIndex);
 
-		double normalizedGain = DspCodecRegistry.peqGain()
-				.rawToDouble(DspCodecRegistry.peqGain().doubleToRaw(gainDb));
+		double normalizedGain = DspCodecRegistry.peqGain().rawToDouble(DspCodecRegistry.geqGainToRaw(gainDb));
 		double frequencyHz = requireKnownInputGeqFrequency(bandIndex);
 
 		client().setInputGeq(inputNumber(channel), bandIndex, normalizedGain);
@@ -339,7 +338,7 @@ final class DspPeqCommands {
         if (!Double.isFinite(db) || db < -12.0 || db > 12.0) {
             throw new IllegalArgumentException("PEQ gain is outside the compact editor range");
         }
-        return (int) (db * 10.0) + 120;
+        return DspCodecRegistry.peqGain().doubleToRaw(db);
     }
 
     private static Integer compactRaw(Double value, ValueCodec codec, int max, String field) {

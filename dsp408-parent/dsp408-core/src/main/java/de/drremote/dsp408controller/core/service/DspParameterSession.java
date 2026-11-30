@@ -278,7 +278,7 @@ public final class DspParameterSession {
         int ratio = DspProtocol.compressorRatioLabelToRaw(ratioLabel);
         int attack = DspCodecRegistry.dynamicsTimeMsToRaw(attackMs, 1.0, 999.0);
         int release = DspCodecRegistry.dynamicsTimeMsToRaw(releaseMs, 10.0, 3000.0);
-        int knee = (int) Math.clamp(Math.round(kneeDb), 0L, 12L);
+        int knee = DspCodecRegistry.wholeDbKnee(kneeDb);
         int threshold = DspCodecRegistry.dynamicsThresholdDbToRaw(thresholdDb, -90.0, 20.0);
         byte[] payload = DspProtocol.buildCompressor(output, ratio, attack, release, knee, threshold);
 

@@ -12,18 +12,14 @@ public final class DspCodecRegistry {
         public double rawToDouble(int raw) {
             int clamped = Math.max(0, Math.min(400, raw));
             return clamped <= 80
-                    ? ((clamped / 2.0) - 60.0)
-                    : ((clamped / 10.0) - 28.0);
+                    ? ((clamped - 120) / 2.0)
+                    : ((clamped - 280) / 10.0);
         }
 
         @Override
         public int doubleToRaw(double value) {
-            double db = clamp(value, -60.0, 12.0);
-            int raw = db <= -20.0
-                    ? (int) Math.round((db + 60.0) * 2.0)
-                    : (int) Math.round((db + 28.0) * 10.0);
-
-            return Math.max(0, Math.min(400, raw));
+            double db = clampDb(value, -60.0, 12.0);
+            return db <= -20.0 ? nearestStep(db, 2) + 120 : nearestStep(db, 10) + 280;
         }
     };
 
@@ -76,14 +72,13 @@ public final class DspCodecRegistry {
         @Override
         public double rawToDouble(int raw) {
             int clamped = Math.max(0, Math.min(240, raw));
-            return (clamped / 10.0) - 12.0;
+            return (clamped - 120) / 10.0;
         }
 
         @Override
         public int doubleToRaw(double value) {
-            double gainDb = clamp(value, -12.0, 12.0);
-            int raw = (int) Math.round((gainDb + 12.0) * 10.0);
-            return Math.max(0, Math.min(240, raw));
+            double gainDb = clampDb(value, -12.0, 12.0);
+            return (int) (gainDb * 10.0) + 120;
         }
     };
 
@@ -184,6 +179,23 @@ public final class DspCodecRegistry {
         return PEQ_GAIN;
     }
 
+    /** The GEQ uses an integer fader. Its numeric API selects the nearest tenth. */
+    public static int geqGainToRaw(double db) {
+        return nearestStep(clampDb(db, -12, 12), 10) + 120;
+    }
+
+    private static int nearestStep(double db, int stepsPerDb) {
+        int lower = (int) Math.floor(db * stepsPerDb);
+        return db >= (lower + 0.5) / stepsPerDb ? lower + 1 : lower;
+    }
+
+    public static int wholeDbKnee(double db) {
+        if (!(db >= 0 && db <= 12 && db == Math.rint(db))) {
+            throw new IllegalArgumentException("Knee must be a whole number from 0 to 12 dB");
+        }
+        return (int) db;
+    }
+
     public static ValueCodec delayMs() {
         return DELAY_MS;
     }
@@ -194,7 +206,7 @@ public final class DspCodecRegistry {
 
     /** Matrix faders in both editors truncate tenths and use half-decibel steps below -20 dB. */
     public static int matrixGainToRaw(double db) {
-        int tenths = BigDecimal.valueOf(clamp(db, -60, 0)).movePointRight(1).intValue();
+        int tenths = BigDecimal.valueOf(clampDb(db, -60, 0)).movePointRight(1).intValue();
         int position = tenths < -200 ? (tenths + 200) / 5 - 200 : tenths;
         return position + 280;
     }
@@ -213,8 +225,15 @@ public final class DspCodecRegistry {
     }
 
     public static int dynamicsThresholdDbToRaw(double value, double minDb, double maxDb) {
-        double db = clamp(value, minDb, maxDb);
-        return Math.max(0, (int) Math.round((db + 90.0) * 2.0));
+        double db = clampDb(value, minDb, maxDb);
+        return 180 + (int) (db * 2.0);
+    }
+
+    private static double clampDb(double db, double min, double max) {
+        if (!Double.isFinite(db)) {
+            throw new IllegalArgumentException("dB value must be finite");
+        }
+        return clamp(db, min, max);
     }
 
     private static double clamp(double value, double min, double max) {

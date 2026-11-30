@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {gainValueAt} from '../../dsp408-parent/dsp408-http/src/main/resources/web/model.mjs';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 const root=new URL('../../dsp408-parent/dsp408-http/src/main/resources/web/',import.meta.url);
@@ -216,6 +217,8 @@ export async function fixture() {
      if(req.method==='GET')return send({connected:d.connected,[mode]:settings});
      if(!settings?.compactWritable)return send({message:'Dynamics settings unavailable'},422);
      Object.assign(settings,body);
+     if(body.thresholdDb!=null)settings.thresholdDb=Math.trunc(body.thresholdDb*2)/2;
+     if(mode==='limiter'&&body.kneeDb!=null)settings.kneeDb=Math.trunc(body.kneeDb);
      if(mode==='compressor')settings.ratioLabel=body.ratio;
      return send({});
     }
@@ -229,7 +232,10 @@ export async function fixture() {
       output.routeMask=body.inputs.reduce((mask,input)=>mask|(input==='ina'?1:2),0);
      } else {
       const crosspoint=output.crosspoints.find(item=>item.inputId===body.input);
-      crosspoint.gainDb=Math.trunc(body.db*10)/10;
+      const scale=body.db < -20 ? 2 : 10;
+      const magnitude=-body.db;
+      const step=Math.floor(magnitude*scale);
+      crosspoint.gainDb=-(magnitude<step/scale ? step-1 : step)/scale;
      }
      return send({});
     }
@@ -253,7 +259,9 @@ export async function fixture() {
      const current=snapshot(id);
      if(req.headers['if-match']&&req.headers['if-match']!==`"${current.instanceId}.${current.revision}"`)return send({error:'conflict',errorCode:'revision_conflict',message:'Changed elsewhere',transmitted:false,current},412);
      state.operations.push({deviceId:id,...body,key,ifMatch:req.headers['if-match']});
-     const normalized=typeof body.value==='boolean'?body.value:body.parameter==='delay'?Math.round(body.value*96)/96:body.value<=-20?Math.round(body.value*2)/2:Math.round(body.value*10)/10;
+     const parameter=capabilities(id,d).channels.find(c=>c.id===body.channelId).parameters.find(p=>p.name===body.parameter);
+     const normalized=body.parameter==='gain'?gainValueAt(body.value,parameter):
+      body.parameter==='delay'?Math.round(body.value*96)/96:body.value;
      const uncertain=state.writeMode==='uncertain';const status=uncertain?'UNCERTAIN':body.verify?'VERIFIED':'ACKNOWLEDGED';
      if(!uncertain){channel[fields[body.parameter]]=normalized;channel[confirmed[body.parameter]]=body.verify;}
      if(!d.compactScalars)d.cache='STALE';

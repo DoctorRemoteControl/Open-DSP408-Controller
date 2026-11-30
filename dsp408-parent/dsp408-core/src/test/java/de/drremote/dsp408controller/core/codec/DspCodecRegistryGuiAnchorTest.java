@@ -2,12 +2,57 @@ package de.drremote.dsp408controller.core.codec;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
 import de.drremote.dsp408controller.core.library.DspLibraryLoader;
 
 class DspCodecRegistryGuiAnchorTest {
+
+    @Test
+    void rejectsNonFiniteDbValuesBeforeQuantizing() {
+        for (double db : new double[]{Double.NaN, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY}) {
+            assertThrows(IllegalArgumentException.class, () -> DspCodecRegistry.gain().doubleToRaw(db));
+            assertThrows(IllegalArgumentException.class, () -> DspCodecRegistry.peqGain().doubleToRaw(db));
+            assertThrows(IllegalArgumentException.class, () -> DspCodecRegistry.dynamicsThresholdDbToRaw(db, -90, 20));
+            assertThrows(IllegalArgumentException.class, () -> DspCodecRegistry.geqGainToRaw(db));
+            assertThrows(IllegalArgumentException.class, () -> DspCodecRegistry.matrixGainToRaw(db));
+        }
+    }
+
+    @Test
+    void matrixDiscardsDigitsPastTenthsBeforeApplyingItsBias() {
+        assertEquals(272, DspCodecRegistry.matrixGainToRaw(-0.8999999999999999));
+        assertEquals(271, DspCodecRegistry.matrixGainToRaw(-0.9));
+    }
+
+    @Test
+    void numericChannelGainUsesTheNearestFaderPositionWithTiesUp() {
+        var gain = DspCodecRegistry.gain();
+        assertEquals(78, gain.doubleToRaw(-20.9));
+        for (int raw = 0; raw < 400; raw++) {
+            double midpoint = raw < 80 ? (raw - 119.5) / 2 : (raw - 279.5) / 10;
+            assertEquals(raw, gain.doubleToRaw(Math.nextDown(midpoint)));
+            assertEquals(raw + 1, gain.doubleToRaw(midpoint));
+        }
+    }
+
+    @Test
+    void peqUsesSignedTenthsAndAllStoredValuesCanBeResubmitted() {
+        var gain = DspCodecRegistry.peqGain();
+        assertEquals(89, gain.doubleToRaw(-3.19));
+        assertEquals(151, gain.doubleToRaw(3.19));
+        for (int raw = 0; raw <= 240; raw++) {
+            assertEquals(raw, gain.doubleToRaw(gain.rawToDouble(raw)));
+        }
+    }
+
+    @Test
+    void thresholdTruncatesSignedHalfDecibels() {
+        assertEquals(60, DspCodecRegistry.dynamicsThresholdDbToRaw(-60.3, -90, 0));
+        assertEquals(180, DspCodecRegistry.dynamicsThresholdDbToRaw(0.4, -90, 20));
+    }
 
     @Test
     void estimatesV0104QAndPreservesSelectorRounding() {

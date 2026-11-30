@@ -20,15 +20,24 @@ import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import de.drremote.dsp408controller.core.library.CompactDynamics;
 import de.drremote.dsp408controller.core.net.DspConnectionConfig;
 import de.drremote.dsp408controller.core.net.DspFrameCodec;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
 import de.drremote.dsp408controller.core.protocol.DspProtocol;
 
 class DspCompactDynamicsWriteTest {
+    @Test
+    void compactTypedKneeRetainsLimiterTruncationAndRequiresWholeCompressorSteps() {
+        var knee = CompactDynamics.Field.KNEE;
+        assertEquals(1, CompactDynamics.Control.LIMITER.raw(knee, 1.9));
+        assertThrows(IllegalArgumentException.class, () -> CompactDynamics.Control.COMPRESSOR.raw(knee, 1.9));
+    }
+
     enum Control { GATE, COMPRESSOR, LIMITER }
     enum Case { ACCEPT, GATE_PARTIAL, LIMITER_KNEE, BAD_FIELDS, LINKED, STALE, BAD_ACK, SHORT_READBACK,
                 CHANGED_PAIR, CHANGED_LINK, INVALID_CONTROL, METER_REFRESH }

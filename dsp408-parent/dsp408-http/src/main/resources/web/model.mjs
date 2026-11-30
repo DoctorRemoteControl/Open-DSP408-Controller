@@ -89,7 +89,9 @@ export function gainValueAt(value,capability) {
   if(!numeric(value)||value<capability.minimum||value>capability.maximum)throw new Error('Gain is outside the supported range.');
   const band=gainBands(capability).find(band=>value>=band.fromInclusive&&value<=band.toInclusive);
   if(!band)throw new Error('Gain resolution is unavailable.');
-  const normalized=band.fromInclusive+Math.round((value-band.fromInclusive)/band.step)*band.step;
+  const lower=Math.floor((value-band.fromInclusive)/band.step);
+  const midpoint=Number((band.fromInclusive+(lower+0.5)*band.step).toFixed(10));
+  const normalized=band.fromInclusive+(value>=midpoint?lower+1:lower)*band.step;
   return Number(Math.max(capability.minimum,Math.min(capability.maximum,normalized)).toFixed(10));
 }
 export function nextGainValue(value,direction,capability) {

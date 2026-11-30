@@ -375,6 +375,7 @@ test('an old explicit refresh cannot clear uncertainty after automatic device-li
 test('gain resolution follows capability bands across a shared boundary',async()=>{
  const {gainValueAt,nextGainValue}=await import('../../main/resources/web/model.mjs');
  const cap={minimum:-60,maximum:12,resolution:[{fromInclusive:-60,toInclusive:-20,step:0.5},{fromInclusive:-20,toInclusive:12,step:0.1}]};
+ assert.equal(gainValueAt(-19.85,cap),-19.8);assert.equal(gainValueAt(-15.950000000000001,cap),-16);
  assert.equal(gainValueAt(-24.9,cap),-25);assert.equal(gainValueAt(-12.34,cap),-12.3);
  assert.equal(nextGainValue(-20.5,1,cap),-20);assert.equal(nextGainValue(-20,1,cap),-19.9);
  assert.equal(nextGainValue(-19.9,-1,cap),-20);assert.equal(nextGainValue(-20,-1,cap),-20.5);

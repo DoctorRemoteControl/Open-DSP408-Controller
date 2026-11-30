@@ -27,9 +27,9 @@ final class DspChannelCommands {
 	}
 
 	void setGain(DspChannel channel, double db) throws IOException {
-		double clamped = DspProtocol.clampDb(db);
-		client().setGain(channel, clamped);
-		state.markGain(channel, clamped, "tx");
+		double selected = DspProtocol.rawToDb(DspProtocol.dbToRaw(db));
+		client().setGain(channel, selected);
+		state.markGain(channel, selected, "tx");
 	}
 
 	void mute(DspChannel channel) throws IOException {
