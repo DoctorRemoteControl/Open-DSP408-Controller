@@ -34,6 +34,7 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
   };
   const scope=()=>JSON.stringify([session.deviceId,session.instanceId,getFirmware(),session.selectedDevice?.ip,
     session.selectedDevice?.port,session.selectedDevice?.usbDevice]);
+  const selectionIdentity=()=>JSON.stringify([epoch,identity]);
   const version=()=>Number.isSafeInteger(session.revision)?String(session.revision+1):undefined;
   const inputs=()=>session.channels.filter(c=>c.id.startsWith('in')).map(c=>physical(c.id));
   const outputs=()=>session.channels.filter(c=>c.id.startsWith('out')).map(c=>physical(c.id));
@@ -91,7 +92,7 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
   async function describe() {
     await init();
     if(identity!==scope())bind();
-    const description={connected:session.connected, label:session.deviceId||'Java', target:{id:session.deviceId,transport:'registered'},
+    const description={connected:session.connected, deviceId:session.deviceId, identity:selectionIdentity(), label:session.deviceId||'Java', target:{id:session.deviceId,transport:'registered'},
       transport:session.connected ? session.selectedDevice?.transport ?? 'tcp' : undefined,
       transports:['registered'], targets:targets(), inputs:inputs(),outputs:outputs(),readOnly,
       ...operations()};
@@ -101,19 +102,35 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     if(session.connected&&!session.snapshotHealthy)await session.pollSnapshot();
     return description;
   }
-  async function connect({id,transport}) {
+  async function connect({id,transport}, selectOnly=false) {
     if(writing||transport!=='registered')throw new Error('Select a registered processor.');
     await session.loadDevices();
     if(!session.devices.some(d=>d.id===id))throw new Error('Unknown processor.');
+    const previous=session.deviceId;
     session.selectDevice(id);
-    await session.pollSnapshot();
-    const opening=!session.connected;
-    if(opening){
-      if(readOnly)throw new Error('The selected processor is disconnected.');
-      await session.connection('connect');
+    try {
+      await session.pollSnapshot();
+      const opening=!session.connected;
+      if(opening){
+        if(readOnly||selectOnly)throw new Error('The selected processor is disconnected.');
+        await session.connection('connect');
+      }
+      preferences?.setItem(selectionKey,id);bind();
+      if(opening&&session.compactControls){preferences?.removeItem(recoveryKey());session.uncertain=false;}
+    } catch (error) {
+      session.selectDevice(previous);
+      if(previous)await session.pollSnapshot().catch(()=>{});
+      throw error;
     }
-    preferences?.setItem(selectionKey,id);bind();
-    if(opening&&session.compactControls){preferences?.removeItem(recoveryKey());session.uncertain=false;}
+  }
+  function selectDevice(id) {
+    return connect({id,transport:'registered'},true);
+  }
+  async function listDevices({signal}={}) {
+    const data=await session.api.request('/api/v1/dsps',{signal});
+    if(!Array.isArray(data?.dsps))throw new Error('Device list is unavailable.');
+    return data.dsps.map(device=>({id:device.id,label:device.id,transport:device.transport??'tcp',
+      connected:device.connected===true,firmware:device.deviceInfo?.deviceVersion}));
   }
   async function disconnect() {
     if(writing)throw new Error('An operation is in progress.');
@@ -142,24 +159,32 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
       phase:phase===null?null:phase?'inverted':'normal',
       evidence:Object.fromEntries(Object.keys(scalars).map(op=>[op,fieldView(c,op).confirmed?'verified':fieldView(c,op).dirty?'acknowledged':'cached']))};
   }
-  async function meters() {
-    if(session.streamStatus!=='live'||!session.meters)await session.pollMeters();
-    current();
-    // The target-bound SSE frame follows its control-state frame. Older servers omit firmware on SSE.
-    const envelope={...session.meters,deviceVersion:session.meters?.deviceVersion??getFirmware()};
-    if(envelope?.deviceVersion!==getFirmware())throw conflict('The DSP firmware has changed.');
+  function meterSample(envelope, channelIds) {
     const now=Date.now();
-    const channels=session.channels.map(c=>{
-      const reading=meterReading(envelope,c.id,now);
-      const raw=envelope.meters?.channels?.find(row=>row.id===c.id);
-      return {id:physical(c.id),level_db:reading.fresh&&!reading.editorScale?reading.value:null,
+    const channels=channelIds.map(id=>{
+      const reading=meterReading(envelope,id,now);
+      const raw=envelope.meters?.channels?.find(row=>row.id===id);
+      return {id:physical(id),level_db:reading.fresh&&!reading.editorScale?reading.value:null,
         editor_level_db:reading.editorScale?(reading.fresh?reading.value:null):undefined,
         clip:reading.fresh?unknown(raw?.clipActive):null,
         limiter_active:reading.fresh&&raw?.limiterMappingConfirmed&&raw?.limiterConfirmedFromDevice?unknown(raw.limiterActive):null,
         output_dynamics:raw?.outputDynamics?{overview_indicator:reading.fresh?unknown(raw.outputDynamics.overviewIndicatorActive):null}:undefined};
     });
-    return {firmware:getFirmware(),channels,mini_input:globalInputIndicators(envelope,now),settings_version:version(),
+    return {firmware:envelope.deviceVersion,channels,mini_input:globalInputIndicators(envelope,now),
       meter_fresh:freshMeterSample(envelope,now),recorded_at:envelope.meters?.observedAtEpochMs?new Date(envelope.meters.observedAtEpochMs).toISOString():null};
+  }
+  async function meters() {
+    if(session.streamStatus!=='live'||!session.meters)await session.pollMeters();
+    current();
+    // The target-bound SSE frame follows its control-state frame. Older servers omit firmware on SSE.
+    const envelope={...session.meters,deviceVersion:session.meters?.deviceVersion??getFirmware()};
+    if(envelope.deviceVersion!==getFirmware())throw conflict('The DSP firmware has changed.');
+    return {...meterSample(envelope,session.channels.map(c=>c.id)),settings_version:version()};
+  }
+  async function readDeviceMeters(id,{signal}={}) {
+    const envelope=await session.api.request('/api/v1/dsps/'+encodeURIComponent(id)+'/meters',{signal});
+    if(envelope?.dspId!==id)throw conflict('Meter data belongs to another device.');
+    return meterSample(envelope,(envelope.meters?.channels??[]).map(row=>row.id));
   }
   async function readTone(){
     const raw=await session.readTestTone();current();
@@ -308,9 +333,11 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     try {return await processing.write(op,id,b);}
     finally {if(session.uncertain)preferences?.setItem(recoveryKey(),'1');}
   }
-  const host={describe,listTargets:async()=>{await session.loadDevices();return targets();},connect,disconnect,
-    async request(operation,{method='GET',query={},body={},signal}={}) {
+  const host={describe,listTargets:async()=>{await session.loadDevices();return targets();},connect,disconnect,listDevices,selectDevice,readDeviceMeters,
+    async request(operation,{method='GET',query={},body={},signal,deviceId,identity:expectedIdentity}={}) {
       signal?.throwIfAborted();current();
+      if((deviceId!==undefined&&deviceId!==session.deviceId)||
+        (expectedIdentity!==undefined&&expectedIdentity!==selectionIdentity()))throw conflict('Processor changed. Select the device again.');
       const generation=epoch;
       if(!['GET','POST'].includes(method))throw new Error('Unsupported request method.');
       if(method==='POST'&&writing)throw new Error('Another operation is in progress.');

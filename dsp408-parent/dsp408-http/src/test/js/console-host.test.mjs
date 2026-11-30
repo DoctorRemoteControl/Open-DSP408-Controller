@@ -251,3 +251,22 @@ test('external FIR import excludes monitoring, USB and unverified firmware',asyn
     assert.deepEqual(api.posts(),[]);
   }
 });
+
+test('registry overview reads both DSPs and changing selection retires the previous page identity', async t => {
+  const {api,host}=await setup(t);
+  const main=await host.describe();
+  assert.equal(main.deviceId,'main');
+  assert.deepEqual((await host.listDevices()).map(({id,connected})=>[id,connected]),[['main',true],['second',true]]);
+  const [first,second]=await Promise.all([host.readDeviceMeters('main'),host.readDeviceMeters('second')]);
+  assert.ok(first.channels.length>0&&second.channels.length>0);
+  assert.equal((await host.describe()).deviceId,'main');
+  await host.selectDevice('second');
+  assert.equal((await host.describe()).deviceId,'second');
+  assert.deepEqual(api.posts(),[]);
+  await assert.rejects(host.request('mute',{method:'POST',deviceId:'main',identity:main.identity,
+    body:{channel:'Out1',value:'on'}}),{httpStatus:409});
+  await host.selectDevice('main');
+  await assert.rejects(host.request('mute',{method:'POST',deviceId:'main',identity:main.identity,
+    body:{channel:'Out1',value:'on'}}),{httpStatus:409});
+  assert.deepEqual(api.posts(),[]);
+});

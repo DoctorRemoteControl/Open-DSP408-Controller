@@ -11,14 +11,14 @@ export class ApiError extends Error {
 
 export class HttpApi {
   constructor(fetcher=globalThis.fetch.bind(globalThis),clock=()=>performance.now()) { this.fetcher=fetcher;this.clock=clock;this.lastWriteTiming=null; }
-  async request(path, {method='GET',body,timeout=5000,requestKey,preferImmediate=false,expectedEtag}={}) {
+  async request(path, {method='GET',body,timeout=5000,requestKey,preferImmediate=false,expectedEtag,signal}={}) {
     const started=this.clock();let backendMs=null,status=0;
     const abort=new AbortController();
     const timer=setTimeout(()=>abort.abort(),timeout);
     try {
       const response=await this.fetcher(path, {method,credentials:'same-origin',cache:'no-store',
         headers:{'Accept':'application/json',...(body===undefined?{}:{'Content-Type':'application/json'}),...(requestKey?{'Idempotency-Key':requestKey}:{}),...(preferImmediate?{Prefer:'wait=0'}:{}),...(expectedEtag?{'If-Match':expectedEtag}:{})},
-        body:body===undefined?undefined:JSON.stringify(body),signal:abort.signal});
+        body:body===undefined?undefined:JSON.stringify(body),signal:signal ? AbortSignal.any([signal,abort.signal]) : abort.signal});
       status=response.status;
       const timing=response.headers?.get('Server-Timing')?.match(/(?:^|,)\s*backend\s*;\s*dur=([0-9.]+)/);
       if(timing&&Number.isFinite(Number(timing[1])))backendMs=Number(timing[1]);

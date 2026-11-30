@@ -40,6 +40,14 @@ curl --fail-with-body "$api/dsps/main/capabilities"
 curl --fail-with-body "$api/dsps/main/meters"
 ```
 
+### Monitor multiple DSPs
+
+Register and connect each processor in **Manage devices**. The console's
+device overview displays input and output peaks from the cache of each
+connected DSP. Select a device in the overview to open its settings, presets
+and Assistant. The other connections keep running and stay independently
+addressable through `/api/v1/dsps/{dspId}`.
+
 ### Connect a 4x4 Mini or Mini Pro
 
 Plug the processor into the Controller host. In the managed browser interface,
