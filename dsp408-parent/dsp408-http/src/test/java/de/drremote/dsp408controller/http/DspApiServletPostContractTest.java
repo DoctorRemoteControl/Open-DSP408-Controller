@@ -40,6 +40,21 @@ import de.drremote.dsp408.api.StateDto;
 class DspApiServletPostContractTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    @org.junit.jupiter.api.Test
+    void verifiedFirUploadRequiresAReviewedRevisionAndSelectedDevice() throws Exception {
+        String path = "/dsps/room2/fir/upload/verified";
+        Fixture fixture = new Fixture(path);
+        String body = "{\"channel\":\"out8\",\"name\":\" FIR\",\"coefficients\":\"-0 .5\"}";
+        assertEquals(422, fixture.post(path, body, Map.of()).status);
+        assertTrue(fixture.target.calls.isEmpty());
+        Response response = new Response();
+        fixture.servlet.doPost(request(path, body, Map.of(), Map.of("If-Match", "\"device.4\"")), response.proxy);
+        assertEquals(200, response.status);
+        assertEquals(" FIR", response.json().get("name").asText());
+        assertEquals(List.of("uploadVerifiedExternalFir"), fixture.target.calls);
+        assertTrue(fixture.root.calls.isEmpty());
+    }
+
     @ParameterizedTest
     @CsvSource({"hp, High", "HIGH-PASS, High", "lp, Low", "LOW-PASS, Low", "hpp, invalid"})
     void crossoverPathsOnlyDispatchRecognizedFilterSelectors(String selector, String filter) throws Exception {
@@ -383,6 +398,14 @@ class DspApiServletPostContractTest {
                 case "dspId" -> id;
                 case "isConnected" -> connected;
                 case "getDeviceInfo" -> new DeviceInfoDto(firmware, null, null, null);
+                case "uploadVerifiedExternalFir" -> {
+                    calls.add(method.getName());
+                    assertEquals("out8", args[0]);
+                    assertEquals(" FIR", args[1]);
+                    assertEquals(List.of(-0.0, 0.5), args[2]);
+                    assertEquals("\"device.4\"", args[3]);
+                    yield " FIR";
+                }
                 case "loadPreset" -> { calls.add("loadPreset"); yield null; }
                 case "storePreset" -> { presetName = (String) args[1]; yield null; }
                 case "forDsp" -> {
@@ -413,6 +436,10 @@ class DspApiServletPostContractTest {
     }
 
     private static HttpServletRequest request(String path, String body, Map<String, String> query) {
+        return request(path, body, query, Map.of());
+    }
+
+    private static HttpServletRequest request(String path, String body, Map<String, String> query, Map<String, String> headers) {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         ByteArrayInputStream input = new ByteArrayInputStream(bytes);
         ServletInputStream stream = new ServletInputStream() {
@@ -425,7 +452,8 @@ class DspApiServletPostContractTest {
                 HttpServletRequest.class.getClassLoader(), new Class<?>[]{HttpServletRequest.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "getPathInfo" -> path;
-                    case "getHeader" -> null;
+                    case "getHeader" -> headers.get(args[0]);
+                    case "getHeaders" -> java.util.Collections.enumeration(List.of(headers.get(args[0])));
                     case "getContentLengthLong" -> (long) bytes.length;
                     case "getInputStream" -> stream;
                     case "getParameter" -> query.get(args[0]);

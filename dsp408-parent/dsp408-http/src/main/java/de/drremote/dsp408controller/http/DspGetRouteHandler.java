@@ -168,6 +168,12 @@ final class DspGetRouteHandler {
             return true;
         }
 
+        if (path.matches("/channels/(in[a-d]|out[1-8])/fir-file-name")) {
+            String channel = path.split("/")[2];
+            responses.writeJson(response, 200, Map.of("channel", channel, "name", dsp.readExternalFirName(channel)));
+            return true;
+        }
+
         if (path.matches("/channels/[^/]+/name")) {
             String channelId = path.substring("/channels/".length(), path.length() - "/name".length());
             responses.writeJson(response, 200, Map.of("name", dsp.readChannelName(channelId)));

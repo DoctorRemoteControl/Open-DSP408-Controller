@@ -87,6 +87,14 @@ public interface DspControlApi {
     RawTxDto setFirGenerator(String outputId, String type, String window, double highPassFrequencyHz,
                              double lowPassFrequencyHz, int taps) throws Exception;
 
+    default String readExternalFirName(String channelId) throws Exception {
+        throw new UnsupportedOperationException("FIR filename readback unavailable");
+    }
+
+    default String uploadVerifiedExternalFir(String channelId, String name, List<Double> coefficients, String etag) throws Exception {
+        throw new UnsupportedOperationException("Verified FIR upload unavailable");
+    }
+
     List<RawTxDto> uploadExternalFir(String channelId, String name, List<Double> coefficients) throws Exception;
 
     RawTxDto setOutputPeq(String channelId, int peqIndex, String filterType, double frequencyHz, double q,

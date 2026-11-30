@@ -365,6 +365,14 @@ public final class DspProtocol {
                                                       String name,
                                                       double[] coefficients,
                                                       boolean activateInputFir) {
+        return DspFirProtocol.buildExternalUpload(channel, name == null ? null : name.trim(), coefficients, activateInputFir);
+    }
+
+    /** Encode the exact printable eight-byte name reviewed in the console. */
+    public static List<byte[]> buildNamedFirUpload(DspChannel channel, String name, double[] coefficients, boolean activateInputFir) {
+        if (name == null || !name.matches("[ -~]{1,8}") || name.isBlank()) {
+            throw new IllegalArgumentException("Use 1 to 8 printable ASCII characters for the FIR name");
+        }
         return DspFirProtocol.buildExternalUpload(channel, name, coefficients, activateInputFir);
     }
 
@@ -386,7 +394,7 @@ public final class DspProtocol {
     }
 
     public static byte[] buildExternalFirName(DspChannel channel, String name) {
-        return DspFirProtocol.buildExternalName(channel, name);
+        return DspFirProtocol.buildExternalName(channel, name == null ? null : name.trim());
     }
 
     public static byte[] buildInputGate(int inputChannelIndex,

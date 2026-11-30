@@ -211,14 +211,13 @@ final class DspFirProtocol {
             throw new IllegalArgumentException("FIR name is required");
         }
 
-        String trimmed = name.trim();
-        for (int i = 0; i < trimmed.length(); i++) {
-            if (trimmed.charAt(i) > 0x7F) {
+        for (int i = 0; i < name.length(); i++) {
+            if (name.charAt(i) > 0x7F) {
                 throw new IllegalArgumentException("FIR name must be ASCII");
             }
         }
 
-        byte[] ascii = trimmed.getBytes(StandardCharsets.US_ASCII);
+        byte[] ascii = name.getBytes(StandardCharsets.US_ASCII);
         byte[] fixed = new byte[8];
         Arrays.fill(fixed, (byte) 0x20);
         System.arraycopy(ascii, 0, fixed, 0, Math.min(ascii.length, fixed.length));

@@ -189,3 +189,45 @@ test('direct FIR USB scopes complete EQ and dynamics edits to the reviewed row a
   await read('peq-json','Out8'); d.usbProcessing['out8/peq'][0].revision='external-editor';
   await assert.rejects(edit('peq',body),error=>error.httpStatus===409);
 });
+
+test('external FIR upload uses reviewed selected-device revision and complete coefficient readback',async t=>{
+  const {api,host}=await setup(t);
+  const description=await host.describe();
+  const caps=await host.request('capabilities');
+  assert.deepEqual(caps.fir_import_channels,['InA','InB','Out8']);
+  assert.deepEqual(description.readChannels['fir-file-name'],caps.fir_import_channels);
+  const version=(await host.request('status')).settings_version;
+  const values=Array(512).fill('0');values[255]='.5';values[511]='-0';
+  const upload=(channel,settings_version,body=new Blob([values.join(';')]))=>host.request('fir-upload',{
+    method:'POST',query:{channel,value:' FIR',settings_version},body});
+  await assert.rejects(upload('Out1',version));
+  await assert.rejects(upload('Out8','stale'),e=>e.httpStatus===409);
+  await assert.rejects(upload('Out8',undefined),e=>e.httpStatus===409);
+  await assert.rejects(upload('Out8',version,new Blob(['1,2'])));
+  assert.equal(api.posts().length,0);
+  const result=await upload('Out8',version);
+  assert.equal(result.outcome,'verified');
+  const last=api.posts().at(-1);
+  assert.equal(last.path,'/api/v1/dsps/main/fir/upload/verified');
+  assert.match(last.ifMatch,/^"fixture-main-1\.\d+"$/);
+  assert.equal(last.body.coefficients.trim().split('\n').length,512);
+  assert.ok(Object.is(Number(last.body.coefficients.trim().split('\n').at(-1)),-0));
+  assert.equal(last.body.name,' FIR');
+  assert.equal((await host.request('fir-file-name',{query:{channel:'Out8'}})).name,' FIR');
+  await assert.rejects(upload('InB',version),e=>e.httpStatus===409);
+  api.devices.main.badFirReceipt=true;
+  await assert.rejects(upload('InB',(await host.request('status')).settings_version),/readback/i);
+});
+
+test('external FIR import excludes monitoring, USB and unverified firmware',async t=>{
+  for(const [transport,firmware,readOnly] of [['tcp','FIR408 V0113P',true],['usb','FIR408 V0113P',false],
+      ['tcp','FIR408 V0115P',false],['tcp','DSP408 V0104',false]]) {
+    const {api,host}=await setup(t,{readOnly});
+    Object.assign(api.devices.main,{transport,firmware});
+    const described=await host.describe();
+    assert.deepEqual((await host.request('capabilities')).fir_import_channels,[]);
+    assert.equal(described.writes.includes('fir-upload'),false);
+    await assert.rejects(host.request('fir-upload',{method:'POST',query:{channel:'InA',value:'fir',settings_version:'1'},body:new Blob(['1'])}));
+    assert.deepEqual(api.posts(),[]);
+  }
+});

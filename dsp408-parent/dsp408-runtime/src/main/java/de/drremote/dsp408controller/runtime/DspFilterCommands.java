@@ -230,7 +230,7 @@ final class DspFilterCommands {
         return channel.index();
     }
 
-    private static double[] toDoubleArray(List<Double> values) {
+    static double[] toDoubleArray(List<Double> values) {
         if (values == null || values.isEmpty()) {
             throw new IllegalArgumentException("FIR coefficients are required");
         }

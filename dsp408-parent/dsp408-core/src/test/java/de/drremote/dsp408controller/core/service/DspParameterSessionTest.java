@@ -904,10 +904,12 @@ class DspParameterSessionTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
-            "IN_A, VERIFIED", "IN_B, VERIFIED", "OUT_1, VERIFIED", "OUT_8, VERIFIED",
-            "IN_B, NO_ACK", "OUT_8, WRONG_NAME", "IN_B, WRONG_TAP", "OUT_8, UNAVAILABLE", "IN_B, SHORT_FILE"
+            "IN_A, VERIFIED, false", "IN_B, VERIFIED, false", "OUT_1, VERIFIED, false", "OUT_8, VERIFIED, false",
+            "IN_B, NO_ACK, false", "OUT_8, WRONG_NAME, false", "IN_B, WRONG_TAP, false", "OUT_8, UNAVAILABLE, false", "IN_B, SHORT_FILE, false",
+            "IN_A, VERIFIED, true", "IN_B, VERIFIED, true", "OUT_8, VERIFIED, true",
+            "IN_A, WRONG_NAME, true", "OUT_8, WRONG_TAP, true"
     })
-    void externalFirUploadVerifiesSupportedReadback(DspChannel channel, FirUploadResult result)
+    void externalFirUploadVerifiesSupportedReadback(DspChannel channel, FirUploadResult result, boolean checked)
             throws Exception {
         boolean reject = result == FirUploadResult.NO_ACK;
         boolean wrongName = result == FirUploadResult.WRONG_NAME;
@@ -915,10 +917,11 @@ class DspParameterSessionTest {
         int chunkCount = tapCount == 512 ? 43 : 2;
         boolean inputChannel = channel.index() < 4;
         boolean shortName = channel == DspChannel.IN_A;
-        String requestedName = shortName ? "fir" : "fir_512_";
+        String requestedName = checked ? " FIR" : shortName ? "fir" : "fir_512_";
         byte selector = (byte) channel.index();
         byte[] filename = {0, 1, 10, 0x5B, selector, 'f', 'i', 'r', '_', '5', '1', '2', '_'};
         if (shortName) Arrays.fill(filename, 8, 13, (byte) ' ');
+        if (checked) System.arraycopy(" FIR    ".getBytes(StandardCharsets.US_ASCII), 0, filename, 5, 8);
         byte[] activation = {0, 1, 3, 0x4F, selector, 0};
         try (Peer peer = new Peer("FIR408 V0113P", (input, output) -> {
             assertArrayEquals(filename, read(input));
@@ -956,7 +959,16 @@ class DspParameterSessionTest {
                 taps[255] = 1;
                 taps[511] = -0.0;
             }
-            if (reject) {
+            if (checked) {
+                int[] admissions = {0};
+                Runnable admit = () -> admissions[0]++;
+                if (result == FirUploadResult.VERIFIED) {
+                    assertEquals(requestedName, controller.uploadVerifiedExternalFir(channel, requestedName, taps, admit));
+                } else {
+                    assertThrows(IOException.class, () -> controller.uploadVerifiedExternalFir(channel, requestedName, taps, admit));
+                }
+                assertEquals(1, admissions[0]);
+            } else if (reject) {
                 assertThrows(IOException.class, () -> controller.uploadExternalFir(channel, requestedName, taps));
             } else if (wrongName) {
                 IOException error = assertThrows(IOException.class, () ->
@@ -974,6 +986,32 @@ class DspParameterSessionTest {
                 if (inputChannel) assertArrayEquals(activation, receipt.getLast());
                 else assertEquals(0x4E, receipt.getLast()[3] & 255);
             }
+        }
+    }
+
+    @Test
+    void checkedFirRejectsUnsupportedInputsAndStaleRevisionsBeforeTransmission() throws Exception {
+        try (Peer peer = new Peer("FIR408 V0113P", (input, output) -> assertNoFurtherUpload(input))) {
+            DspController controller = peer.connect();
+            Runnable unexpectedAdmission = () -> { throw new AssertionError("Admitted unsupported upload"); };
+            assertThrows(UnsupportedOperationException.class, () -> controller.uploadVerifiedExternalFir(
+                    DspChannel.OUT_1, "ok", new double[512], unexpectedAdmission));
+            assertThrows(UnsupportedOperationException.class, () -> controller.uploadVerifiedExternalFir(
+                    DspChannel.IN_B, "ok", new double[256], unexpectedAdmission));
+            assertThrows(IllegalArgumentException.class, () -> controller.uploadVerifiedExternalFir(
+                    DspChannel.IN_A, "too-long-name", new double[512], unexpectedAdmission));
+            assertThrows(IllegalStateException.class, () -> controller.uploadVerifiedExternalFir(
+                    DspChannel.OUT_8, "ok", new double[512], () -> { throw new IllegalStateException("Stale revision"); }));
+        }
+    }
+
+    @Test
+    void storedFirNameReadsBothOut8BlocksAndPreservesLeadingSpaces() throws Exception {
+        try (Peer peer = new Peer("FIR408 V0113P", (input, output) -> {
+            serveFirField(input, output, 0x1E, 50, 48, new byte[]{' ', 'F'});
+            serveFirField(input, output, 0x1F, 6, 0, new byte[]{'I', 'R', 0, 0, ' ', ' '});
+        })) {
+            assertEquals(" FIR", peer.connect().readExternalFirName(DspChannel.OUT_8));
         }
     }
 

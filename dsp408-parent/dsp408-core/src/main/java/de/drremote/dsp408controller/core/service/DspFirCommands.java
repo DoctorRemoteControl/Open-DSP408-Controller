@@ -3,6 +3,7 @@ package de.drremote.dsp408controller.core.service;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
@@ -77,7 +78,7 @@ final class DspFirCommands {
 	}
 
 	List<byte[]> uploadExternalFir(DspParameterSession session, DspChannel channel,
-			String name, double[] coefficients) throws IOException {
+			String name, double[] coefficients, Runnable admitVerified) throws IOException {
 		var catalog = session.catalog();
 		requireFirLibrary(catalog.library());
 		requireAnyChannel(channel);
@@ -102,12 +103,16 @@ final class DspFirCommands {
 		boolean verifyCoefficients = firstCoefficient >= 0 && coefficients != null
 				&& coefficients.length == VERIFIED_UPLOAD_TAPS;
 		double[] upload = verifyCoefficients ? coefficients.clone() : coefficients;
-		List<byte[]> payloads = DspProtocol.buildExternalFirUpload(
-				channel,
-				name,
-				upload,
-				input
-		);
+		List<byte[]> payloads;
+		if (admitVerified == null) {
+			payloads = DspProtocol.buildExternalFirUpload(channel, name, upload, input);
+		} else {
+			if (!verifyCoefficients || catalog.requiresWriteVerification() || !"FIR408 V0113P".equals(catalog.deviceVersion())) {
+				throw new UnsupportedDspOperationException("Verified upload requires 512 taps on FIR408 V0113P LAN InA, InB or Out8");
+			}
+			payloads = DspProtocol.buildNamedFirUpload(channel, name, upload, input);
+			admitVerified.run();
+		}
 		for (byte[] payload : payloads) {
 			session.sendAcknowledged(payload);
 		}
@@ -131,7 +136,7 @@ final class DspFirCommands {
 			throw new IOException("DSP acknowledged the FIR upload but tap count or mode differs for " + channel.displayName());
 		}
 
-		byte[] actual = session.readFreshRecord(FILENAME_TABLE_START + FILENAME_BYTES * index, FILENAME_BYTES);
+		byte[] actual = storedName(session, channel);
 		byte[] expected = Arrays.copyOfRange(nameWrite, 5, 5 + FILENAME_BYTES);
 		if (!Arrays.equals(actual, 0, filenameLength(actual), expected, 0, filenameLength(expected))) {
 			throw new IOException("DSP acknowledged the FIR upload but its filename differs for " + channel.displayName());
@@ -168,6 +173,24 @@ final class DspFirCommands {
 				tap++;
 			}
 		}
+	}
+
+	private static byte[] storedName(DspParameterSession session, DspChannel channel) throws IOException {
+		return session.readFreshRecord(FILENAME_TABLE_START + FILENAME_BYTES * channel.index(), FILENAME_BYTES);
+	}
+
+	static String readExternalFirName(DspParameterSession session, DspChannel channel) throws IOException {
+		var catalog = session.catalog();
+		if (!catalog.connected() || !catalog.firmwareRecognized() || catalog.requiresWriteVerification()
+				|| !"FIR408 V0113P".equals(catalog.deviceVersion())) {
+			throw new UnsupportedDspOperationException("FIR filename readback requires FIR408 V0113P LAN");
+		}
+		byte[] name = storedName(session, channel);
+		int length = filenameLength(name);
+		for (int i = 0; i < length; i++) {
+			if (name[i] < 0x20 || name[i] > 0x7e) throw new IOException("Invalid stored FIR filename");
+		}
+		return new String(name, 0, length, StandardCharsets.US_ASCII);
 	}
 
 	private static int filenameLength(byte[] name) {

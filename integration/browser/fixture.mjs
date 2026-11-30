@@ -125,6 +125,15 @@ export async function fixture() {
       return send({connected:true});
      }
     }
+    if(suffix==='/fir/upload/verified'&&req.method==='POST'){
+      const current=snapshot(id);
+      if(req.headers['if-match']!==`"${current.instanceId}.${current.revision}"`)return send({message:'Settings changed',current},412);
+      (d.firNames??={})[body.channel]=body.name.trimEnd();
+      d.revision++;
+      return send({channel:body.channel,name:d.firNames[body.channel],verifiedTaps:d.badFirReceipt?0:512});
+    }
+    const firName=suffix.match(/^\/channels\/([^/]+)\/fir-file-name$/);
+    if(firName&&req.method==='GET')return send({channel:firName[1],name:d.firNames?.[firName[1]]??''});
     if(suffix.startsWith('/usb-processing/')&&d.usbProcessing) {
      const [, ,channel,kind]=suffix.split('/'),rows=d.usbProcessing[channel+'/'+kind];
      if(!rows)return send({message:'Unavailable record'},409);

@@ -863,6 +863,18 @@ public final class DspRuntimeComponent implements DspService {
     }
 
     @Override
+    public synchronized String uploadVerifiedExternalFir(String channelId, String name, List<Double> coefficients, String etag) throws Exception {
+        var channel = DspChannel.parse(channelId);
+        var taps = DspFilterCommands.toDoubleArray(coefficients);
+        return transactions.withMetersPaused(() -> controller.uploadVerifiedExternalFir(channel, name, taps, () -> admitSettingsEdit(etag)));
+    }
+
+    @Override
+    public synchronized String readExternalFirName(String channelId) throws Exception {
+        return transactions.withMetersPaused(() -> controller.readExternalFirName(DspChannel.parse(channelId)));
+    }
+
+    @Override
     public synchronized List<RawTxDto> uploadExternalFir(String channelId, String name, List<Double> coefficients)
             throws Exception{
         return filters.uploadExternalFir(channelId, name, coefficients);

@@ -57,8 +57,15 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
   }
   const toneReadable=()=>session.compactLanProfile||/^DSP408 V0104P?$/.test(getFirmware());
   const toneWritable=()=>session.compactLanProfile||(getFirmware()==='DSP408 V0104'&&session.selectedDevice?.transport!=='usb');
+  function firChannels() {
+    const target=session.selectedDevice;
+    if (!session.connected || !session.capabilities?.firmwareRecognized || getFirmware()!=='FIR408 V0113P' ||
+        !target || (target.transport??'tcp')!=='tcp') return [];
+    return [...inputs(),...outputs()].filter(channel=>['InA','InB','Out8'].includes(channel));
+  }
   function operations() {
     const readChannels=processing.readChannels();
+    readChannels['fir-file-name']=firChannels();
     const reads=['meters','capabilities','status','channels','clip',...Object.keys(readChannels).filter(k=>readChannels[k].length)];
     if(session.capabilities?.firmwareRecognized||session.readOnlySettings)reads.push('names');
     if(session.linkReadSupported)reads.push('links-json','link-edit-capabilities');
@@ -69,6 +76,7 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
       if(session.cache.phase!=='METER_ONLY'&&!session.readOnlySettings)writes.push('refresh-settings');
       if(session.capabilities?.nativePresetWritable)writes.push('preset-recall','preset-store');
       if(session.linkPlanStorageKey)writes.push('link-edit-preview','link-edit-apply','link-edit-discard');
+      if(readChannels['fir-file-name'].length&&session.cache.ready)writes.push('fir-upload');
       if(toneWritable())writes.push('test-tone-source','test-tone-sine');
     }
     return {reads,readChannels,writes};
@@ -117,7 +125,7 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     }
     write_channels['--set-name']=!readOnly&&session.capabilities?.channelNameWritable?[...inputs(),...outputs()]:[];
     for(const [op,ids] of Object.entries(processing.writeChannels()))write_channels['--set-'+op]=readOnly?[]:ids;
-    return {firmware:getFirmware(),write_channels, preset_write:!readOnly&&session.capabilities?.nativePresetWritable===true,
+    return {firmware:getFirmware(),fir_import_channels:!readOnly&&session.cache.ready?firChannels():[],write_channels, preset_write:!readOnly&&session.capabilities?.nativePresetWritable===true,
       preset_slots:presetSlots(), ...operations()};
   }
   function statusRow(c) {
@@ -170,6 +178,13 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     }
     if(operation==='links-json'||operation==='link-edit-capabilities')return links.read();
     if(operation==='test-tone')return readTone();
+    if(operation==='fir-file-name'){
+      if(!firChannels().includes(query.channel))throw new Error('FIR name readback unavailable for this channel.');
+      const id=query.channel.toLowerCase();
+      const reply=await session.settingsRequest('/channels/'+id+'/fir-file-name');
+      if(reply?.channel!==id||typeof reply.name!=='string')throw new Error('Invalid FIR filename readback.');
+      return {channel:query.channel,name:reply.name,settings_version:version()};
+    }
     if(operation==='dump'){
       const data=await session.settingsRequest('/preset/export',{timeout:90000});
       if(data.dspId!==session.deviceId||!data.blocks?.length)throw new Error('Preset snapshot unavailable.');
@@ -185,7 +200,7 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     if(operation==='channels'||operation==='clip')return {text:JSON.stringify(operation==='clip'?await meters():session.channels.map(statusRow),null,2)+'\n'};
     return {...await processing.read(operation,query),settings_version:version()};
   }
-  async function write(op,b,signal) {
+  async function write(op,b,signal,query) {
     if(readOnly)throw Object.assign(new Error('Monitoring is read-only.'),{httpStatus:403});
     current();
     const supported=operations().writes.includes(op);
@@ -193,6 +208,23 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     if(session.uncertain)throw new Error('Write outcome uncertain. Refresh or reconnect before editing.');
     const captured=reviewedRevision;
     await session.pollSnapshot();current();
+    if(op==='fir-upload') {
+      if(!query.settings_version||query.settings_version!==version())throw conflict('Settings changed. Review the FIR upload again.');
+      if(!session.cache.ready||!firChannels().includes(query.channel))throw new Error('FIR upload unavailable for this channel.');
+      if(typeof query.value!=='string'||!(/^[ -~]{1,8}$/).test(query.value)||!query.value.trim())throw new Error('Invalid FIR filename.');
+      const {FIR_MAX_BYTES,FIR_TAPS,parseFirText,exportFirText}=await import('./fir-design.js');
+      if(!(b instanceof Blob)||b.size>FIR_MAX_BYTES)throw new Error('Invalid FIR coefficient file.');
+      const baseline=session.revision;
+      const coefficients=exportFirText(parseFirText(await b.text()));
+      signal?.throwIfAborted();current();
+      if(query.settings_version!==version())throw conflict('Settings changed. Review the FIR upload again.');
+      const channel=query.channel.toLowerCase();
+      try {
+        const reply=await session.conditionalEdit('/fir/upload/verified',{channel,name:query.value,coefficients},baseline);
+        if(reply?.channel!==channel||reply.name!==query.value.trimEnd()||reply.verifiedTaps!==FIR_TAPS)throw new Error('Missing FIR coefficient readback.');
+        return {ok:true,outcome:'verified',readback:reply};
+      } finally {if(session.uncertain)preferences?.setItem(recoveryKey(),'1');}
+    }
     if(b.settings_version&&b.settings_version!==version())throw conflict('Settings changed. Read the current values before editing.');
     signal?.throwIfAborted();
     const id=b.channel?.toLowerCase();
@@ -260,7 +292,7 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
       if(method==='POST'&&writing)throw new Error('Another operation is in progress.');
       if(method==='POST')writing=true;
       try{
-        const reply=await (method==='POST'?write(operation,body,signal):read(operation,query));
+        const reply=await (method==='POST'?write(operation,body,signal,query):read(operation,query));
         if(epoch!==generation)throw conflict('Processor changed during the request.');
         return reply;
       }catch(error){

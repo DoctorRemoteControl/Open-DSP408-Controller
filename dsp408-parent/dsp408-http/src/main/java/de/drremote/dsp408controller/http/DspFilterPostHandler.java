@@ -57,6 +57,17 @@ final class DspFilterPostHandler {
             return true;
         }
 
+        if (path.equals("/fir/upload/verified")) {
+            String condition = DspParameterPostHandler.condition(request);
+            if (condition == null) throw new IllegalArgumentException("Verified FIR uploads require If-Match");
+            var body = requestParser.readJsonBody(request);
+            String channel = requestParser.requireString(body, "channel");
+            String name = dsp.uploadVerifiedExternalFir(channel, requestParser.requireText(body, "name"),
+                    requestParser.requireDoubleList(body, "coefficients"), condition);
+            responses.writeJson(response, 200, Map.of("channel", channel, "name", name, "verifiedTaps", 512));
+            return true;
+        }
+
         if (path.equals("/fir/upload")) {
             Map<String, Object> body = requestParser.readJsonBody(request);
             responses.writeJson(response, 200, dsp.uploadExternalFir(

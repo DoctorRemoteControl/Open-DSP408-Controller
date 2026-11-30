@@ -974,7 +974,22 @@ public final class DspController {
 	public List<byte[]> uploadExternalFir(DspChannel channel, String name, double[] coefficients) throws IOException {
 		DspParameterSession session = openParameterSession();
 		synchronized (firWriteLock) {
-			return firCommands.uploadExternalFir(session, channel, name, coefficients);
+			return firCommands.uploadExternalFir(session, channel, name, coefficients, null);
+		}
+	}
+
+	public String uploadVerifiedExternalFir(DspChannel channel, String name, double[] coefficients, Runnable admit) throws IOException {
+		var session = openParameterSession();
+		synchronized (firWriteLock) {
+			firCommands.uploadExternalFir(session, channel, name, coefficients, Objects.requireNonNull(admit));
+			return name.stripTrailing();
+		}
+	}
+
+	public String readExternalFirName(DspChannel channel) throws IOException {
+		var session = openParameterSession();
+		synchronized (firWriteLock) {
+			return DspFirCommands.readExternalFirName(session, channel);
 		}
 	}
 
