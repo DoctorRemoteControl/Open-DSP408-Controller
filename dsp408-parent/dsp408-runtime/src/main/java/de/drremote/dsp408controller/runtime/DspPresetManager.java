@@ -82,7 +82,7 @@ final class DspPresetManager {
     }
 
     RawTxDto load(String slotLabel) throws Exception {
-        return load(DspProtocol.parsePresetSlot(slotLabel));
+        return load(DspProtocol.parsePresetSlot(slotLabel, controller.deviceVersion()));
     }
 
     RawTxDto load(int presetIndex) throws Exception {
@@ -91,7 +91,7 @@ final class DspPresetManager {
 
     RawTxDto load(int presetIndex, Runnable preflight) throws Exception {
         settingsCache.requireClassicSettings();
-        byte[] payload = DspProtocol.loadPreset(presetIndex);
+        byte[] payload = DspProtocol.loadPreset(presetIndex, controller.deviceVersion());
         // Auto-Limit can hold its monitor while entering the settings transaction.
         if (controller.isConnected()) {
             invalidateAutoLimitUndo.run();
@@ -118,9 +118,9 @@ final class DspPresetManager {
 
     PresetStoreResultDto store(String slotLabel, String name, Runnable preflight) throws Exception {
         settingsCache.requireClassicSettings();
-        int presetIndex = DspProtocol.parsePresetSlot(slotLabel);
+        int presetIndex = DspProtocol.parsePresetSlot(slotLabel, controller.deviceVersion());
         byte[] namePayload = DspProtocol.buildPresetName(name);
-        byte[] storePayload = DspProtocol.storePreset(presetIndex);
+        byte[] storePayload = DspProtocol.storePreset(presetIndex, controller.deviceVersion());
         String normalizedName = decodeNamePayload(namePayload);
 
         String confirmedName = transactions.withMetersPaused(() -> {
@@ -191,7 +191,7 @@ final class DspPresetManager {
     RawTxDto readName(int presetIndex) throws Exception {
         settingsCache.requireClassicSettings();
         controller.readPresetName(presetIndex);
-        return dtoMapper.rawTx(DspProtocol.readPresetName(presetIndex));
+        return dtoMapper.rawTx(DspProtocol.readPresetName(presetIndex, controller.deviceVersion()));
     }
 
     static String decodeCurrentName(byte[] blockZero) {

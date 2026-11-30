@@ -2,6 +2,8 @@ package de.drremote.dsp408controller.core.decode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.List;
 import java.util.Map;
@@ -29,7 +31,7 @@ class Fir408MatrixCrosspointLiveDumpTest {
     );
 
     @Test
-    void fir408CrosspointReadbackRetainsItsExistingClamping() {
+    void fir408CrosspointReadbackRejectsStoredGainAbove280() {
         var state = new DspState();
         var decoder = new MatrixCrosspointGainBlockDecoder(state, null, DspLibraryLoader.loadFir408());
         byte[] block = new byte[30];
@@ -39,8 +41,29 @@ class Fir408MatrixCrosspointLiveDumpTest {
         decoder.decode(0x0B, block);
 
         var output = state.matrixOutput(DspChannel.OUT_1);
-        assertEquals(0.0, output.crosspointGain(DspChannel.IN_A));
-        assertTrue(output.crosspointGainConfirmedFromDevice(DspChannel.IN_A));
+        assertNull(output.crosspointGain(DspChannel.IN_A));
+        assertFalse(output.crosspointGainConfirmedFromDevice(DspChannel.IN_A));
+    }
+
+    @Test
+    void aFreshInvalidFirRouteCannotLeaveAnEarlierRouteVisible() {
+        var state = new DspState();
+        var router = new DspPayloadRouter(state, null, null, null, DspLibraryLoader.loadFir408());
+        byte[] payload = Hex.parseFlexible(MATRIX_BLOCK_PAYLOADS.getFirst());
+        var output = state.matrixOutput(DspChannel.OUT_1);
+        for (int mask : new int[]{0x11, 0x101}) {
+            payload[31] = 3;
+            payload[32] = 0;
+            router.onPayload(payload);
+            assertEquals(Set.of(DspChannel.IN_A, DspChannel.IN_B), output.routedInputsSnapshot());
+
+            payload[31] = (byte) mask;
+            payload[32] = (byte) (mask >>> 8);
+            router.onPayload(payload);
+            assertNull(output.routeMask());
+            assertTrue(output.routedInputsSnapshot().isEmpty());
+            assertEquals(0.0, output.crosspointGain(DspChannel.IN_A));
+        }
     }
 
     @Test

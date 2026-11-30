@@ -10,7 +10,7 @@ import de.drremote.dsp408controller.core.library.MatrixCrosspointLocation;
 import de.drremote.dsp408controller.core.state.DspState;
 
 public final class MatrixCrosspointGainBlockDecoder implements BlockDecoder {
-    private static final int V0104_MAX_RAW_GAIN = 280;
+    private static final int MAX_RAW_GAIN = 280;
 
     private final DspState state;
     private final Consumer<String> log;
@@ -41,7 +41,7 @@ public final class MatrixCrosspointGainBlockDecoder implements BlockDecoder {
             int raw = readUInt16LE(data, location.dataOffset());
             String source = String.format(Locale.ROOT, "block:%02X@%02X raw=%d",
                     blockIndex, location.dataOffset(), raw);
-            if (raw > V0104_MAX_RAW_GAIN && "dsp408_field_library".equals(library.libraryType())) {
+            if (raw > MAX_RAW_GAIN) {
                 state.markMatrixCrosspointGainUnknown(location.output(), location.input(), source);
                 if (log != null) {
                     log.accept("MATRIX GAIN RX " + location.output().displayName() + " <- "
@@ -49,8 +49,7 @@ public final class MatrixCrosspointGainBlockDecoder implements BlockDecoder {
                 }
                 continue;
             }
-            double decoded = DspCodecRegistry.gain().rawToDouble(raw);
-            double db = Math.max(-60.0, Math.min(0.0, decoded));
+            double db = DspCodecRegistry.gain().rawToDouble(raw);
 
             state.markMatrixCrosspointGainFromDevice(location.output(), location.input(), db, source);
 

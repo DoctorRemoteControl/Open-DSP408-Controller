@@ -848,7 +848,7 @@ class DspParameterWritesTest {
             "DSP408 V0104, -70.0, 0, -60.0", "DSP408 V0104, -59.99, 1, -59.5",
             "DSP408 V0104, -20.9, 79, -20.5", "DSP408 V0104, -20.4, 80, -20.0",
             "DSP408 V0104, -6.29, 218, -6.2", "DSP408 V0104, -6.2, 218, -6.2",
-            "DSP408 V0104, 2.0, 280, 0.0", "FIR408 V0113P, -20.9, 78, -20.9"
+            "DSP408 V0104, 2.0, 280, 0.0", "FIR408 V0113P, -20.9, 79, -20.5"
     })
     void matrixGainResponseMatchesTheWireAndTheCachedValue(String identity, double requestedDb,
                                                             int raw, double cachedDb) throws Exception {
@@ -890,20 +890,20 @@ class DspParameterWritesTest {
     @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
     void v0104StoreVerifiesTheSelectedDirectoryEntryAndIgnoresOtherReplies(boolean completionAck) throws Exception {
         try (Peer peer = new Peer("DSP408 V0104", "auto", (socket, input, output) -> {
-            acknowledgePresetStore(input, output, 19, "Room Setup", completionAck);
+            acknowledgePresetStore(input, output, 20, " Room Setup", completionAck);
             assertArrayEquals(new byte[]{0, 1, 1, 0x22}, read(input).payload());
             send(output, new byte[]{1, 0, 1, 0x22});
-            send(output, presetFlags(18));
+            send(output, presetFlags(19));
 
-            assertArrayEquals(new byte[]{0, 1, 2, 0x29, 18}, read(input).payload());
-            send(output, presetNameResponse(19, "Room Setup"));
-            send(output, new byte[]{1, 0, 2, 0x29, 18});
-            send(output, presetNameResponse(18, "Room Setup"));
+            assertArrayEquals(new byte[]{0, 1, 2, 0x29, 19}, read(input).payload());
+            send(output, presetNameResponse(18, "wrong slot"));
+            send(output, new byte[]{1, 0, 2, 0x29, 19});
+            send(output, presetNameResponse(19, " Room Setup"));
             assertNoRequest(socket, input, output);
         })) {
-            var result = presetManager(peer.controller).store("U19", " Room Setup ");
-            assertEquals("U19", result.slot());
-            assertEquals("Room Setup", result.confirmedName());
+            var result = presetManager(peer.controller).store("U20", " Room Setup ");
+            assertEquals("U20", result.slot());
+            assertEquals(" Room Setup", result.confirmedName());
             assertTrue(result.confirmedFromDevice());
             peer.awaitScript();
         }
@@ -942,12 +942,23 @@ class DspParameterWritesTest {
     }
 
     @Test
+    void firRejectsU20AndItsZeroBasedDirectoryIndexBeforeSending() throws Exception {
+        try (Peer peer = new Peer("FIR408 V0113P", (socket, input, output) -> assertNoRequest(socket, input, output))) {
+            var presets = presetManager(peer.controller);
+            assertThrows(IllegalArgumentException.class, () -> presets.load("U20"));
+            assertThrows(IllegalArgumentException.class, () -> presets.store("U20", "Hall"));
+            assertThrows(IllegalArgumentException.class, () -> presets.readName(19));
+            peer.awaitScript();
+        }
+    }
+
+    @Test
     void firStoreConfirmsOccupiedU19AfterTheDelayedFlashAck() throws Exception {
         var hex = HexFormat.of();
         try (Peer peer = new Peer("FIR408 V0113P", (socket, input, output) -> {
-            assertArrayEquals(hex.parseHex("00010f267573657231392020202020202020"), read(input).payload());
-            send(output, hex.parseHex("01001001147573657231392020202020202020"));
-            send(output, hex.parseHex("01001001017573657231392020202020202020"));
+            assertArrayEquals(hex.parseHex("00010f262075736572313920202020202020"), read(input).payload());
+            send(output, hex.parseHex("01001001142075736572313920202020202020"));
+            send(output, hex.parseHex("01001001012075736572313920202020202020"));
             assertArrayEquals(hex.parseHex("0001022113"), read(input).payload());
             Thread.sleep(8_100);
             ack(output);
@@ -956,10 +967,10 @@ class DspParameterWritesTest {
             send(output, presetFlags(0));
             send(output, hex.parseHex("01001422ff0000000000000000000000000000000000ff"));
             assertArrayEquals(hex.parseHex("0001022912"), read(input).payload());
-            send(output, presetNameResponse(0x11, "user19"));
-            send(output, hex.parseHex("01001029127573657231392020202020202020"));
+            send(output, presetNameResponse(0x11, " user19"));
+            send(output, hex.parseHex("01001029122075736572313920202020202020"));
             assertBlockRead(read(input), 0);
-            sendActivePresetName(output, "user19");
+            sendActivePresetName(output, " user19");
             assertArrayEquals(hex.parseHex("00010114"), read(input).payload());
             send(output, hex.parseHex("0100021413"));
             assertNoRequest(socket, input, output);
@@ -967,8 +978,8 @@ class DspParameterWritesTest {
             var result = presetManager(peer.controller).store("U19", " user19 ");
             assertTrue(result.confirmedFromDevice());
             assertEquals("U19", result.slot());
-            assertEquals("user19", result.confirmedName());
-            assertEquals("user19", DspPresetManager.decodeCurrentName(peer.controller.state().getBlock(0)));
+            assertEquals(" user19", result.confirmedName());
+            assertEquals(" user19", DspPresetManager.decodeCurrentName(peer.controller.state().getBlock(0)));
             peer.awaitScript();
         }
     }
@@ -976,7 +987,7 @@ class DspParameterWritesTest {
     @Test
     void v0104RecallRejectsAnAckWhenTheActiveSelectorStillNamesAnotherSlot() throws Exception {
         try (Peer peer = new Peer("DSP408 V0104", "auto", (socket, input, output) -> {
-            assertArrayEquals(new byte[]{0, 1, 2, 0x20, 19}, read(input).payload());
+            assertArrayEquals(new byte[]{0, 1, 2, 0x20, 20}, read(input).payload());
             ack(output);
             var request = read(input);
             if (command(request) == 0x14) {
@@ -987,8 +998,8 @@ class DspParameterWritesTest {
             }
             assertNoRequest(socket, input, output);
         })) {
-            var error = assertThrows(IOException.class, () -> presetManager(peer.controller).load("U19"));
-            assertTrue(error.getMessage().contains("U19"), error::getMessage);
+            var error = assertThrows(IOException.class, () -> presetManager(peer.controller).load("U20"));
+            assertTrue(error.getMessage().contains("U20"), error::getMessage);
             peer.awaitScript();
         }
     }

@@ -24,13 +24,19 @@ class DspProtocolPresetTest {
                 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20
         };
         assertArrayEquals(expectedName, DspProtocol.buildPresetName("Live A"));
+        assertArrayEquals(" Live A       ".getBytes(StandardCharsets.US_ASCII),
+                java.util.Arrays.copyOfRange(DspProtocol.buildPresetName(" Live A  "), 4, 18));
     }
 
     @Test
-    void rejectsFactoryAndNonexistentU20AsStoreTargets() {
+    void theUnprofiledPresetCommandsStayWithinTheCommonSlotRange() {
         assertThrows(IllegalArgumentException.class, () -> DspProtocol.storePreset("F00"));
         assertThrows(IllegalArgumentException.class, () -> DspProtocol.storePreset("U20"));
         assertThrows(IllegalArgumentException.class, () -> DspProtocol.loadPreset("U20"));
+        assertThrows(IllegalArgumentException.class, () -> DspProtocol.loadPreset(20, "DSP408 V0104P"));
+        assertThrows(IllegalArgumentException.class, () -> DspProtocol.storePreset(0, "DSP408 V0104"));
+        assertThrows(IllegalArgumentException.class, () -> DspProtocol.storePreset(21, "DSP408 V0104"));
+        assertThrows(IllegalArgumentException.class, () -> DspProtocol.parsePresetSlot("U21", "DSP408 V0104"));
     }
 
     @Test
@@ -65,5 +71,7 @@ class DspProtocolPresetTest {
         assertThrows(IllegalArgumentException.class, () -> DspProtocol.buildPresetName(""));
         assertThrows(IllegalArgumentException.class, () -> DspProtocol.buildPresetName("123456789012345"));
         assertThrows(IllegalArgumentException.class, () -> DspProtocol.buildPresetName("Ümlaut"));
+        assertThrows(IllegalArgumentException.class, () -> DspProtocol.buildPresetName(" A1234567890123"));
+        assertThrows(IllegalArgumentException.class, () -> DspProtocol.buildPresetName("Room\t"));
     }
 }

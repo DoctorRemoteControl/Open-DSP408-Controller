@@ -53,12 +53,20 @@ final class DspHttpRequestParser {
         return toInt(value);
     }
 
+    int requirePresetIndex(Map<String, Object> body) {
+        return Integer.parseInt(requireString(body, "index"));
+    }
+
     String requireString(Map<String, Object> body, String field) {
+        return requireText(body, field).trim();
+    }
+
+    String requireText(Map<String, Object> body, String field) {
         Object value = body.get(field);
         if (value == null || String.valueOf(value).isBlank()) {
             throw missing(field);
         }
-        return String.valueOf(value).trim();
+        return String.valueOf(value);
     }
 
     String optionalString(Map<String, Object> body, String field) {

@@ -167,6 +167,24 @@ class DspApiServletPostContractTest {
         assertTrue(replacement.calls.isEmpty());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"/preset/store", "/dsps/room2/preset/store"})
+    void preservesLeadingSpacesInNativePresetNames(String path) throws Exception {
+        Fixture fixture = new Fixture(path);
+        Response response = fixture.post(path, "{\"slot\":\"U01\",\"name\":\" Hall\"}", Map.of());
+        assertEquals(200, response.status);
+        assertEquals(" Hall", fixture.target.presetName);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1.9", "4294967297"})
+    void cannotRecallANeighboringSlotByTruncatingAnIndex(String index) throws Exception {
+        Fixture fixture = new Fixture("/preset/load");
+        Response response = fixture.post("/preset/load", "{\"index\":" + index + "}", Map.of());
+        assertEquals(422, response.status);
+        assertTrue(fixture.target.calls.isEmpty());
+    }
+
     private static void assertOverloaded(Response response) throws Exception {
         assertEquals(503, response.status);
         assertEquals("application/json", response.contentType);
@@ -349,6 +367,7 @@ class DspApiServletPostContractTest {
         RecordingDsp selected;
         String firmware = "FIR408 V0113P";
         boolean connected = true;
+        String presetName;
         boolean disconnectDuringRequest;
         Exception failure;
         Runnable beforeFailure;
@@ -364,6 +383,8 @@ class DspApiServletPostContractTest {
                 case "dspId" -> id;
                 case "isConnected" -> connected;
                 case "getDeviceInfo" -> new DeviceInfoDto(firmware, null, null, null);
+                case "loadPreset" -> { calls.add("loadPreset"); yield null; }
+                case "storePreset" -> { presetName = (String) args[1]; yield null; }
                 case "forDsp" -> {
                     assertEquals("room2", args[0]);
                     selections++;

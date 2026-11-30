@@ -832,7 +832,7 @@ public final class DspController {
 	}
 
 	public void loadPreset(String slotLabel) throws IOException {
-		loadPreset(DspProtocol.parsePresetSlot(slotLabel));
+		loadPreset(DspProtocol.parsePresetSlot(slotLabel, deviceVersion()));
 	}
 
 	public void setPresetName(String name) throws IOException {

@@ -72,11 +72,13 @@ class DspRuntimeMatrixDtoTest {
         payload[2] = 42;
         payload[3] = 0x24;
         payload[4] = 0x0B;
+        assertNull(matrixOutput(runtime.requestRuntimeMeters(), "out1").routeMask());
         payload[41] = 0x18; // Out1/InA starts at payload offset 41, raw 280.
         payload[42] = 0x01;
         router.onPayload(payload);
 
         MatrixOutputDto out1 = matrixOutput(runtime.requestRuntimeMeters(), "out1");
+        assertEquals(0, out1.routeMask()); // A decoded, empty route and an unread route differ.
         MatrixCrosspointDto previous = crosspoint(out1, "ina");
         assertEquals(0.0, previous.gainDb());
         assertTrue(previous.gainConfirmedFromDevice());
@@ -89,9 +91,11 @@ class DspRuntimeMatrixDtoTest {
         router.onPayload(truncated);
         assertEquals(previous, crosspoint(matrixOutput(runtime.requestRuntimeMeters(), "out1"), "ina"));
 
+        payload[39] = 5; // Enable InA and InC even when the InA gain is invalid.
         payload[43] = 0x50; // InB changes to raw 80, -20 dB.
         router.onPayload(payload); // InA raw 281 exceeds the maximum.
         out1 = matrixOutput(runtime.requestRuntimeMeters(), "out1");
+        assertEquals(5, out1.routeMask());
         MatrixCrosspointDto invalid = crosspoint(out1, "ina");
         assertNull(invalid.gainDb());
         assertFalse(invalid.gainConfirmedFromDevice());

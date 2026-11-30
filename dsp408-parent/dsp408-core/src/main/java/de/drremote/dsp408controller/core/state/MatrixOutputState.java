@@ -12,6 +12,7 @@ import de.drremote.dsp408controller.core.protocol.DspChannel;
 public final class MatrixOutputState {
     private final DspChannel output;
     private CompactMatrix compactRow;
+    private Integer routeMask;
     private final Set<DspChannel> routedInputs = EnumSet.noneOf(DspChannel.class);
     private final Map<DspChannel, Double> crosspointGainDb = new EnumMap<>(DspChannel.class);
     private final Set<DspChannel> crosspointGainsConfirmedFromDevice = EnumSet.noneOf(DspChannel.class);
@@ -23,6 +24,7 @@ public final class MatrixOutputState {
 
     synchronized void setCompactRow(CompactMatrix row) {
         compactRow = row;
+        routeMask = row.routeMask();
         routedInputs.clear();
         String source = "compact-matrix-readback";
         for (DspChannel input : CompactMatrix.INPUTS) {
@@ -54,9 +56,17 @@ public final class MatrixOutputState {
 
     public synchronized void setRoutedInputs(Collection<DspChannel> inputs) {
         routedInputs.clear();
+        routeMask = null;
         if (inputs != null) {
             routedInputs.addAll(inputs);
+            int mask = 0;
+            for (DspChannel input : routedInputs) mask |= 1 << input.index();
+            routeMask = mask;
         }
+    }
+
+    public synchronized Integer routeMask() {
+        return routeMask;
     }
 
     public synchronized Set<DspChannel> routedInputsSnapshot() {

@@ -102,23 +102,35 @@ public final class DspProtocol {
     }
 
     public static byte[] readPresetName(int presetIndex) {
-		return DspSessionProtocol.readPresetName(presetIndex);
+		return readPresetName(presetIndex, null);
+    }
+
+    public static byte[] readPresetName(int presetIndex, String firmware) {
+		return DspSessionProtocol.readPresetName(presetIndex, firmware);
     }
 
     public static byte[] loadPreset(int presetIndex) {
-		return DspSessionProtocol.loadPreset(presetIndex);
+		return loadPreset(presetIndex, null);
+    }
+
+    public static byte[] loadPreset(int presetIndex, String firmware) {
+		return DspSessionProtocol.loadPreset(presetIndex, firmware);
     }
 
     public static byte[] loadPreset(String slotLabel) {
-		return DspSessionProtocol.loadPreset(slotLabel);
+		return loadPreset(parsePresetSlot(slotLabel));
     }
 
     public static byte[] storePreset(int presetIndex) {
-		return DspSessionProtocol.storePreset(presetIndex);
+		return storePreset(presetIndex, null);
+    }
+
+    public static byte[] storePreset(int presetIndex, String firmware) {
+		return DspSessionProtocol.storePreset(presetIndex, firmware);
     }
 
     public static byte[] storePreset(String slotLabel) {
-		return DspSessionProtocol.storePreset(slotLabel);
+		return storePreset(parsePresetSlot(slotLabel));
     }
 
     public static byte[] buildPresetName(String name) {
@@ -150,7 +162,11 @@ public final class DspProtocol {
     }
 
     public static int parsePresetSlot(String slotLabel) {
-		return DspSessionProtocol.parsePresetSlot(slotLabel);
+		return parsePresetSlot(slotLabel, null);
+    }
+
+    public static int parsePresetSlot(String slotLabel, String firmware) {
+		return DspSessionProtocol.parsePresetSlot(slotLabel, firmware);
     }
 
     public static byte[] login(String pin) {

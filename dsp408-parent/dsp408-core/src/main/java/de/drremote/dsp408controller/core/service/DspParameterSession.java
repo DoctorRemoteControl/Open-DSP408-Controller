@@ -304,7 +304,7 @@ public final class DspParameterSession {
 
     void loadPreset(int presetIndex) throws IOException {
         requireConnectedSession();
-        sendAcknowledged(DspProtocol.loadPreset(presetIndex));
+        sendAcknowledged(DspProtocol.loadPreset(presetIndex, catalog.deviceVersion()));
         boolean v0104 = catalog.firmwareRecognized() && "DSP408 V0104".equals(catalog.deviceVersion());
         if (v0104 || catalog.library().hasFirFeatures()) {
             guard.run(state::clearCachedBlocks);

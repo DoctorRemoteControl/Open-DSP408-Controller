@@ -1,7 +1,6 @@
 package de.drremote.dsp408controller.core.service;
 
 import java.io.IOException;
-import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CancellationException;
@@ -61,32 +60,18 @@ final class DspMatrixCommands {
             if (!Double.isFinite(db) || db < -60 || db > 0) {
                 throw new IllegalArgumentException("Compact matrix crosspoint gain must be within -60..0 dB");
             }
-            return controller.writeCompactMatrix(output, new CompactMatrix.Edit(input, editorV105GainRaw(db)));
+            return controller.writeCompactMatrix(output, new CompactMatrix.Edit(input, DspCodecRegistry.matrixGainToRaw(db)));
         }
 
-		double clamped = Math.max(-60.0, Math.min(0.0, db));
-		byte[] payload;
-		double cachedDb = clamped;
+		int raw = DspCodecRegistry.matrixGainToRaw(db);
+		byte[] payload = DspProtocol.buildMatrixCrosspointGainRaw(output, input, raw);
+		double cachedDb = DspCodecRegistry.gain().rawToDouble(raw);
 		DspClient client = client();
-		if ("DSP408 V0104".equals(controller.deviceVersion())) {
-			int raw = editorV105GainRaw(clamped);
-			payload = DspProtocol.buildMatrixCrosspointGainRaw(output, input, raw);
-			cachedDb = DspCodecRegistry.gain().rawToDouble(raw);
-		} else {
-			payload = DspProtocol.buildMatrixCrosspointGain(output, input, clamped);
-		}
 		if (!client.sendPayload(payload)) {
 			throw new CancellationException("DSP matrix gain write was superseded before transmission");
 		}
 		state.markMatrixCrosspointGain(output, input, cachedDb);
 		return payload;
-	}
-
-	private static int editorV105GainRaw(double db) {
-		// The editor truncates tenths, then uses signed integer division below -20 dB.
-		int tenths = BigDecimal.valueOf(db).movePointRight(1).intValue();
-		int position = tenths < -200 ? (tenths + 200) / 5 - 200 : tenths;
-		return position + 280;
 	}
 
     private boolean isCompactMatrix() {

@@ -523,15 +523,15 @@ public final class DspClient implements Closeable {
     }
 
     public void readPresetName(int presetIndex) throws IOException {
-		sessionCommands.readPresetName(presetIndex);
+		sessionCommands.readPresetName(presetIndex, handshakeDeviceVersion);
     }
 
     public void loadPreset(int presetIndex) throws IOException {
-		sessionCommands.loadPreset(presetIndex);
+		sessionCommands.loadPreset(presetIndex, handshakeDeviceVersion);
     }
 
     public void loadPreset(String slotLabel) throws IOException {
-		sessionCommands.loadPreset(slotLabel);
+		loadPreset(DspProtocol.parsePresetSlot(slotLabel, handshakeDeviceVersion));
     }
 
     /** Returns the addressed V0104 active slot in the load selector's zero-to-twenty range. */
@@ -549,16 +549,16 @@ public final class DspClient implements Closeable {
     }
 
     public void storePreset(int presetIndex) throws IOException {
-		sessionCommands.storePreset(presetIndex);
+		sessionCommands.storePreset(presetIndex, handshakeDeviceVersion);
     }
 
     public void storePreset(String slotLabel) throws IOException {
-		sessionCommands.storePreset(slotLabel);
+		storePreset(DspProtocol.parsePresetSlot(slotLabel, handshakeDeviceVersion));
     }
 
     /** Stores a V0104 user preset and returns the name from its occupied directory entry. */
     public String storeDsp408PresetAndReadName(int userSlot, String name) throws IOException {
-		byte[] selection = DspProtocol.storePreset(userSlot);
+		byte[] selection = DspProtocol.storePreset(userSlot, handshakeDeviceVersion);
 		commandDispatcher.request(DspProtocol.buildPresetName(name));
 		commandDispatcher.request(selection);
 		commandDispatcher.completePresetStore();
@@ -568,7 +568,7 @@ public final class DspClient implements Closeable {
 		if (availability[4 + directoryIndex] != (byte) 0xFF) {
 			return null;
 		}
-		byte[] reply = commandDispatcher.request(DspProtocol.readPresetName(directoryIndex));
+		byte[] reply = commandDispatcher.request(DspProtocol.readPresetName(directoryIndex, handshakeDeviceVersion));
 		return DspProtocol.presetNameResponseName(reply);
     }
 
@@ -592,9 +592,9 @@ public final class DspClient implements Closeable {
         if (availability[4 + directoryIndex] != (byte) 0xFF) {
             return null;
         }
-        byte[] reply = commandDispatcher.requestFirPreset(DspProtocol.readPresetName(directoryIndex), current);
+        byte[] reply = commandDispatcher.requestFirPreset(DspProtocol.readPresetName(directoryIndex, handshakeDeviceVersion), current);
         String storedName = DspProtocol.presetNameResponseName(reply);
-        if (!name.trim().equals(storedName)) {
+        if (!name.stripTrailing().equals(storedName)) {
             return storedName;
         }
         byte[] blockZero = commandDispatcher.requestFirPreset(DspProtocol.readParameterBlock(0), current);

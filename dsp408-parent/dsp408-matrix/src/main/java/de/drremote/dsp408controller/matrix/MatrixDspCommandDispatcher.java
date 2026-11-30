@@ -69,7 +69,7 @@ final class MatrixDspCommandDispatcher {
                 yield "Login PIN sent.";
             }
             case "loadpreset" -> loadPreset(service, args);
-            case "readpresetname" -> json(service.readPresetName(intArg(args, 0, "Usage: !dsp readpresetname <0..19>")));
+            case "readpresetname" -> json(service.readPresetName(intArg(args, 0, "Usage: !dsp readpresetname <directory index> (V0104 0..19, FIR408 0..18)")));
             case "meters" -> json(service.requestRuntimeMeters());
             case "meterstate", "meterscached" -> json(service.getMeters());
             case "meter" -> json(service.getMeter(arg(args, 0, "Usage: !dsp meter <channel>")));
@@ -169,7 +169,7 @@ final class MatrixDspCommandDispatcher {
     }
 
     private String loadPreset(DspService service, String[] args) throws Exception {
-        String slot = arg(args, 0, "Usage: !dsp loadpreset <F00|U01..U19|0..19>");
+        String slot = arg(args, 0, "Usage: !dsp loadpreset <slot or index> (DSP408 V0104 F00..U20, FIR408 V0113P F00..U19)");
         if (slot.matches("\\d+")) {
             return json(service.loadPreset(Integer.parseInt(slot)));
         }
@@ -184,7 +184,7 @@ final class MatrixDspCommandDispatcher {
                 Connection: connect, disconnect, reconnect, connected
                 State: state, status, channels, get <channel>, deviceinfo
                 Meters: meters (read DSP), meterstate (cached), meter <channel> (cached)
-                Device: login <1234>, loadpreset <F00|U01..U19|0..19>, readpresetname <0..19>
+                Device: login <1234>, loadpreset <slot or index> (DSP408 V0104 F00..U20, FIR408 V0113P F00..U19), readpresetname <directory index> (V0104 0..19, FIR408 0..18)
                 Blocks: blocks, readblock <hex>, showblock <hex>, scanblocks, refresh
                 Channel: gain <channel> <db>, mute <channel>, unmute <channel>, name <channel> <name>, phase <channel> <0|180>, delay <channel> <ms>, delayunit <ms|m|ft>
                 Matrix routing: route <out> <in>, xgain <out> <in> <db>

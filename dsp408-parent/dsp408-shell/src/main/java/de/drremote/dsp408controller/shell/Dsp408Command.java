@@ -186,9 +186,8 @@ public final class Dsp408Command {
                   dsp408:deviceinfo
                   dsp408:info
                   dsp408:login <1234>
-                  dsp408:loadpreset <F00|U01..U19>
-                  dsp408:loadpreset <0..19>
-                  dsp408:readpresetname <0..19>
+                  dsp408:loadpreset <slot or index> (DSP408 V0104 F00..U20, FIR408 V0113P F00..U19)
+                  dsp408:readpresetname <directory index> (V0104 0..19, FIR408 0..18)
                   dsp408:meters                  (read DSP now)
                   dsp408:meterstate              (cached meters)
                   dsp408:meter <channel>          (cached channel meter)
@@ -418,7 +417,7 @@ public final class Dsp408Command {
     }
 
     public Object loadpreset(String... args) throws Exception {
-        requireArgs(args, 1, "Usage: dsp408:loadpreset <F00|U01..U19|0..19>");
+        requireArgs(args, 1, "Usage: dsp408:loadpreset <slot or index> (DSP408 V0104 F00..U20, FIR408 V0113P F00..U19)");
         if (args[0].matches("\\d+")) {
             return service.loadPreset(Integer.parseInt(args[0]));
         }
@@ -426,7 +425,7 @@ public final class Dsp408Command {
     }
 
     public Object readpresetname(String... args) throws Exception {
-        requireArgs(args, 1, "Usage: dsp408:readpresetname <0..19>");
+        requireArgs(args, 1, "Usage: dsp408:readpresetname <directory index> (V0104 0..19, FIR408 0..18)");
         return service.readPresetName(Integer.parseInt(args[0]));
     }
 
@@ -775,7 +774,7 @@ public final class Dsp408Command {
                 yield "Login PIN sent.";
             }
             case "loadpreset" -> loadPreset(target, args);
-            case "readpresetname" -> target.readPresetName(parseInt(requiredArg(args, 0, "Usage: dsp408:dsp <id> readpresetname <0..19>")));
+            case "readpresetname" -> target.readPresetName(parseInt(requiredArg(args, 0, "Usage: dsp408:dsp <id> readpresetname <directory index> (V0104 0..19, FIR408 0..18)")));
             case "meters" -> target.requestRuntimeMeters();
             case "meterstate", "meterscached" -> target.getMeters();
             case "meter" -> target.getMeter(requiredArg(args, 0, "Usage: dsp408:dsp <id> meter <channel>"));
@@ -848,7 +847,7 @@ public final class Dsp408Command {
     }
 
     private Object loadPreset(DspService target, String[] args) throws Exception {
-        String slot = requiredArg(args, 0, "Usage: dsp408:dsp <id> loadpreset <F00|U01..U19|0..19>");
+        String slot = requiredArg(args, 0, "Usage: dsp408:dsp <id> loadpreset <slot or index> (DSP408 V0104 F00..U20, FIR408 V0113P F00..U19)");
         if (slot.matches("\\d+")) {
             return target.loadPreset(Integer.parseInt(slot));
         }

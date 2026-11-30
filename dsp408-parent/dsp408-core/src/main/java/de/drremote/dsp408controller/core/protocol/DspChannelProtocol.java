@@ -124,7 +124,7 @@ final class DspChannelProtocol {
 	}
 
 	static byte[] buildMatrixCrosspointGain(DspChannel output, DspChannel input, double db) {
-		int raw = DspCodecRegistry.gain().doubleToRaw(Math.max(-60.0, Math.min(0.0, db)));
+		int raw = DspCodecRegistry.matrixGainToRaw(db);
 		return buildMatrixCrosspointGainRaw(output, input, raw);
 	}
 

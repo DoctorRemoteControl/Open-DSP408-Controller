@@ -31,7 +31,7 @@ final class DspSessionCommands {
 
 		int lastPresetIndex = firDevice ? 0x12 : 0x13;
 		for (int presetIndex = 0; presetIndex <= lastPresetIndex; presetIndex++) {
-			readPresetName(presetIndex);
+			send(DspProtocol.readPresetName(presetIndex));
 		}
 
 		if (firDevice) {
@@ -57,28 +57,20 @@ final class DspSessionCommands {
 		send(DspProtocol.readParameterBlock(blockIndex));
 	}
 
-	void readPresetName(int presetIndex) throws IOException {
-		send(DspProtocol.readPresetName(presetIndex));
+	void readPresetName(int presetIndex, String firmware) throws IOException {
+		send(DspProtocol.readPresetName(presetIndex, firmware));
 	}
 
-	void loadPreset(int presetIndex) throws IOException {
-		send(DspProtocol.loadPreset(presetIndex));
-	}
-
-	void loadPreset(String slotLabel) throws IOException {
-		send(DspProtocol.loadPreset(slotLabel));
+	void loadPreset(int presetIndex, String firmware) throws IOException {
+		send(DspProtocol.loadPreset(presetIndex, firmware));
 	}
 
 	void setPresetName(String name) throws IOException {
 		send(DspProtocol.buildPresetName(name));
 	}
 
-	void storePreset(int presetIndex) throws IOException {
-		send(DspProtocol.storePreset(presetIndex));
-	}
-
-	void storePreset(String slotLabel) throws IOException {
-		send(DspProtocol.storePreset(slotLabel));
+	void storePreset(int presetIndex, String firmware) throws IOException {
+		send(DspProtocol.storePreset(presetIndex, firmware));
 	}
 
 	void login(String pin) throws IOException {

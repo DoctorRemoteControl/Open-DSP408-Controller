@@ -314,7 +314,9 @@ curl -X POST http://localhost:8181/api/v1/dsps/main/channels/out2/gain \
 
 In the LAN browser, **Device settings → Configuration** exports the full parameter-block snapshot on
 DSP408 V0104 or FIR408 V0113P. Under **Presets**, LAN connections also support native recall
-(F00 or U01–U19) and storage (U01–U19, printable ASCII name up to 14 bytes).
+of F00 and native user slots. DSP408 V0104 has U01–U20 and FIR408 V0113P has U01–U19.
+Each user slot accepts a printable ASCII name of up to 14 bytes, including leading spaces.
+The V0104 editor lists U20 for storage. Captured successful stores cover U01 and U19.
 Loading and overwriting require confirmation. The browser sends the reviewed
 control-state ETag with each operation. A stale revision returns HTTP 412.
 

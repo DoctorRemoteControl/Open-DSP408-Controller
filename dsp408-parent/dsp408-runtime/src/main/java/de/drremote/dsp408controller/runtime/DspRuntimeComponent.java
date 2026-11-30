@@ -683,7 +683,7 @@ public final class DspRuntimeComponent implements DspService {
 
     @Override
     public synchronized RawTxDto loadPresetConditional(String slot, String etag) throws Exception {
-        return presets.load(DspProtocol.parsePresetSlot(slot),
+        return presets.load(DspProtocol.parsePresetSlot(slot, controller.deviceVersion()),
                 () -> admitSettingsEdit(etag));
     }
 

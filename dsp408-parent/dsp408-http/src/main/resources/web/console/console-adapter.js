@@ -25,6 +25,7 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     resume();
   }
   const getFirmware=()=>session.capabilities?.deviceVersion;
+  const presetSlots=()=>getFirmware()==='DSP408 V0104'?[...slots,'U20']:slots;
   const scope=()=>JSON.stringify([session.deviceId,session.instanceId,getFirmware(),session.selectedDevice?.ip,
     session.selectedDevice?.port,session.selectedDevice?.usbDevice]);
   const version=()=>Number.isSafeInteger(session.revision)?String(session.revision+1):undefined;
@@ -117,7 +118,7 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     write_channels['--set-name']=!readOnly&&session.capabilities?.channelNameWritable?[...inputs(),...outputs()]:[];
     for(const [op,ids] of Object.entries(processing.writeChannels()))write_channels['--set-'+op]=readOnly?[]:ids;
     return {firmware:getFirmware(),write_channels, preset_write:!readOnly&&session.capabilities?.nativePresetWritable===true,
-      preset_slots:slots, ...operations()};
+      preset_slots:presetSlots(), ...operations()};
   }
   function statusRow(c) {
     const phase=fieldView(c,'phase').value;
@@ -241,7 +242,7 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     }
     if(op==='preset-recall'||op==='preset-store'){
       const store=op==='preset-store';
-      if(!slots.includes(b.value)||(store&&b.value==='F00'))throw new Error('Invalid preset slot.');
+      if(!presetSlots().includes(b.value)||(store&&b.value==='F00'))throw new Error('Invalid preset slot.');
       const args=store?{slot:b.value,name:b.arg1}:{slot:b.value};
       const reply=await session.conditionalEdit('/preset/'+(store?'store':'load'),args,captured);
       if(store?reply.confirmedFromDevice!==true||reply.slot!==b.value||reply.confirmedName!==b.arg1:!(reply.payloadLength>0))throw new Error('Preset command could not be confirmed.');

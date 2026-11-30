@@ -240,7 +240,7 @@ final class DspRuntimeDtoMapper {
                     output.index(),
                     routedInputs,
                     crosspoints,
-                    compact && row != null ? row.routeMask() : null,
+                    matrix.routeMask(),
                     compact ? row != null && row.valid() && controller.supportsCompactMatrixLan(output) : null
             );
         }

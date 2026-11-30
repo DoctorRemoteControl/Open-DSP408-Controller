@@ -152,8 +152,11 @@ export function createProcessing(s,current){
   function project(kind,id,row){
     const channel=physical(id);
     if(kind==='crossover')return {channel,hp:filter(row.highPass),lp:filter(row.lowPass)};
-    if(kind==='matrix')return {channel,inputs:row.crosspoints.map(p=>({channel:physical(p.inputId),
-      gain_db:p.gainDb,enabled:row.routeMask==null&&!p.gainConfirmedFromDevice?null:row.routedInputIds.includes(p.inputId)}))};
+    if(kind==='matrix'){
+      const routesKnown=row.routeMask!=null||row.routedInputIds.length>0;
+      return {channel,inputs:row.crosspoints.map(p=>({channel:physical(p.inputId),gain_db:p.gainDb,
+        enabled:routesKnown?row.routedInputIds.includes(p.inputId):null}))};
+    }
     if(kind==='peq')return {channel,global_bypass:row.globalBypass,bands:row.bands.map(b=>({
       band:b.bandIndex,type:types[b.filterType],q:b.q,frequency_hz:b.frequencyHz,gain_db:b.gainDb,bypass:b.bypass}))};
     return {channel,frequency_hz:row.frequencyHz,type:row.typeRaw,threshold_db:row.thresholdDb,attack_ms:row.attackMs,release_ms:row.releaseMs,

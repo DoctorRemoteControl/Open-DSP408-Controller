@@ -452,7 +452,10 @@ public final class DspLibraryLoader {
             throw new DspLibraryException("Expected object for matrix routing read map");
         }
 
-        int byteWidth = "u16le_input_mask".equals(read.path("type").asText()) ? 2 : 1;
+        int byteWidth = switch (read.path("type").asText()) {
+            case "u16le_input_mask", "input_mask_u16le" -> 2;
+            default -> 1;
+        };
         Map<DspChannel, MatrixRouteLocation> result = new HashMap<>();
         mapNode.fields().forEachRemaining(entry -> {
             DspChannel output = DspChannel.parse(entry.getKey());

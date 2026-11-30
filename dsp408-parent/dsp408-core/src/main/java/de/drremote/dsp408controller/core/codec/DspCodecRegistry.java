@@ -1,5 +1,6 @@
 package de.drremote.dsp408controller.core.codec;
 
+import java.math.BigDecimal;
 import java.util.Locale;
 
 public final class DspCodecRegistry {
@@ -189,6 +190,13 @@ public final class DspCodecRegistry {
 
     public static double clampDelayMs(double value) {
         return clamp(value, 0.0, 680.0);
+    }
+
+    /** Matrix faders in both editors truncate tenths and use half-decibel steps below -20 dB. */
+    public static int matrixGainToRaw(double db) {
+        int tenths = BigDecimal.valueOf(clamp(db, -60, 0)).movePointRight(1).intValue();
+        int position = tenths < -200 ? (tenths + 200) / 5 - 200 : tenths;
+        return position + 280;
     }
 
     public static double rawToDynamicsTimeMs(int raw) {

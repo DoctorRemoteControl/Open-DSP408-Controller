@@ -129,27 +129,19 @@ final class DspSessionProtocol {
 		return new byte[]{0x00, 0x01, 0x02, CMD_READ_PARAMETER_BLOCK, (byte) blockIndex};
 	}
 
-	static byte[] readPresetName(int presetIndex) {
-		checkPresetIndex(presetIndex);
+	static byte[] readPresetName(int presetIndex, String firmware) {
+		checkPresetIndex(presetIndex, 0, "FIR408 V0113P".equals(firmware) ? 18 : 19);
 		return new byte[]{0x00, 0x01, 0x02, CMD_READ_PRESET_NAME, (byte) presetIndex};
 	}
 
-	static byte[] loadPreset(int presetIndex) {
-		checkPresetIndex(presetIndex);
+	static byte[] loadPreset(int presetIndex, String firmware) {
+		checkPresetIndex(presetIndex, 0, lastUserSlot(firmware));
 		return new byte[]{0x00, 0x01, 0x02, CMD_PRESET_LOAD, (byte) presetIndex};
 	}
 
-	static byte[] loadPreset(String slotLabel) {
-		return loadPreset(parsePresetSlot(slotLabel));
-	}
-
-	static byte[] storePreset(int presetIndex) {
-		checkUserPresetIndex(presetIndex);
+	static byte[] storePreset(int presetIndex, String firmware) {
+		checkPresetIndex(presetIndex, 1, lastUserSlot(firmware));
 		return new byte[]{0x00, 0x01, 0x02, CMD_PRESET_STORE, (byte) presetIndex};
-	}
-
-	static byte[] storePreset(String slotLabel) {
-		return storePreset(parsePresetSlot(slotLabel));
 	}
 
 	static byte[] buildPresetName(String name) {
@@ -192,7 +184,7 @@ final class DspSessionProtocol {
 		return new String(payload, 5, end - 5, StandardCharsets.US_ASCII);
 	}
 
-	static int parsePresetSlot(String slotLabel) {
+	static int parsePresetSlot(String slotLabel, String firmware) {
 		if (slotLabel == null || slotLabel.isBlank()) {
 			throw new IllegalArgumentException("Preset slot is required");
 		}
@@ -203,12 +195,10 @@ final class DspSessionProtocol {
 		}
 		if (normalized.matches("U\\d{2}")) {
 			int userIndex = Integer.parseInt(normalized.substring(1));
-			if (userIndex < 1 || userIndex > 19) {
-				throw new IllegalArgumentException("User preset must be U01..U19");
-			}
+			checkPresetIndex(userIndex, 1, lastUserSlot(firmware));
 			return userIndex;
 		}
-		throw new IllegalArgumentException("Preset slot must be F00 or U01..U19");
+		throw new IllegalArgumentException("Preset slot must be F00 or U01..U" + lastUserSlot(firmware));
 	}
 
 	static byte[] login(String pin) {
@@ -266,15 +256,13 @@ final class DspSessionProtocol {
 				.replace(" ", "");
 	}
 
-	private static void checkPresetIndex(int presetIndex) {
-		if (presetIndex < 0 || presetIndex > 19) {
-			throw new IllegalArgumentException("Preset index must be in range 0..19");
-		}
+	private static int lastUserSlot(String firmware) {
+		return "DSP408 V0104".equals(firmware) ? 20 : 19;
 	}
 
-	private static void checkUserPresetIndex(int presetIndex) {
-		if (presetIndex < 1 || presetIndex > 19) {
-			throw new IllegalArgumentException("Writable preset index must be in range 1..19");
+	private static void checkPresetIndex(int presetIndex, int first, int last) {
+		if (presetIndex < first || presetIndex > last) {
+			throw new IllegalArgumentException("Preset index must be in range " + first + ".." + last);
 		}
 	}
 
@@ -282,15 +270,15 @@ final class DspSessionProtocol {
 		if (name == null || name.isBlank()) {
 			throw new IllegalArgumentException("Preset name is required");
 		}
-		String trimmed = name.trim();
-		if (trimmed.length() > 14) {
-			throw new IllegalArgumentException("Preset name must contain at most 14 ASCII characters");
-		}
-		for (int index = 0; index < trimmed.length(); index++) {
-			char value = trimmed.charAt(index);
+		for (int index = 0; index < name.length(); index++) {
+			char value = name.charAt(index);
 			if (value < 0x20 || value > 0x7E) {
 				throw new IllegalArgumentException("Preset name must contain printable ASCII characters only");
 			}
+		}
+		String trimmed = name.stripTrailing();
+		if (trimmed.length() > 14) {
+			throw new IllegalArgumentException("Preset name must contain at most 14 ASCII characters");
 		}
 		return trimmed.getBytes(StandardCharsets.US_ASCII);
 	}

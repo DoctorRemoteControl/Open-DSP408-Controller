@@ -66,14 +66,14 @@ final class DspAdministrationPostHandler {
                     ? dsp.loadPresetConditional(requestParser.requireString(body, "slot"), condition)
                     : index == null
                     ? dsp.loadPreset(requestParser.requireString(body, "slot"))
-                    : dsp.loadPreset(requestParser.toInt(index)));
+                    : dsp.loadPreset(requestParser.requirePresetIndex(body)));
             return true;
         }
 
         if (path.equals("/preset/store")) {
             Map<String, Object> body = requestParser.readJsonBody(request);
             String slot = requestParser.requireString(body, "slot");
-            String name = requestParser.requireString(body, "name");
+            String name = requestParser.requireText(body, "name");
             String condition = DspParameterPostHandler.condition(request);
             responses.writeJson(response, 200, condition == null ? dsp.storePreset(slot, name)
                     : dsp.storePresetConditional(slot, name, condition));
@@ -82,7 +82,7 @@ final class DspAdministrationPostHandler {
 
         if (path.equals("/preset/name/read")) {
             Map<String, Object> body = requestParser.readJsonBody(request);
-            responses.writeJson(response, 200, dsp.readPresetName(requestParser.requireInt(body, "index")));
+            responses.writeJson(response, 200, dsp.readPresetName(requestParser.requirePresetIndex(body)));
             return true;
         }
 

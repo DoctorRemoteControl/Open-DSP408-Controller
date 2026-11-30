@@ -48,7 +48,9 @@ public final class MatrixRoutingBlockDecoder implements BlockDecoder {
             boolean word = location.byteWidth() == 2;
             if (word) {
                 raw |= (data[offset + 1] & 0xFF) << 8;
-            } else if ((raw & ~INPUT_MASK) != 0) {
+            }
+            if ((!word || library.hasFirFeatures()) && (raw & ~INPUT_MASK) != 0) {
+                state.markMatrixRoutes(output, null);
                 if (log != null) {
                     log.accept(String.format(
                             Locale.ROOT,

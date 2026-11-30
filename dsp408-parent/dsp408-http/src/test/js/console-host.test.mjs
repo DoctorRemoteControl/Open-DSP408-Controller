@@ -110,6 +110,34 @@ test('linked EQ, crossovers and matrix changes check the selected native row bef
   await host.request('limiters-json');await post('limiter',{value:'-3',arg1:'2',arg2:'120',arg3:'4'});
   assert.equal(d.dynamics.out6.limiter.kneeDb,4);
 });
+test('matrix routing remains readable independently of the stored gain',async t=>{
+  const {api,host}=await setup(t);
+  const d=api.devices.main;
+  d.firmware='DSP408 V0104';
+  const row={id:'out1',routedInputIds:['ina'],routeMask:null,crosspoints:[
+    {inputId:'ina',gainDb:null,gainConfirmedFromDevice:false},{inputId:'inb',gainDb:0,gainConfirmedFromDevice:true}]};
+  d.matrix={out1:row};
+  await host.describe();
+  const inputs=async()=>(await host.request('matrix-json',{query:{channel:'Out1'}})).outputs[0].inputs;
+  assert.deepEqual(await inputs(),[{channel:'InA',gain_db:null,enabled:true},{channel:'InB',gain_db:0,enabled:false}]);
+  row.routedInputIds=[];
+  assert.deepEqual((await inputs()).map(p=>p.enabled),[null,null]);
+  row.routeMask=0;
+  assert.deepEqual((await inputs()).map(p=>p.enabled),[false,false]);
+});
+
+test('only classic DSP408 offers and accepts native user slot U20',async t=>{
+  const {api,host}=await setup(t);
+  const store=()=>host.request('preset-store',{method:'POST',body:{value:'U20',arg1:' Hall'}});
+  await host.describe();await host.request('status');
+  assert.equal((await host.request('capabilities')).preset_slots.at(-1),'U19');
+  await assert.rejects(store());
+  api.devices.main.firmware='DSP408 V0104';
+  await host.describe();await host.request('status');
+  assert.equal((await host.request('capabilities')).preset_slots.at(-1),'U20');
+  assert.equal((await store()).outcome,'verified');
+  assert.deepEqual(api.posts().at(-1).body,{slot:'U20',name:' Hall'});
+});
 test('rename and preset use conditional requests and reject wrong or stale slot intent',async t=>{
   const {api,host}=await setup(t);await host.describe();await host.request('status');
   const post=(op,body)=>host.request(op,{method:'POST',body});
