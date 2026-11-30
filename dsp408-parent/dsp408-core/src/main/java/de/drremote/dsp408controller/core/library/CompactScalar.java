@@ -49,7 +49,7 @@ public enum CompactScalar {
         return switch (this) {
             case GAIN -> DspCodecRegistry.gain().doubleToRaw((Double) normalized);
             case MUTE -> (Boolean) normalized ? 1 : 0;
-            case DELAY -> (int) (((Number) requested).doubleValue() * 96.0);
+            case DELAY -> DspCodecRegistry.delayMs().doubleToRaw(((Number) requested).doubleValue());
         };
     }
 

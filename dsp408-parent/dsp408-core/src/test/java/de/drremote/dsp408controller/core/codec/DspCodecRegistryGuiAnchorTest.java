@@ -55,7 +55,18 @@ class DspCodecRegistryGuiAnchorTest {
     }
 
     @Test
-    void estimatesV0104QAndPreservesSelectorRounding() {
+    void delayTruncatesPartialTicksAndCanResubmitEveryStoredValue() {
+        var delay = DspCodecRegistry.delayMs();
+        assertEquals(96, delay.doubleToRaw(1.01));
+        assertEquals(4, delay.doubleToRaw(0.05208333333333333));
+        assertEquals(5, delay.doubleToRaw(5.0 / 96.0));
+        for (int raw = 0; raw <= 65280; raw++) {
+            assertEquals(raw, delay.doubleToRaw(delay.rawToDouble(raw)));
+        }
+    }
+
+    @Test
+    void displaysV0104QAndPreservesSelectorRounding() {
         var codecs = DspLibraryLoader.loadDefault().filterCodecs("DSP408 V0104");
         var frequency = codecs.frequency();
         assertEquals(26.583349, frequency.rawToDouble(13), 1e-6);
@@ -69,17 +80,19 @@ class DspCodecRegistryGuiAnchorTest {
 
         var q = codecs.q();
         assertEquals(.40, q.rawToDouble(0));
-        assertEquals(128.0 / Math.pow(1.0596, 79), q.rawToDouble(21), 1e-12);
+        assertEquals(1.3, q.rawToDouble(21));
+        assertEquals(13.5, q.rawToDouble(61));
+        assertEquals(14.0, q.rawToDouble(62));
         assertEquals(128.0, q.rawToDouble(100));
         assertEquals(22, q.doubleToRaw(1.360087734441116));
         assertEquals(21, q.doubleToRaw(1.360087734436392));
         for (int raw = 0; raw <= 100; raw++) {
-            assertEquals(Math.max(0.4, 128.0 / Math.pow(1.0596, 100 - raw)), q.rawToDouble(raw), 1e-12);
+            assertEquals(raw, q.doubleToRaw(q.rawToDouble(raw)));
         }
     }
 
     @Test
-    void estimatesFir408QAndPreservesSelectorRounding() {
+    void displaysFir408QAndPreservesSelectorRounding() {
         var fir = DspLibraryLoader.loadFir408();
         var codecs = fir.filterCodecs("FIR408 V0113P");
         var frequency = codecs.frequency();
@@ -94,12 +107,14 @@ class DspCodecRegistryGuiAnchorTest {
 
         var q = codecs.q();
         assertEquals(0.4, q.rawToDouble(0));
-        assertEquals(128.0 / Math.pow(1.0596, 79), q.rawToDouble(21), 1e-12);
+        assertEquals(1.3, q.rawToDouble(21));
+        assertEquals(13.5, q.rawToDouble(61));
+        assertEquals(14.0, q.rawToDouble(62));
         assertEquals(128.0, q.rawToDouble(100));
         assertEquals(21, q.doubleToRaw(1.30));
         assertEquals(35, q.doubleToRaw(2.90));
         for (int raw = 0; raw <= 100; raw++) {
-            assertEquals(Math.max(0.4, 128.0 / Math.pow(1.0596, 100 - raw)), q.rawToDouble(raw), 1e-12);
+            assertEquals(raw, q.doubleToRaw(q.rawToDouble(raw)));
         }
 
         assertSame(DspCodecRegistry.legacyFilters(), fir.filterCodecs("FIR408 V0112P"));

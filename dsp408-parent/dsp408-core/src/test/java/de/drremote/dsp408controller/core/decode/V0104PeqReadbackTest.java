@@ -32,7 +32,7 @@ class V0104PeqReadbackTest {
         assertEquals(PeqFilterType.LOW_PASS_6, first.filterType());
         assertEquals(PeqFilterType.HIGH_PASS_6, peer.outputBand(2).filterType());
         assertEquals(1000.0, first.frequencyHz());
-        assertEquals(1.3212833102830261, first.q(), 1e-12);
+        assertEquals(1.3, first.q(), 1e-12);
         assertEquals(21, first.rawQ());
         assertEquals("blocks:0C@04 raw=21", first.lastQUpdateSource());
         assertTrue(first.typeConfirmedFromDevice());
@@ -108,7 +108,7 @@ class V0104PeqReadbackTest {
         assertEquals(1.0, band.gainDb());
         assertFalse(band.gainConfirmedFromDevice());
         assertEquals(1000.0, band.frequencyHz());
-        assertEquals(1.3212833102830261, band.q(), 1e-12);
+        assertEquals(1.3, band.q(), 1e-12);
         assertEquals(PeqFilterType.HIGH_PASS_12, band.filterType());
 
         next[2] = 101;

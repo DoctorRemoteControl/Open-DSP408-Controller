@@ -27,6 +27,14 @@ class DspProtocolFirPayloadTest {
     }
 
     @Test
+    void firCutoffsUseTheEditorFrequencyScaleAtASelectorBoundary() {
+        byte[] payload = DspProtocol.buildFirGenerator(DspChannel.OUT_1, FirFilterType.BAND_PASS,
+                FirWindowFunction.HAMMING, 1011.62, 1011.6194, 512);
+        assertEquals(171, Byte.toUnsignedInt(payload[7]));
+        assertEquals(170, Byte.toUnsignedInt(payload[9]));
+    }
+
+    @Test
     void encodesTheOriginalEditorsFirWindowNames() {
         List<String> editorNames = List.of("RECT", "BARTLETT", "HANNING", "HAMMING", "BLACKMAN",
                 "SINE", "SINC", "NUTTALL", "KAISER", "BLACK-NU", "HARRIS");

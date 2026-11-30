@@ -87,7 +87,7 @@ final class DspDynamicsCommands {
                 DspCodecRegistry.dynamicsTimeMsToRaw(state.releaseMs(), 10.0, 3000.0),
                 (int) Math.round(state.kneeDb()),
                 DspCodecRegistry.dynamicsThresholdDbToRaw(state.thresholdDb(), -90.0, 20.0),
-                DspCodecRegistry.peqFrequency().doubleToRaw(state.frequencyHz()),
+                controller.filterCodecs().frequency().doubleToRaw(state.frequencyHz()),
                 state.typeContextRaw(),
                 state.typeRaw()
         ));

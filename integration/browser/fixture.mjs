@@ -261,7 +261,7 @@ export async function fixture() {
      state.operations.push({deviceId:id,...body,key,ifMatch:req.headers['if-match']});
      const parameter=capabilities(id,d).channels.find(c=>c.id===body.channelId).parameters.find(p=>p.name===body.parameter);
      const normalized=body.parameter==='gain'?gainValueAt(body.value,parameter):
-      body.parameter==='delay'?Math.round(body.value*96)/96:body.value;
+      body.parameter==='delay'?Math.trunc(body.value*96)/96:body.value;
      const uncertain=state.writeMode==='uncertain';const status=uncertain?'UNCERTAIN':body.verify?'VERIFIED':'ACKNOWLEDGED';
      if(!uncertain){channel[fields[body.parameter]]=normalized;channel[confirmed[body.parameter]]=body.verify;}
      if(!d.compactScalars)d.cache='STALE';

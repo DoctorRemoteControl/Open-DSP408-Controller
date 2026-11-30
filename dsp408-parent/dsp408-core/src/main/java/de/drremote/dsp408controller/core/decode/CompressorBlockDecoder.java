@@ -3,6 +3,7 @@ package de.drremote.dsp408controller.core.decode;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import java.util.function.Consumer;
 
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
@@ -17,17 +18,19 @@ public final class CompressorBlockDecoder implements BlockDecoder {
     private final DspLibrary library;
 
     private final BooleanSupplier outputReadEnabled;
+    private final Supplier<String> deviceVersion;
 
     public CompressorBlockDecoder(DspState state, Consumer<String> log, DspLibrary library) {
-        this(state, log, library, () -> true);
+        this(state, log, library, () -> true, () -> null);
     }
 
     CompressorBlockDecoder(DspState state, Consumer<String> log, DspLibrary library,
-                           BooleanSupplier outputReadEnabled) {
+                           BooleanSupplier outputReadEnabled, Supplier<String> deviceVersion) {
         this.state = state;
         this.log = log;
         this.library = library;
         this.outputReadEnabled = outputReadEnabled;
+        this.deviceVersion = deviceVersion;
     }
 
     @Override
@@ -78,7 +81,7 @@ public final class CompressorBlockDecoder implements BlockDecoder {
             if (frequencyRaw == null || typeContextRaw == null || typeRaw == null) {
                 continue;
             }
-            double frequencyHz = DspCodecRegistry.peqFrequency().rawToDouble(frequencyRaw);
+            double frequencyHz = library.filterCodecs(deviceVersion.get()).frequency().rawToDouble(frequencyRaw);
             String typeLabel = library.inputCompressorTypeName(typeRaw);
             if (typeLabel == null) {
                 typeLabel = "raw=" + typeRaw;

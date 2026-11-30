@@ -8,7 +8,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
 
-import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
 import de.drremote.dsp408controller.core.library.DspLibrary;
 import de.drremote.dsp408controller.core.library.DspWriteCapabilities.Operation;
 import de.drremote.dsp408controller.core.net.DspClient;
@@ -68,12 +67,10 @@ final class DspFirCommands {
 		requireOutput(output);
 		verify(Operation.FIR_GENERATOR, output, "FIR generator");
 
-		double normalizedHighPass = normalizeFrequency(highPassFrequencyHz);
-		double normalizedLowPass = normalizeFrequency(lowPassFrequencyHz);
 		int normalizedTaps = DspProtocol.firTapRawToCount(DspProtocol.firTapCountToRaw(taps));
 		DspClient target = client();
 		synchronized (firWriteLock) {
-			target.setFirGenerator(output, type, window, normalizedHighPass, normalizedLowPass, normalizedTaps);
+			target.setFirGenerator(output, type, window, highPassFrequencyHz, lowPassFrequencyHz, normalizedTaps);
 		}
 	}
 
@@ -217,11 +214,6 @@ final class DspFirCommands {
 
 	private void verify(Operation operation, DspChannel channel, String label) {
 		writeVerifier.require(operation, channel, label);
-	}
-
-	private static double normalizeFrequency(double frequencyHz) {
-		return DspCodecRegistry.peqFrequency()
-				.rawToDouble(DspCodecRegistry.peqFrequency().doubleToRaw(frequencyHz));
 	}
 
 	private static void requireOutput(DspChannel channel) {

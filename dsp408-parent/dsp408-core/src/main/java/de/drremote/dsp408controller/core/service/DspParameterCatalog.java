@@ -107,8 +107,7 @@ public final class DspParameterCatalog {
             throw new IllegalArgumentException(parameter.id() + " must be finite and within [" + minimum + ", " + maximum + "]");
         }
         var codec = parameter == DspParameter.GAIN ? DspCodecRegistry.gain() : DspCodecRegistry.delayMs();
-        int raw = parameter == DspParameter.DELAY && ("DSP408 V0104".equals(deviceVersion) || compactScalarLanProfile())
-                ? (int) (numeric * 96.0) : codec.doubleToRaw(numeric);
+        int raw = codec.doubleToRaw(numeric);
         return codec.rawToDouble(raw);
     }
 

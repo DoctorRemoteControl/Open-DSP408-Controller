@@ -53,7 +53,7 @@ public final class DspPayloadRouter {
                 new OutputPeqBlockDecoder(state, log, library, deviceVersion),
                 new MatrixRoutingBlockDecoder(state, log, library),
                 new MatrixCrosspointGainBlockDecoder(state, log, library),
-                new CompressorBlockDecoder(state, log, library, () -> "DSP408 V0104".equals(deviceVersion.get())),
+                new CompressorBlockDecoder(state, log, library, () -> "DSP408 V0104".equals(deviceVersion.get()), deviceVersion),
                 new LimiterBlockDecoder(state, log, library),
                 new TestToneBlockDecoder(state, log, library, () -> "DSP408 V0104".equals(deviceVersion.get()))
         );

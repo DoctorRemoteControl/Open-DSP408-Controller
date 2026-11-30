@@ -153,7 +153,7 @@ final class DspDynamicsCommands {
 				DspCodecRegistry.dynamicsTimeMsToRaw(normalizedReleaseMs, 10.0, 3000.0),
 				normalizedKneeDb,
 				DspCodecRegistry.dynamicsThresholdDbToRaw(normalizedThresholdDb, -90.0, 20.0),
-				DspCodecRegistry.peqFrequency().doubleToRaw(existing.frequencyHz()),
+				controller.filterCodecs().frequency().doubleToRaw(existing.frequencyHz()),
 				existing.typeContextRaw(),
 				existing.typeRaw()
 		);

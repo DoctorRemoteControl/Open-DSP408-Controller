@@ -186,7 +186,7 @@ public final class DspLibraryLoader {
                 required(frequency, "reference_raw").intValue(),
                 required(frequency, "reference_hz").doubleValue(),
                 required(frequency, "exponent_base").doubleValue(),
-                q.path("display_estimate").path("minimum").asDouble(0.4),
+                q.path("gui_range").path(0).asDouble(0.4),
                 required(inverse, "maximum_selector").intValue(),
                 required(inverse, "maximum_q").doubleValue(),
                 required(inverse, "exponent_base").doubleValue()
@@ -209,7 +209,7 @@ public final class DspLibraryLoader {
                 required(frequency, "reference_raw").intValue(),
                 required(frequency, "reference_hz").doubleValue(),
                 required(frequency, "exponential_base").doubleValue(),
-                q.path("display_estimate").path("minimum").asDouble(0.4),
+                q.path("gui_range").path(0).asDouble(0.4),
                 required(qEntry, "reference_raw").intValue(),
                 required(qEntry, "reference_q").doubleValue(),
                 required(qEntry, "exponential_base").doubleValue()

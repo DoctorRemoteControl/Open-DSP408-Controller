@@ -95,8 +95,9 @@ public final class DspCodecRegistry {
         @Override
         public int doubleToRaw(double value) {
             double ms = clamp(value, 0.0, MAX_MS);
-            int raw = (int) Math.round(ms * 96.0);
-            return Math.max(0, Math.min(RAW_MAX, raw));
+            int raw = (int) (ms * 96.0);
+            // Multiplication can round a sub-tick value up to the next integer.
+            return ms < raw / 96.0 ? raw - 1 : raw;
         }
     };
 
@@ -114,15 +115,19 @@ public final class DspCodecRegistry {
 
     public record FilterCodecs(ValueCodec frequency, ValueCodec q) {}
 
-    private static final ValueCodec V0104_CROSSOVER_FREQUENCY = editorFrequencyCodec(170, 1000, 1.023373891996775);
+    private static final ValueCodec EDITOR_FREQUENCY = editorFrequencyCodec(170, 1000, 1.023373891996775);
     private static final FilterCodecs LEGACY_FILTERS = new FilterCodecs(PEQ_FREQUENCY, PEQ_Q);
 
     public static FilterCodecs legacyFilters() {
         return LEGACY_FILTERS;
     }
 
+    public static ValueCodec editorFrequency() {
+        return EDITOR_FREQUENCY;
+    }
+
     public static ValueCodec v0104CrossoverFrequency() {
-        return V0104_CROSSOVER_FREQUENCY;
+        return EDITOR_FREQUENCY;
     }
 
     private static ValueCodec editorFrequencyCodec(int frequencyReferenceRaw, double frequencyReferenceHz,
@@ -157,7 +162,9 @@ public final class DspCodecRegistry {
             @Override
             public double rawToDouble(int raw) {
                 int selector = Math.clamp(raw, 0, MAX_RAW);
-                return Math.max(minimumQ, referenceQ / Math.pow(qBase, qReferenceRaw - selector));
+                int scale = selector <= 20 ? 100 : selector <= 61 ? 10 : 1;
+                double q = Math.pow(2.0, (selector - 16) / 12.0);
+                return Math.round(q * scale) / (double) scale;
             }
 
             @Override

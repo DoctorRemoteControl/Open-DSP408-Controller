@@ -51,7 +51,8 @@ final class DspChannelCommands {
 	void setDelay(DspChannel channel, double ms) throws IOException {
 		double clamped = DspCodecRegistry.clampDelayMs(ms);
 		client().setDelay(channel, clamped);
-		state.markDelay(channel, clamped, "tx");
+		var codec = DspCodecRegistry.delayMs();
+		state.markDelay(channel, codec.rawToDouble(codec.doubleToRaw(clamped)), "tx");
 	}
 
 	void setDelayUnit(int unitRaw) throws IOException {

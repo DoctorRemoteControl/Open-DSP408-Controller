@@ -298,14 +298,14 @@ class DspParameterWritesTest {
             ack(output);
             assertControl(read(input), 0x34, 11, 80);
             ack(output);
-            assertControl(read(input), 0x38, 11, 97);
+            assertControl(read(input), 0x38, 11, 96);
             ack(output);
         })) {
             assertEquals(-20.5, (Double) peer.writer().write(
                     new ParameterWriteRequestDto("Out8", "gain", -20.26, false)).normalizedValue(), 1e-9);
             assertEquals(-20.0, (Double) peer.writer().write(
                     new ParameterWriteRequestDto("Out8", "gain", -19.96, false)).normalizedValue(), 1e-9);
-            assertEquals(97.0 / 96.0, (Double) peer.writer().write(
+            assertEquals(1.0, (Double) peer.writer().write(
                     new ParameterWriteRequestDto("Out8", "delay", 1.007, false)).normalizedValue(), 1e-9);
             peer.awaitScript();
         }

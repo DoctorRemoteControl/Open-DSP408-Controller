@@ -52,8 +52,8 @@ final class DspFirProtocol {
             throw new IllegalArgumentException("FIR window is required");
         }
 
-        int highPassRaw = DspCodecRegistry.peqFrequency().doubleToRaw(highPassFrequencyHz);
-        int lowPassRaw = DspCodecRegistry.peqFrequency().doubleToRaw(lowPassFrequencyHz);
+        int highPassRaw = DspCodecRegistry.editorFrequency().doubleToRaw(highPassFrequencyHz);
+        int lowPassRaw = DspCodecRegistry.editorFrequency().doubleToRaw(lowPassFrequencyHz);
         int tapsRaw = tapCountToRaw(taps);
 
         return new byte[]{

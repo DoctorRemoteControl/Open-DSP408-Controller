@@ -115,8 +115,9 @@ These checks verify the stored state.
 
 The v1.12 form resource establishes Bartlett (`0x01`) and Hanning (`0x02`).
 The Controller accepts both names and keeps the earlier aliases. On FIR408
-V0113P it estimates the displayed PEQ Q from the read selector. Writes use
-the selector and the existing conversion for entered Q values.
+V0113P it displays the nominal PEQ Q for each of the 101 selectors.
+Text entry uses the editor’s logarithmic inverse. Every displayed Q selects
+its original raw value when entered again.
 
 See the [FIR408 catalog audit in DSP408 Raider](https://github.com/DoctorRemoteControl/DSP408-Raider/blob/main/docs/FIR408-LIBRARY-AUDIT.md)
 for catalog evidence and firmware limits.

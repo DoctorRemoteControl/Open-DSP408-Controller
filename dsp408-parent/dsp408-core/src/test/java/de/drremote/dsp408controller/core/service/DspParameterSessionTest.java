@@ -774,7 +774,7 @@ class DspParameterSessionTest {
             var outputPeq = controller.state().outputPeq(DspChannel.OUT_1).band(1);
             for (var band : List.of(inputPeq, outputPeq)) {
                 assertEquals(1000.0, band.frequencyHz());
-                assertEquals(1.3212833102830261, band.q(), 1e-12);
+                assertEquals(1.3, band.q(), 1e-12);
                 assertEquals(21, band.rawQ());
                 assertTrue(band.qConfirmedFromDevice());
                 assertTrue(band.bypass());
@@ -818,10 +818,10 @@ class DspParameterSessionTest {
             var inputPeq = controller.state().inputPeq(DspChannel.IN_A).band(8);
             var outputPeq = controller.state().outputPeq(DspChannel.OUT_1).band(1);
             assertEquals(1000.0, inputPeq.frequencyHz());
-            assertEquals(1.3212833102830261, inputPeq.q(), 1e-12);
+            assertEquals(1.3, inputPeq.q(), 1e-12);
             assertEquals(21, inputPeq.rawQ());
             assertEquals(1000.0, outputPeq.frequencyHz());
-            assertEquals(1.3212833102830261, outputPeq.q(), 1e-12);
+            assertEquals(1.3, outputPeq.q(), 1e-12);
             assertEquals(21, outputPeq.rawQ());
             assertTrue(inputPeq.bypass());
 
@@ -831,12 +831,12 @@ class DspParameterSessionTest {
             controller.setOutputPeqQ(DspChannel.OUT_1, 1, 1.30);
             controller.setOutputPeqQRaw(DspChannel.OUT_1, 1, 0x15);
             assertEquals(2000.0, outputPeq.frequencyHz(), 1e-10);
-            assertEquals(1.3212833102830261, outputPeq.q(), 1e-12);
+            assertEquals(1.3, outputPeq.q(), 1e-12);
             assertFalse(outputPeq.qConfirmedFromDevice());
 
             controller.scanParameterBlocks(List.of(0x0C));
             assertEquals(2000.0, outputPeq.frequencyHz(), 1e-10);
-            assertEquals(1.3212833102830261, outputPeq.q(), 1e-12);
+            assertEquals(1.3, outputPeq.q(), 1e-12);
             assertTrue(outputPeq.qConfirmedFromDevice());
         }
     }
