@@ -7,6 +7,10 @@ The server connects to the DSP by TCP or USB HID, depending on the firmware.
 The 4x4 Mini and 4x4 Mini Pro with V010 firmware connect by USB HID to the
 machine running the Controller.
 
+## Optional chat and MCP
+
+Open **Chat & MCP** on the connected console to pair an assistant running on the operator’s computer. It can read the device and prepare a crossover change for local review. Start the companion with `python3 assistant/service.py` in the shared UI checkout corresponding to this console’s pinned revision. The same checkout includes the MCP stdio entry point and Windows instructions in `docs/assistant.md`. [Shared UI and assistant setup](https://github.com/DoctorRemoteControl/dsp408-console-ui)
+
 ## Get started
 
 | If you want to… | Start here |

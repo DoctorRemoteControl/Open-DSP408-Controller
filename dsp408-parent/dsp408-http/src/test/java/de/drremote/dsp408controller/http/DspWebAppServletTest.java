@@ -24,6 +24,22 @@ class DspWebAppServletTest {
         assertTrue(capture.headers.get("Content-Security-Policy").contains("connect-src 'self'"));
         assertTrue(capture.headers.get("Content-Security-Policy").contains("frame-ancestors 'none'"));
     }
+    @Test void assistantConnectionsAreLimitedToLoopbackAndOneConfiguredHttpsOrigin() throws Exception {
+        DspWebAppServlet servlet = new DspWebAppServlet();
+        Capture local = new Capture();
+        servlet.doGet(request("/", null), local.response());
+        assertTrue(local.headers.get("Content-Security-Policy").contains("connect-src 'self' http://127.0.0.1:17840;"));
+
+        servlet.modified(Map.of("assistantOrigin", "https://assistant.lan:17840"));
+        Capture remote = new Capture();
+        servlet.doGet(request("/", null), remote.response());
+        assertTrue(remote.headers.get("Content-Security-Policy").contains("connect-src 'self' http://127.0.0.1:17840 https://assistant.lan:17840;"));
+        for (String invalid : List.of("http://assistant.lan", "https://x; script-src *", "https://*.lan",
+                "https://a@b", "https://assistant.lan/path", "https://assistant.lan:0")) {
+            assertThrows(IllegalArgumentException.class, () -> servlet.modified(Map.of("assistantOrigin", invalid)));
+        }
+    }
+
     @ParameterizedTest @ValueSource(strings={"/../pom.xml","/%2e%2e/pom.xml","/META-INF/MANIFEST.MF","//model.mjs","/unknown.mjs","/model.mjs/extra"})
     void unknownOrTraversingPathsNeverExposeResources(String path) throws Exception {
         Capture capture=new Capture();new DspWebAppServlet().doGet(request(path,null),capture.response());assertEquals(404,capture.status);
