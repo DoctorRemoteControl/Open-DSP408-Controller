@@ -83,7 +83,12 @@ test('switching a registered processor preserves the first connection and applie
   await page.locator('#open-presets').click();
   await page.locator('#open-presets[aria-current=page]').waitFor();
   await panel.getByRole('button',{name:'Read preset list'}).click();
-  await panel.getByLabel('Select preset').selectOption('U09');await panel.getByLabel('New preset name').fill('Hall');
+  const userSlot=panel.locator('.preset-slot[data-slot=U09]');
+  await userSlot.click();
+  assert.equal(await userSlot.getAttribute('data-availability'),'unknown');
+  assert.equal(await panel.getByLabel('Select preset').inputValue(),'U09');
+  assert.deepEqual(api.posts(),[]);
+  await panel.getByLabel('New preset name').fill('Hall');
   page.on('dialog',dialog=>dialog.accept());
   const write=page.waitForResponse(r=>r.url().endsWith('/second/preset/store'));
   await panel.getByRole('button',{name:'Save preset'}).click();
