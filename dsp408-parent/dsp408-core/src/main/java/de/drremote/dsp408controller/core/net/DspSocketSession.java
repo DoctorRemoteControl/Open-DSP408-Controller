@@ -236,7 +236,7 @@ final class DspSocketSession implements DspClientSession {
                         if (!isActive(connection)) {
                             continue;
                         }
-                        if (DspCommandPolicy.commandByte(frame.payload()) == 0xBE) {
+                        if (DspProtocol.isControllerUnitReply(payload) && DspCommandPolicy.commandByte(payload) == 0xBE) {
                             connection.readyMarkerReceived = true;
                             connection.sessionReady.countDown();
                         }

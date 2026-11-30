@@ -1308,6 +1308,7 @@ public final class DspController {
 	}
 
 	private void routePayload(byte[] payload) {
+        if (!DspProtocol.isControllerUnitReply(payload)) return;
 		if (isMiniUsb() || client != null && client.miniUsbVersion() != null) {
 			if (startupReady && MiniUsbProfile.matchesMeter(payload)) {
 				MiniUsbReadback.publishMeters(state, payload);

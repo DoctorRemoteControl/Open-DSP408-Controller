@@ -51,6 +51,13 @@ class DspControllerLifecycleTest {
                     System.arraycopy(name, 0, device, 4, name.length);
                     write(output, device);
                     assertEquals(0x2C, DspFrameCodec.readFrame(input).payload()[3]);
+                    // A second unit's identity must not replace the selected model in the state cache.
+                    byte[] foreignName = "FIR408 V0113P".getBytes(StandardCharsets.US_ASCII);
+                    byte[] foreign = java.util.Arrays.copyOf(device, 4 + foreignName.length);
+                    foreign[0] = (byte) 254;
+                    foreign[2] = (byte) (1 + foreignName.length);
+                    System.arraycopy(foreignName, 0, foreign, 4, foreignName.length);
+                    write(output, foreign);
                     write(output, new byte[]{1, 0, 1, 0x2C});
                     assertEquals(-1, input.read(), "No DSP408 startup may run on the compact models");
                 } catch (IOException error) {

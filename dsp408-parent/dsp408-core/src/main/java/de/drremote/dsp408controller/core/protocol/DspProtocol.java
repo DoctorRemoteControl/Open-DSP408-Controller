@@ -1,7 +1,6 @@
 package de.drremote.dsp408controller.core.protocol;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.List;
 
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
@@ -57,8 +56,14 @@ public final class DspProtocol {
 		return DspSessionProtocol.isRuntimeMeterRequest(payload);
     }
 
+    /** The configured controller sends all managed operations to unit 1. */
+    public static boolean isControllerUnitReply(byte[] payload) {
+        return payload != null && payload.length >= 4 && payload[0] == 1 && payload[1] == 0;
+    }
+
     public static boolean isAck(byte[] payload) {
-        return Arrays.equals(payload, ACK);
+        return payload != null && payload.length == 4 && payload[0] != 0 && payload[0] != (byte) 255
+                && payload[1] == 0 && payload[2] == 1 && payload[3] == 1;
     }
 
     public static boolean isHandshakeInitReply(byte[] payload) {

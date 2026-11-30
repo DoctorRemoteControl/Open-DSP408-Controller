@@ -953,12 +953,33 @@ class DspParameterWritesTest {
     }
 
     @Test
+    void firStoreStopsBeforeFlashWhenTheDetailedNameAckIdentifiesAnotherActiveSlot() throws Exception {
+        var hex = HexFormat.of();
+        try (Peer peer = new Peer("FIR408 V0113P", (socket, input, output) -> {
+            byte[] name = read(input).payload();
+            assertEquals(0x26, name[3]);
+            byte[] extendedAck = hex.parseHex("0100100102" + hex.formatHex(name, 4, 18));
+            send(output, extendedAck);
+            assertArrayEquals(hex.parseHex("00010114"), read(input).payload());
+            send(output, hex.parseHex("0100021401"));
+            assertNoRequest(socket, input, output);
+        })) {
+            var error = assertThrows(IllegalStateException.class,
+                    () -> presetManager(peer.controller).store("U19", "Room"));
+            assertTrue(error.getMessage().contains("active slot"), error::getMessage);
+            peer.awaitScript();
+        }
+    }
+
+    @Test
     void firStoreConfirmsOccupiedU19AfterTheDelayedFlashAck() throws Exception {
         var hex = HexFormat.of();
         try (Peer peer = new Peer("FIR408 V0113P", (socket, input, output) -> {
             assertArrayEquals(hex.parseHex("00010f262075736572313920202020202020"), read(input).payload());
             send(output, hex.parseHex("01001001142075736572313920202020202020"));
             send(output, hex.parseHex("01001001012075736572313920202020202020"));
+            assertArrayEquals(hex.parseHex("00010114"), read(input).payload());
+            send(output, hex.parseHex("0100021401"));
             assertArrayEquals(hex.parseHex("0001022113"), read(input).payload());
             Thread.sleep(8_100);
             ack(output);

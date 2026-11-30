@@ -338,10 +338,16 @@ class DspParameterSessionTest {
             write(output, reply);
             if (!afterWrite) assertThrows(java.net.SocketTimeoutException.class, () -> read(input));
         })) {
-            DspController controller = peer.connect();
+            var log = new java.util.concurrent.CopyOnWriteArrayList<String>();
+            DspController controller = new DspController();
+            peer.connect(controller, log::add);
             IOException failure = assertThrows(IOException.class, () ->
                     controller.setCrossoverHighPass(DspChannel.OUT_1, 1000.0, CrossoverSlope.LR_24, false));
-            assertTrue(failure.getMessage().contains("addressed 50-byte parameter block"));
+            if ("short".equals(malformed)) {
+                assertTrue(failure.getMessage().contains("addressed 50-byte parameter block"), failure::getMessage);
+            } else {
+                assertTrue(log.stream().anyMatch(line -> line.contains("Ignoring unrelated DSP frame")), log::toString);
+            }
         }
     }
 

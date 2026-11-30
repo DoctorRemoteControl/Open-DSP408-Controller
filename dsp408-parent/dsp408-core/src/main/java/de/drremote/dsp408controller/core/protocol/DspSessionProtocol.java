@@ -66,7 +66,7 @@ final class DspSessionProtocol {
 
 	static boolean isKeepAliveRequest(byte[] payload) {
 		return payload != null
-				&& payload.length == 4
+				&& payload.length == 4 && payload[0] == 0 && payload[1] == 1 && payload[2] == 1
 				&& (payload[3] & 0xFF) == CMD_KEEPALIVE;
 	}
 
@@ -159,7 +159,7 @@ final class DspSessionProtocol {
 	static boolean isPresetNameResponse(byte[] payload) {
 		return payload != null
 				&& payload.length == 19
-				&& payload[0] == 0x01
+				&& payload[0] != 0 && payload[0] != (byte) 255
 				&& payload[1] == 0x00
 				&& payload[2] == 0x10
 				&& payload[3] == CMD_READ_PRESET_NAME

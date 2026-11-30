@@ -38,6 +38,8 @@ final class DspCommandPolicy {
 	}
 
 	static String coalesceKey(byte[] payload) {
+        // Only managed unit-1 traffic shares the controller's coalescing lane.
+        if (payload == null || payload.length < 4 || payload[0] != 0 || payload[1] != 1) return null;
 		if (DspProtocol.isRuntimeMeterRequest(payload)) {
 			return "meter";
 		}
@@ -89,7 +91,10 @@ final class DspCommandPolicy {
 	}
 
 	static boolean responseMatches(byte[] request, byte[] response, boolean capturesResponse) {
-		if (request == null || response == null) {
+        if (request == null || request.length < 4 || response == null || response.length < 4) return false;
+        // A broadcast does not identify an individual responder. Keep raw discovery separate.
+        if (request[0] == 0 && request[1] != 0 && request[1] != (byte) 255
+                && (request[1] != response[0] || request[0] != response[1])) {
 			return false;
 		}
 		int requestCommand = commandByte(request);
@@ -113,7 +118,8 @@ final class DspCommandPolicy {
 	}
 
 	static boolean firPresetResponseMatches(byte[] request, byte[] response) {
-		if (response == null) return false;
+		if (request == null || response == null || request.length < 4 || response.length < 4
+                || request[0] != response[1] || request[1] != response[0]) return false;
 		int responseCommand = commandByte(response);
 		return switch (commandByte(request)) {
 			case 0x14 -> responseCommand == 0x14 && fullReplyMatches(request, response, 5)

@@ -13,6 +13,29 @@ import de.drremote.dsp408controller.core.protocol.DspProtocol;
 
 class DspClientResponsePolicyTest {
     @Test
+    void rawRequestsToAnotherUnitUseItsOwnAckAndCannotSupersedeManagedWrites() {
+        byte[] mute = DspProtocol.buildMute(0, true);
+        mute[1] = (byte) 254;
+        assertFalse(DspCommandPolicy.responseMatches(mute, DspProtocol.ACK));
+        assertTrue(DspCommandPolicy.responseMatches(mute, new byte[]{(byte) 254, 0, 1, 1}));
+        assertNull(DspCommandPolicy.coalesceKey(mute));
+        assertFalse(DspProtocol.isKeepAliveRequest(new byte[]{0, (byte) 254, 1, 0x12}));
+    }
+
+    @Test
+    void unrelatedIndividualSourcesAndEchoesCannotCompleteAnAddressedReadOrWrite() {
+        for (int command : new int[]{0x10, 0x13, 0x14, 0x22, 0x2C, 0x40, 0x27, 0x35}) {
+            byte[] request = {0, 1, 2, (byte) command, 4};
+            int responseCommand = command == 0x27 ? 0x24 : command == 0x35 ? 1 : command;
+            byte[] reply = {(byte) 254, 0, 2, (byte) responseCommand, 4};
+            assertFalse(DspCommandPolicy.responseMatches(request, reply), "foreign reply for " + command);
+            reply[0] = 0;
+            reply[1] = 1;
+            assertFalse(DspCommandPolicy.responseMatches(request, reply), "echo for " + command);
+        }
+    }
+
+    @Test
     void acceptsAckForMuteAndRejectsAnUnrelatedMeterReply() {
         byte[] mute = DspProtocol.buildMute(3, true);
 

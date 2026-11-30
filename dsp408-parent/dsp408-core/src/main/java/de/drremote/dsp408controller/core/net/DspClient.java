@@ -100,7 +100,9 @@ public final class DspClient implements Closeable {
                         return;
                     }
                     String version = DspProtocol.handshakeDeviceVersion(payload);
-                    if (version != null && miniUsbVersion == null) handshakeDeviceVersion = version;
+                    if (version != null && miniUsbVersion == null && DspProtocol.isControllerUnitReply(payload)) {
+                        handshakeDeviceVersion = version;
+                    }
                     commandDispatcher.signalResponse(payload);
                 }
             }
@@ -582,7 +584,14 @@ public final class DspClient implements Closeable {
         BooleanSupplier current = () -> generation == connectionGeneration && sessionCurrent.getAsBoolean();
         byte[] selection = DspProtocol.storePreset(userSlot);
         byte[] namePayload = DspProtocol.buildPresetName(name);
-        commandDispatcher.requestFirPreset(namePayload, current);
+        byte[] nameReply = commandDispatcher.requestFirPreset(namePayload, current);
+        if (nameReply.length == 19) {
+            // The detailed name ACK identifies the active slot before the 0x21 store selects its destination.
+            byte[] status = commandDispatcher.requestFirPreset(DspProtocol.startupStatusRequest(), current);
+            if (nameReply[4] != status[4]) {
+                throw new IllegalStateException("FIR408 preset name acknowledgement identifies a different active slot");
+            }
+        }
         // The dispatcher allows ten seconds for the flash ACK and sends 0x21 once.
         commandDispatcher.requestFirPreset(selection, current);
         commandDispatcher.requestFirPreset(DspProtocol.keepAlive(), current);
