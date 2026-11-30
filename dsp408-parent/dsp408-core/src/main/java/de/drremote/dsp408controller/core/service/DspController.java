@@ -225,6 +225,11 @@ public final class DspController {
 		return isMiniUsb() || library.meterLayout().channelMappingConfirmed();
 	}
 
+    public boolean editorMeterChannelMappingConfirmed(DspChannel channel) {
+        var slot = library.meterLayout().slot(channel);
+        return slot != null && slot.editorMappingConfirmed();
+    }
+
 	public boolean meterLevelCalibrationConfirmed() {
 		if (isMiniUsb()) return false;
 		var layout = library.meterLayout();

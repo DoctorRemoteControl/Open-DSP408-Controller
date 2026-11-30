@@ -444,7 +444,9 @@ mantissa byte of the v1.05 editor's Float32 amplitude. `levelDb` and
 Invalid amplitudes produce a null level. Physical calibration on this model
 remains open. FIR408 V0113P `levelDb` is calibrated against the internal
 1 kHz sine with a `-60 dB` floor. Its `editorLevelDb` reports the original
-editor scale. FIR408 V0115P uses the editor scale for both fields, with
+editor scale. The editor's per-channel slot assignments are reported as
+`editorChannelMappingConfirmed`. Independent mapping evidence is reported
+as `channelMappingConfirmed`. FIR408 V0115P uses the editor scale for both fields, with
 `-140 dB` for zero or the silence marker. Its clip boundaries come from
 firmware emulation. Server Auto-Limit requires a profile with confirmed
 physical meter calibration.

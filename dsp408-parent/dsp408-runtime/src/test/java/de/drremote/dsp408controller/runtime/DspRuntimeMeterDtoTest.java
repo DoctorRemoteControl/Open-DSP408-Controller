@@ -32,6 +32,8 @@ class DspRuntimeMeterDtoTest {
 
         MeterDto meter = runtime.getMeter("ina");
         assertEquals(-60.0, meter.levelDb());
+        assertFalse(meter.channelMappingConfirmed());
+        assertTrue(meter.editorChannelMappingConfirmed());
         assertNull(meter.editorLevelDb());
         assertEquals(0xFF7F, meter.rawValue());
         assertEquals(0x22, meter.aux());

@@ -169,6 +169,22 @@ test('unknown fields and stale/unmapped meters render as unknown rather than zer
  assert.equal(meterReading(envelope,'out8',1500).value,-12);assert.equal(meterReading(envelope,'out8',6000).fresh,false);
  envelope.meters.channels[0].channelMappingConfirmed=false;assert.equal(meterReading(envelope,'out8',1500).value,null);
 });
+test('FIR editor mapping shows the editor level without asserting physical mapping',()=>{
+ const output={id:'out8',levelDb:4,editorLevelDb:-12,levelConfirmedFromDevice:true,
+  channelMappingConfirmed:false,editorChannelMappingConfirmed:true,levelCalibrationConfirmed:true};
+ const envelope={connected:true,deviceVersion:'FIR408 V0113P',
+  meters:{observedAtEpochMs:1000,rawPayloadConfirmedFromDevice:true,channels:[output]}};
+ const reading=meterReading(envelope,'out8',1500);
+ assert.equal(reading.value,-12);
+ assert.equal(reading.editorScale,true);
+ assert.equal(reading.fresh,true);
+ assert.equal(meterReading(envelope,'out8',4000).fresh,false);
+ output.editorChannelMappingConfirmed=false;
+ assert.equal(meterReading(envelope,'out8',1500).value,null);
+ output.editorChannelMappingConfirmed=true;
+ output.editorLevelDb=null;
+ assert.equal(meterReading(envelope,'out8',1500).value,null);
+});
 test('V0104 shows firmware-derived clip and panel LIMIT on the editor scale',()=>{
  const output={id:'out8',levelDb:-31.875,levelConfirmedFromDevice:true,channelMappingConfirmed:true,
   levelCalibrationConfirmed:false,limiterActive:true,limiterConfirmedFromDevice:true,limiterMappingConfirmed:true,

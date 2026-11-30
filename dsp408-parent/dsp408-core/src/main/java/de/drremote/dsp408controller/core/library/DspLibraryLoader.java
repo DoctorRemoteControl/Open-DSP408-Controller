@@ -1326,7 +1326,10 @@ public final class DspLibraryLoader {
             int start = parseOffsetRangeStart(range);
             int width = parseOffsetRangeWidth(range);
 
-            slots.add(new MeterSlotLocation(slotIndex, channel, start, width));
+            String status = slotNode.path("status").asText();
+            boolean editorMappingConfirmed = status.startsWith("confirmed_in_editor_")
+                    && evidenceStatusConfirmed(status);
+            slots.add(new MeterSlotLocation(slotIndex, channel, start, width, editorMappingConfirmed));
         }
 
         int responseLengthBytes = read.path("response_length_bytes_observed").asInt(42);

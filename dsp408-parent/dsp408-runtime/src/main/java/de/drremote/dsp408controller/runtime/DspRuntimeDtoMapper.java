@@ -536,7 +536,8 @@ final class DspRuntimeDtoMapper {
                 limiter == null ? null : limiter.lastRuntimeUpdateSource(),
                 meter.lastClipUpdateSource(),
                 flags == null ? null : outputDynamics(channel, flags),
-                editorLevelDb
+                editorLevelDb,
+                controller.editorMeterChannelMappingConfirmed(channel)
         );
     }
 

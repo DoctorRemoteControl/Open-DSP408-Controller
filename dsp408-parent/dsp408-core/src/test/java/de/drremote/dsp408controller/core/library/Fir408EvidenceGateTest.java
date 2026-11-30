@@ -49,6 +49,9 @@ class Fir408EvidenceGateTest {
 
         MeterLayout meters = library.meterLayout();
         assertFalse(meters.channelMappingConfirmed());
+        for (DspChannel channel : DspChannel.values()) {
+            assertTrue(meters.slot(channel).editorMappingConfirmed(), channel.displayName());
+        }
         assertTrue(meters.levelCalibrationConfirmed());
         assertTrue(meters.limiterMappingConfirmed());
         assertEquals(16176.0, meters.clipThresholdRaw());

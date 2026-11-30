@@ -68,7 +68,8 @@ export function meterReading(envelope, id, now=Date.now()) {
   const hasEditorLevel=numeric(value?.editorLevelDb);
   const editorScale=hasEditorLevel||classicEditorScale;
   const levelDb=hasEditorLevel?value.editorLevelDb:value?.levelDb;
-  const known=value?.levelConfirmedFromDevice===true && value?.channelMappingConfirmed===true
+  const mapped=value?.channelMappingConfirmed===true||(hasEditorLevel&&value?.editorChannelMappingConfirmed===true);
+  const known=value?.levelConfirmedFromDevice===true && mapped
     && (value.levelCalibrationConfirmed===true||editorScale) && numeric(levelDb);
   const sampleFresh=freshMeterSample(envelope,now);
   const fresh=known&&sampleFresh;

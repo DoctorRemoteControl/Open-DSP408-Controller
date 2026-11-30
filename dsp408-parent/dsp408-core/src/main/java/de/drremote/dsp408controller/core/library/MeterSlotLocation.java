@@ -6,6 +6,10 @@ public record MeterSlotLocation(
         int slotIndex,
         DspChannel channel,
         int payloadOffset,
-        int widthBytes
+        int widthBytes,
+        boolean editorMappingConfirmed
 ) {
+    public MeterSlotLocation(int slotIndex, DspChannel channel, int payloadOffset, int widthBytes) {
+        this(slotIndex, channel, payloadOffset, widthBytes, false);
+    }
 }

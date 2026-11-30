@@ -21,7 +21,37 @@ public record MeterDto(String id,
                        String lastLimiterUpdateSource,
                        String lastClipUpdateSource,
                        OutputDynamicsMeterDto outputDynamics,
-                       Double editorLevelDb) {
+                       Double editorLevelDb,
+                       boolean editorChannelMappingConfirmed) {
+
+    public MeterDto(String id,
+                    String displayName,
+                    int index,
+                    Integer rawLowByte,
+                    Integer rawHighByte,
+                    Integer rawValue,
+                    Double levelDb,
+                    Integer aux,
+                    Boolean limiterActive,
+                    Boolean clipActive,
+                    boolean levelConfirmedFromDevice,
+                    boolean limiterConfirmedFromDevice,
+                    boolean clipDerivedFromDeviceMeter,
+                    boolean clipThresholdConfirmed,
+                    boolean channelMappingConfirmed,
+                    boolean levelCalibrationConfirmed,
+                    boolean limiterMappingConfirmed,
+                    String lastLevelUpdateSource,
+                    String lastLimiterUpdateSource,
+                    String lastClipUpdateSource,
+                    OutputDynamicsMeterDto outputDynamics,
+                    Double editorLevelDb) {
+        this(id, displayName, index, rawLowByte, rawHighByte, rawValue, levelDb, aux,
+                limiterActive, clipActive, levelConfirmedFromDevice, limiterConfirmedFromDevice,
+                clipDerivedFromDeviceMeter, clipThresholdConfirmed, channelMappingConfirmed,
+                levelCalibrationConfirmed, limiterMappingConfirmed, lastLevelUpdateSource,
+                lastLimiterUpdateSource, lastClipUpdateSource, outputDynamics, editorLevelDb, false);
+    }
 
     public MeterDto(String id,
                     String displayName,
