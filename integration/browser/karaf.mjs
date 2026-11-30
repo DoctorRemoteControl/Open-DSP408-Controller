@@ -16,9 +16,9 @@ try {
  await page.waitForFunction(()=>document.querySelector('#connection')?.dataset.state==='online',null,{timeout:15000});
  await channel.locator('.strip-disclosure').click();
  const gain=channel.locator('input[type=range]');
- const current=Number(await gain.inputValue());
- const target=current===-12.3?-12.4:-12.3;
- await gain.fill(String(target));
+ const currentPosition=Number(await gain.inputValue());
+ const [position,target]=currentPosition===157?[156,-12.4]:[157,-12.3];
+ await gain.fill(String(position));
  const started=performance.now();
  const [raw]=await Promise.all([
   page.waitForResponse(r=>r.url().endsWith('/writable/parameters/write')&&r.request().method()==='POST'),

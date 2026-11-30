@@ -21,20 +21,21 @@ async function cachedState() {
  return state;
 }
 const gainOf=state=>{const value=state.channels.find(channel=>channel.id==='out8')?.gainDb;assert.equal(typeof value,'number');return value;};
+function gainPosition(db) {return Math.round(db<=-20?(db+60)*2:(db+28)*10);}
 function assertGain(state,value) {assert.ok(Math.abs(gainOf(state)-value)<0.00001,`Expected cached gain ${value}, received ${gainOf(state)}`);}
 async function edit(page,value,event) {
  if(event==='change') {
    await page.locator('.channel[data-channel="Out8"] .apply').click();
    return;
  }
- await page.locator(gainSelector).evaluate((input,{value,event})=>{
-  input.value=String(value);input.dispatchEvent(new Event(event,{bubbles:true}));
- },{value,event});
+ await page.locator(gainSelector).evaluate((input,{position,event})=>{
+  input.valueAsNumber=position;input.dispatchEvent(new Event(event,{bubbles:true}));
+ },{position:gainPosition(value),event});
 }
 async function displayedGain(page,value) {
- await page.waitForFunction(({selector,value})=>{
-  const slider=document.querySelector(selector);return slider&&!slider.disabled&&Math.abs(Number(slider.value)-value)<0.00001;
- },{selector:gainSelector,value},{timeout:10000});
+ await page.waitForFunction(({selector,position})=>{
+  const slider=document.querySelector(selector);return slider&&!slider.disabled&&slider.valueAsNumber===position;
+ },{selector:gainSelector,position:gainPosition(value)},{timeout:10000});
 }
 async function ready(page) {
  await page.addInitScript(id=>sessionStorage.setItem('dsp408.selected-device',id),deviceId);
@@ -100,7 +101,7 @@ assert.ok(deviceId.length>0&&deviceId.length<=128,'A synthetic device ID is requ
  result.sequence={firstGain,secondGain,draftGain};
  await edit(desktop,firstGain,'input');await pause(250);
  assert.equal(result.controlPosts.length,0,'Gain preview stays local');
- assert.equal(await desktop.locator(gainSelector).inputValue(),String(firstGain));
+ assert.equal(await desktop.locator(gainSelector).inputValue(),String(gainPosition(firstGain)));
  await changeWithAck(desktop,'desktop',firstGain);
  assert.equal(result.controlPosts.length,1);
  await displayedGain(phone,firstGain);
@@ -111,7 +112,7 @@ assert.ok(deviceId.length>0&&deviceId.length<=128,'A synthetic device ID is requ
  await changeWithAck(phone,'phone',secondGain);assert.equal(result.controlPosts.length,2);
  await displayedGain(phone,secondGain);
  result.beforeConflict=await cachedState();assertGain(result.beforeConflict,secondGain);
- assert.equal(await desktop.locator(gainSelector).inputValue(),String(draftGain),'Remote update preserves the existing local preview');
+ assert.equal(await desktop.locator(gainSelector).inputValue(),String(gainPosition(draftGain)),'Remote update preserves the existing local preview');
  await edit(desktop,draftGain,'change');
  const feedback=desktop.locator('.channel[data-channel="Out8"] .feedback');
  await feedback.filter({hasText:/changed|unconfirmed/i}).waitFor();
