@@ -21,9 +21,12 @@ class DspPresetManagerTest {
     }
 
     @Test
-    void decodesNormalizedNameFromWritePayload() {
+    void preservesLeadingSpacesAndRemovesTrailingPresetPadding() {
         byte[] payload = DspProtocol.buildPresetName("  Main Setup  ");
 
-        assertEquals("Main Setup", DspPresetManager.decodeNamePayload(payload));
+        assertEquals("  Main Setup", DspPresetManager.decodeNamePayload(payload));
+        byte[] block = new byte[16];
+        System.arraycopy(payload, 4, block, 2, 14);
+        assertEquals("  Main Setup", DspPresetManager.decodeCurrentName(block));
     }
 }
