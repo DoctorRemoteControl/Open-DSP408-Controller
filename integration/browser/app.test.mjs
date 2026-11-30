@@ -25,6 +25,15 @@ function compact(api){
     bands:Array.from({length:c.index<2?8:9},(_,i)=>({bandIndex:i+1,frequencyHz:100*(i+1),q:1,gainDb:-1,
       filterType:'Peak',bypass:false}))}]));
 }
+test('the Java console paints its settings symbol under the same-origin image policy',async t=>{
+  const {page}=await visit(t);
+  await ready(page);
+  const settings=page.locator('#nav-diagnostics');
+  const gear=await settings.screenshot();
+  await settings.evaluate(button=>{button.dataset.icon='close';});
+  const close=await settings.screenshot();
+  assert.ok(!gear.equals(close),'The local icon sheet must paint distinct symbols');
+});
 test('normal Java URL displays the shared mixer and sends an explicitly submitted gain only to Out8',async t=>{
   const {api,page}=await visit(t,{setup(api){api.devices.main.channels.at(-1).storedName='Main R';}});
   await ready(page);

@@ -259,7 +259,7 @@ export async function fixture() {
    if(!path.startsWith('/app/')){res.writeHead(404);res.end();return;}
    const entry=path==='/app/'||path==='/app/index.html';
    const asset=entry?'console/index.html':path.slice(5);
-   if(!/^(?:console\/)?[a-z0-9-]+\.(?:m?js|css|json|html)$/.test(asset)){res.writeHead(404);res.end();return;}
+   if(!/^(?:console\/)?[a-z0-9-]+\.(?:m?js|css|json|html|svg)$/.test(asset)){res.writeHead(404);res.end();return;}
    let bytes=await readFile(new URL(asset,root));
    if(entry)bytes=bytes.toString().replace('<head>','<head><base href="./console/">')
        .replace('<body>', '<body data-console-host="true" data-read-only="'+(state.readOnly===true)+'">');
