@@ -175,7 +175,7 @@ public final class DspController {
                     action.run();
                     return true;
                 }
-            });
+            }, blocks -> publishRestrictedSettings(ClassicMeterOnlyProfile.forVersion(capturedVersion), blocks));
         }
     }
 
@@ -264,6 +264,25 @@ public final class DspController {
     public boolean supportsUsbProcessingWrites() {
         DspClient current = client;
         return current != null && current.supportsUsbProcessingWrites();
+    }
+
+    public boolean usesUsbConnection() {
+        DspClient current = client;
+        return current != null && current.usesUsb();
+    }
+
+    public boolean supportsUsbPresetDirectory() {
+        return usbPresetSlotCount() > 0;
+    }
+
+    public int usbPresetSlotCount() {
+        DspClient current = client;
+        return isConnected() && current != null ? current.usbPresetSlotCount() : 0;
+    }
+
+    public boolean supportsUsbPresetWrites() {
+        DspClient current = client;
+        return isConnected() && current != null && current.supportsUsbPresetWrites();
     }
 
     public boolean hasCompactDynamics() {
@@ -678,23 +697,8 @@ public final class DspController {
                 if (mini && (!isMiniUsb() || !MiniUsbReadback.publishConfiguration(state, meterSettings))) {
                     throw new IOException("Mini USB configuration readback is invalid");
                 }
-                if (meterOnly != null && !meterOnly.crossoverBlocks().isEmpty()) {
-                    CrossoverBlockDecoder.decodeCompact(state, meterOnly, meterSettings);
-                }
-                if (meterOnly == ClassicMeterOnlyProfile.DSP408_V0104P) {
-                    for (DspChannel channel : meterOnly.channels()) {
-                        var crossover = Dsp408V0104pSettings.crossover(meterSettings, channel);
-                        var dynamics = Dsp408V0104pSettings.dynamics(meterSettings, channel);
-                        if (crossover != null) {
-                            CrossoverBlockDecoder.publishCompact(state, channel, crossover, "DSP408 V0104P readback");
-                        }
-                        if (dynamics != null) {
-                            state.markStoredDynamics(channel, dynamics, library::compressorRatioName, "DSP408 V0104P readback");
-                        }
-                    }
-                }
+                if (meterOnly != null) publishRestrictedSettings(meterOnly, meterSettings);
                 if (compactScalars) DspParameterSession.publishCompactScalars(state, meterOnly, meterSettings);
-                if (!mini) meterOnlySettings = Map.copyOf(meterSettings);
                 startupReady = true;
             }
         } catch (IOException | RuntimeException error) {
@@ -710,6 +714,25 @@ public final class DspController {
             throw error;
         }
 	}
+
+    private void publishRestrictedSettings(ClassicMeterOnlyProfile profile, Map<Integer, byte[]> blocks) {
+        if (profile == null) return;
+        meterOnlySettings = Map.copyOf(blocks);
+        if (blocks.isEmpty()) return;
+        if (!profile.crossoverBlocks().isEmpty()) CrossoverBlockDecoder.decodeCompact(state, profile, blocks);
+        if (profile == ClassicMeterOnlyProfile.DSP408_V0104P) {
+            for (DspChannel channel : profile.channels()) {
+                var crossover = Dsp408V0104pSettings.crossover(blocks, channel);
+                var dynamics = Dsp408V0104pSettings.dynamics(blocks, channel);
+                if (crossover != null) {
+                    CrossoverBlockDecoder.publishCompact(state, channel, crossover, "DSP408 V0104P readback");
+                }
+                if (dynamics != null) {
+                    state.markStoredDynamics(channel, dynamics, library::compressorRatioName, "DSP408 V0104P readback");
+                }
+            }
+        }
+    }
 
     private void ensureCurrentClient(DspClient candidate) throws IOException {
         if (client != candidate || Thread.currentThread().isInterrupted()) {

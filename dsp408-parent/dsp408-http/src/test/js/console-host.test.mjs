@@ -148,6 +148,25 @@ test('rename and preset use conditional requests and reject wrong or stale slot 
   assert.equal((await post('preset-store',{value:'U09',arg1:'Hall'})).outcome,'verified');
   assert.equal((await host.request('dump')).dspId,'main');
 });
+test('USB presets use the reviewed directory, last Mini slot and a verified outcome',async t=>{
+  const {api,host}=await setup(t), d=api.devices.main;
+  d.firmware='4x4MINIPRO V010';d.transport='usb';d.cache='READ_ONLY';
+  d.nativePresetDirectory={firmware:d.firmware,active_slot:'U30',active_name:'Hall',
+    slots:Array.from({length:30},(_,i)=>({slot:'U'+String(i+1).padStart(2,'0'),
+      available:i===29,name:i===29?'Hall':'Default Preset'}))};
+  await host.describe();
+  assert.equal((await host.request('capabilities')).preset_slots.at(-1),'U30');
+  const directory=await host.request('presets-json');
+  assert.equal(directory.active_slot,'U30');
+  assert.equal(directory.slots.length,30);
+  const apply=body=>host.request('preset-recall',{method:'POST',body});
+  await assert.rejects(apply({value:'U30',arg1:'Hall'}));
+  await assert.rejects(apply({value:'U31',settings_version:directory.settings_version}));
+  const reply=await apply({value:'U30',arg1:'Hall',settings_version:directory.settings_version});
+  assert.equal(reply.outcome,'verified');
+  assert.deepEqual(api.posts().at(-1).body,{slot:'U30',previous_name:'Hall'});
+  assert.match(api.posts().at(-1).ifMatch,/fixture-main/);
+});
 test('tone source uses fresh readback and respects transport-specific editing limits',async t=>{
   const {api,host}=await setup(t);const d=api.devices.main;
   d.firmware='DSP408 V0104';d.testTone={sourceRaw:0,sineSelectorRaw:1,sineFrequenciesHz:[20,25,31.5],writable:true};

@@ -25,11 +25,12 @@ final class DspCommandQueue {
         }
     }
 
-    enum WriteRoute { STANDARD, USB_OUT8_GAIN, CHANNEL_LINK, USB_PROCESSING }
+    enum WriteRoute { STANDARD, USB_OUT8_GAIN, CHANNEL_LINK, USB_PROCESSING, USB_PRESET }
 
     static final class ResponseCapture {
         final boolean firPreset;
         final WriteRoute writeRoute;
+        final int usbPresetSlots;
         byte[] response;
 
         ResponseCapture(boolean firPreset) {
@@ -37,8 +38,13 @@ final class DspCommandQueue {
         }
 
         ResponseCapture(boolean firPreset, WriteRoute writeRoute) {
+            this(firPreset, writeRoute, 0);
+        }
+
+        ResponseCapture(boolean firPreset, WriteRoute writeRoute, int usbPresetSlots) {
             this.firPreset = firPreset;
             this.writeRoute = writeRoute;
+            this.usbPresetSlots = usbPresetSlots;
         }
     }
 
@@ -88,6 +94,10 @@ final class DspCommandQueue {
 
         boolean capturesFirPresetResponse() {
             return responseCapture != null && responseCapture.firPreset;
+        }
+
+        int usbPresetSlots() {
+            return responseCapture == null ? 0 : responseCapture.usbPresetSlots;
         }
 
         WriteRoute writeRoute() {

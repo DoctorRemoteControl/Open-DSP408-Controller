@@ -6,15 +6,19 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import de.drremote.dsp408.api.BlockDto;
+import de.drremote.dsp408.api.PresetDirectoryDto;
 import de.drremote.dsp408.api.PresetSnapshotDto;
 import de.drremote.dsp408.api.PresetStoreResultDto;
 import de.drremote.dsp408.api.RawTxDto;
 import de.drremote.dsp408controller.core.protocol.DspProtocol;
+import de.drremote.dsp408controller.core.net.DspClient;
 import de.drremote.dsp408controller.core.service.DspController;
+import de.drremote.dsp408controller.core.service.UnsupportedDspOperationException;
 import de.drremote.dsp408controller.util.Hex;
 
 /** Owns preset export, recall, store and readback confirmation. */
@@ -82,7 +86,18 @@ final class DspPresetManager {
     }
 
     RawTxDto load(String slotLabel) throws Exception {
-        return load(DspProtocol.parsePresetSlot(slotLabel, controller.deviceVersion()));
+        return load(parseSlot(slotLabel));
+    }
+
+    int parseSlot(String slotLabel) {
+        return controller.usesUsbConnection() ? DspProtocol.parsePresetSlot(slotLabel, usbSlotCount())
+                : DspProtocol.parsePresetSlot(slotLabel, controller.deviceVersion());
+    }
+
+    private int usbSlotCount() {
+        int slots = controller.usbPresetSlotCount();
+        if (slots == 0) throw new UnsupportedDspOperationException("Preset commands are unavailable on this USB firmware");
+        return slots;
     }
 
     RawTxDto load(int presetIndex) throws Exception {
@@ -90,6 +105,20 @@ final class DspPresetManager {
     }
 
     RawTxDto load(int presetIndex, Runnable preflight) throws Exception {
+        return load(presetIndex, null, preflight);
+    }
+
+    RawTxDto load(int presetIndex, String previousName, Runnable preflight) throws Exception {
+        if (controller.usesUsbConnection()) {
+            byte[] payload = DspProtocol.loadPreset(presetIndex, usbSlotCount());
+            if (controller.isConnected()) invalidateAutoLimitUndo.run();
+            return transactions.withMetersPaused(() -> {
+                var session = controller.openParameterSession();
+                session.recallUsbPreset(presetIndex, previousName, usbPreflight(preflight));
+                refreshUsbSettings(session::isCurrent);
+                return dtoMapper.rawTx(payload);
+            });
+        }
         settingsCache.requireClassicSettings();
         byte[] payload = DspProtocol.loadPreset(presetIndex, controller.deviceVersion());
         // Auto-Limit can hold its monitor while entering the settings transaction.
@@ -117,6 +146,23 @@ final class DspPresetManager {
     }
 
     PresetStoreResultDto store(String slotLabel, String name, Runnable preflight) throws Exception {
+        return store(slotLabel, name, null, preflight);
+    }
+
+    PresetStoreResultDto store(String slotLabel, String name, String previousName, Runnable preflight) throws Exception {
+        if (controller.usesUsbConnection()) {
+            String firmware = controller.deviceVersion();
+            int slot = parseSlot(slotLabel);
+            byte[] selection = DspProtocol.storePreset(slot, usbSlotCount());
+            byte[] naming = DspClient.buildUsbPresetName(name, firmware);
+            return transactions.withMetersPaused(() -> {
+                var session = controller.openParameterSession();
+                String confirmed = session.storeUsbPreset(slot, name, previousName, usbPreflight(preflight));
+                refreshUsbSettings(session::isCurrent);
+                return new PresetStoreResultDto(presetLabel(slot), slot, confirmed, System.currentTimeMillis(),
+                        true, confirmed, List.of(dtoMapper.rawTx(naming), dtoMapper.rawTx(selection)));
+            });
+        }
         settingsCache.requireClassicSettings();
         int presetIndex = DspProtocol.parsePresetSlot(slotLabel, controller.deviceVersion());
         byte[] namePayload = DspProtocol.buildPresetName(name);
@@ -172,6 +218,36 @@ final class DspPresetManager {
                 confirmedName,
                 List.of(dtoMapper.rawTx(namePayload), dtoMapper.rawTx(storePayload))
         );
+    }
+
+    PresetDirectoryDto readDirectory() throws Exception {
+        return transactions.withMetersPaused(() -> {
+            var directory = controller.openParameterSession().readUsbPresetDirectory();
+            return new PresetDirectoryDto(directory.firmware(), presetLabel(directory.activeSlot()),
+                    directory.activeName(), directory.slots().stream()
+                            .map(row -> new PresetDirectoryDto.Slot(presetLabel(row.index()), row.name(), row.available()))
+                            .toList());
+        });
+    }
+
+    private Runnable usbPreflight(Runnable preflight) {
+        return () -> {
+            preflight.run();
+            if (!controller.isMiniUsb() && !controller.isClassicMeterOnly()) {
+                settingsCache.markStale("The native preset may have changed the current settings.");
+            }
+        };
+    }
+
+    private void refreshUsbSettings(BooleanSupplier current) throws Exception {
+        if (!controller.isMiniUsb() && !controller.isClassicMeterOnly()) {
+            var cache = settingsCache.synchronize("USB preset readback", current);
+            if (!cache.ready()) throw new IOException(cache.message());
+        }
+    }
+
+    private static String presetLabel(int slot) {
+        return slot == 0 ? "F00" : String.format(Locale.ROOT, "U%02d", slot);
     }
 
     private String storeFir408(int presetIndex, String normalizedName) throws IOException {

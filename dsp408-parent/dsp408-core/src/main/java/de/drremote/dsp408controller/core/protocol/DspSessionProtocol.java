@@ -130,17 +130,29 @@ final class DspSessionProtocol {
 	}
 
 	static byte[] readPresetName(int presetIndex, String firmware) {
-		checkPresetIndex(presetIndex, 0, "FIR408 V0113P".equals(firmware) ? 18 : 19);
+        return readPresetName(presetIndex, "FIR408 V0113P".equals(firmware) ? 19 : 20);
+    }
+
+    static byte[] readPresetName(int presetIndex, int userSlots) {
+        checkPresetIndex(presetIndex, 0, userSlots - 1);
 		return new byte[]{0x00, 0x01, 0x02, CMD_READ_PRESET_NAME, (byte) presetIndex};
 	}
 
 	static byte[] loadPreset(int presetIndex, String firmware) {
-		checkPresetIndex(presetIndex, 0, lastUserSlot(firmware));
+        return loadPreset(presetIndex, lastUserSlot(firmware));
+    }
+
+    static byte[] loadPreset(int presetIndex, int userSlots) {
+        checkPresetIndex(presetIndex, 0, userSlots);
 		return new byte[]{0x00, 0x01, 0x02, CMD_PRESET_LOAD, (byte) presetIndex};
 	}
 
 	static byte[] storePreset(int presetIndex, String firmware) {
-		checkPresetIndex(presetIndex, 1, lastUserSlot(firmware));
+        return storePreset(presetIndex, lastUserSlot(firmware));
+    }
+
+    static byte[] storePreset(int presetIndex, int userSlots) {
+        checkPresetIndex(presetIndex, 1, userSlots);
 		return new byte[]{0x00, 0x01, 0x02, CMD_PRESET_STORE, (byte) presetIndex};
 	}
 
@@ -185,6 +197,10 @@ final class DspSessionProtocol {
 	}
 
 	static int parsePresetSlot(String slotLabel, String firmware) {
+        return parsePresetSlot(slotLabel, lastUserSlot(firmware));
+    }
+
+    static int parsePresetSlot(String slotLabel, int userSlots) {
 		if (slotLabel == null || slotLabel.isBlank()) {
 			throw new IllegalArgumentException("Preset slot is required");
 		}
@@ -195,10 +211,10 @@ final class DspSessionProtocol {
 		}
 		if (normalized.matches("U\\d{2}")) {
 			int userIndex = Integer.parseInt(normalized.substring(1));
-			checkPresetIndex(userIndex, 1, lastUserSlot(firmware));
+			checkPresetIndex(userIndex, 1, userSlots);
 			return userIndex;
 		}
-		throw new IllegalArgumentException("Preset slot must be F00 or U01..U" + lastUserSlot(firmware));
+		throw new IllegalArgumentException("Preset slot must be F00 or U01..U" + userSlots);
 	}
 
 	static byte[] login(String pin) {

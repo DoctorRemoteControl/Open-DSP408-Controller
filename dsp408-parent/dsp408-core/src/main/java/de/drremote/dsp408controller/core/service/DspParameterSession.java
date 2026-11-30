@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
@@ -33,14 +35,22 @@ public final class DspParameterSession {
     private final DspState state;
     private final Object firWriteLock;
     private final CurrentGuard guard;
+    private final Consumer<Map<Integer, byte[]>> restrictedSettingsPublisher;
 
     DspParameterSession(DspClient client, DspParameterCatalog catalog, DspState state,
                         Object firWriteLock, CurrentGuard guard) {
+        this(client, catalog, state, firWriteLock, guard, blocks -> { });
+    }
+
+    DspParameterSession(DspClient client, DspParameterCatalog catalog, DspState state,
+                        Object firWriteLock, CurrentGuard guard,
+                        Consumer<Map<Integer, byte[]>> restrictedSettingsPublisher) {
         this.client = client;
         this.catalog = catalog;
         this.state = state;
         this.firWriteLock = firWriteLock;
         this.guard = guard;
+        this.restrictedSettingsPublisher = restrictedSettingsPublisher;
     }
 
     public DspParameterCatalog catalog() { return catalog; }
@@ -322,6 +332,58 @@ public final class DspParameterSession {
 
     private static String presetLabel(int slot) {
         return slot == 0 ? "F00" : String.format(Locale.ROOT, "U%02d", slot);
+    }
+
+    public DspClient.UsbPresetDirectory readUsbPresetDirectory() throws IOException {
+        synchronized (firWriteLock) {
+            requireConnectedSession();
+            var directory = client.readUsbPresetDirectory(this::isCurrent);
+            requireCurrent();
+            return directory;
+        }
+    }
+
+    public void recallUsbPreset(int slot, String previousName, Runnable beforeMutation) throws IOException {
+        mutateUsbPreset(beforeMutation, start -> client.recallUsbPreset(slot, previousName, this::isCurrent, start));
+    }
+
+    public String storeUsbPreset(int slot, String name, String previousName, Runnable beforeMutation) throws IOException {
+        return mutateUsbPreset(beforeMutation, start -> client.storeUsbPreset(slot, name, previousName, this::isCurrent, start));
+    }
+
+    @FunctionalInterface
+    private interface UsbPresetMutation { DspClient.UsbPresetReadback run(Runnable beforeMutation) throws IOException; }
+
+    private String mutateUsbPreset(Runnable beforeMutation, UsbPresetMutation mutation) throws IOException {
+        synchronized (firWriteLock) {
+            requireConnectedSession();
+            boolean restricted = ClassicMeterOnlyProfile.forVersion(catalog.deviceVersion()) != null;
+            var attempted = new AtomicBoolean();
+            try {
+                var readback = mutation.run(() -> {
+                    beforeMutation.run();
+                    attempted.set(true);
+                });
+                if (!guard.run(() -> {
+                    if (catalog.miniUsbProfile() && !MiniUsbReadback.publishConfiguration(state, readback.blocks())) {
+                        throw new IllegalStateException("Invalid verified Mini configuration");
+                    }
+                    if (restricted) {
+                        state.storeBlock(0, readback.blocks().get(0));
+                        restrictedSettingsPublisher.accept(readback.blocks());
+                    }
+                })) throw stale();
+                return readback.name();
+            } catch (IOException | RuntimeException error) {
+                if (attempted.get() && (catalog.miniUsbProfile() || restricted)) {
+                    guard.run(() -> {
+                        state.reset();
+                        if (restricted) restrictedSettingsPublisher.accept(Map.of());
+                    });
+                }
+                throw error;
+            }
+        }
     }
 
     String storeDsp408PresetAndReadName(int userSlot, String name) throws IOException {

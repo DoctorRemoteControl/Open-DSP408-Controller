@@ -92,6 +92,7 @@ class DspClientResponsePolicyTest {
     @Test
     void allowsObservedLongRunningCommandsEnoughTime() {
         assertEquals(6_000L, DspCommandPolicy.responseTimeoutMs(DspProtocol.loadPreset(0)));
+        assertEquals(10_000L, DspCommandPolicy.responseTimeoutMs(DspProtocol.loadPreset(0), true));
         assertEquals(3_000L, DspCommandPolicy.responseTimeoutMs(
                 new byte[]{0x00, 0x01, 0x01, 0x4B}
         ));

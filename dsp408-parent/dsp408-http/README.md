@@ -53,6 +53,7 @@ See the [device registry examples](../../docs/HEADLESS-SERVER.md#register-and-op
 - `POST /api/v1/device/login`
 - `POST /api/v1/preset/load`
 - `POST /api/v1/preset/store`
+- `GET /api/v1/preset/directory`
 - `GET /api/v1/preset/export`
 - `POST /api/v1/preset/name/read`
 - `POST /api/v1/preset/validate`
@@ -319,6 +320,12 @@ Each user slot accepts a printable ASCII name of up to 14 bytes, including leadi
 The V0104 editor lists U20 for storage. Captured successful stores cover U01 and U19.
 Loading and overwriting require confirmation. The browser sends the reviewed
 control-state ETag with each operation. A stale revision returns HTTP 412.
+
+On USB, **Presets** reads the active selection and the native directory from the processor.
+The six DSP204/206/408 V0104 and V0104P profiles expose 20 user slots.
+FIR408 V0113P and V0115P expose 19. The 4x4 Mini and Mini Pro V010 expose 30
+and support Windows-1252 labels. Writes require a confirmed HID endpoint.
+Recall and store verify the active selection and complete device configuration.
 
 **Channel name** reads the current eight-byte label from the profile's mapped
 blocks via `GET /channels/{channelId}/name`. Over LAN the browser sends

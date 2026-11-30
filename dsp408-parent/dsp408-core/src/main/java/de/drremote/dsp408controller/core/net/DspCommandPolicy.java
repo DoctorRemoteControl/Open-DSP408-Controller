@@ -14,6 +14,8 @@ final class DspCommandPolicy {
 	private static final long CHANNEL_LINK_RESPONSE_TIMEOUT_MS = 10_000L;
 	private static final long FIR_TRANSFER_RESPONSE_TIMEOUT_MS = 1_000L;
 	private static final long PRESET_RECALL_RESPONSE_TIMEOUT_MS = 6_000L;
+    // The physical USB recall on the classic processor exceeded six seconds.
+    private static final long USB_PRESET_RECALL_RESPONSE_TIMEOUT_MS = 10_000L;
 	// Store may remain silent for approximately eight seconds while writing flash.
 	private static final long PRESET_STORE_RESPONSE_TIMEOUT_MS = 10_000L;
 
@@ -78,6 +80,11 @@ final class DspCommandPolicy {
 		};
 	}
 
+    static long responseTimeoutMs(byte[] request, boolean checkedUsbPreset) {
+        if (checkedUsbPreset && commandByte(request) == 0x20) return USB_PRESET_RECALL_RESPONSE_TIMEOUT_MS;
+        return responseTimeoutMs(request);
+    }
+
 	static boolean responseMatches(byte[] request, byte[] response) {
 		return responseMatches(request, response, false);
 	}
@@ -133,6 +140,26 @@ final class DspCommandPolicy {
 			default -> responseMatches(request, response, true);
 		};
 	}
+
+    static boolean usbPresetResponseMatches(byte[] request, byte[] response, int slots) {
+        if (response == null || response.length < 4 || request[0] != response[1] || request[1] != response[0]) {
+            return false;
+        }
+        int responseCommand = commandByte(response);
+        return switch (commandByte(request)) {
+            case 0x14 -> responseCommand == 0x14 && fullReplyMatches(request, response, 5)
+                    && Byte.toUnsignedInt(response[4]) <= slots;
+            case 0x22 -> responseCommand == 0x22 && fullReplyMatches(request, response, slots + 4);
+            case 0x29 -> responseCommand == 0x29 && fullReplyMatches(request, response, 19)
+                    && selectorMatches(request, response);
+            case 0x26 -> responseCommand == 0x01
+                    && (slots == 19 && DspProtocol.isAck(response)
+                            || fullReplyMatches(request, response, 19)
+                            && Byte.toUnsignedInt(response[4]) <= slots
+                            && Arrays.equals(request, 4, 18, response, 5, 19));
+            default -> responseMatches(request, response, true);
+        };
+    }
 
 	static boolean expectsAck(byte[] request) {
 		return switch (commandByte(request)) {

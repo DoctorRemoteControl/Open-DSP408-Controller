@@ -17,6 +17,7 @@ class OpenApiNativePresetContractTest {
             assertNotNull(root.at("/paths/~1api~1v1~1preset~1export/get").get("responses"));
             assertNotNull(root.at("/paths/~1api~1v1~1preset~1store/post").get("responses"));
             assertNotNull(root.at("/paths/~1api~1v1~1preset~1load/post").get("responses"));
+            assertNotNull(root.at("/paths/~1api~1v1~1preset~1directory/get").get("responses"));
         }
     }
 }

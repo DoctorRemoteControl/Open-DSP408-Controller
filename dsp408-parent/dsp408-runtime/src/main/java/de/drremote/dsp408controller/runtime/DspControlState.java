@@ -41,7 +41,8 @@ final class DspControlState {
     synchronized ControlStateDto snapshot() {
         CapabilitiesDto profile = capabilities.get();
         var current = new ControlStateDto(dspId.get(), instanceId, revision, connected.getAsBoolean(),
-                channels.get(), profile, settingsCache.get(), profile.presetExportSupported() ? activePresetName.get() : null);
+                channels.get(), profile, settingsCache.get(),
+                profile.presetExportSupported() || profile.nativePresetDirectoryReadable() ? activePresetName.get() : null);
         if (previous != null && !previous.equals(current)) {
             revision++;
             current = new ControlStateDto(current.dspId(), instanceId, revision, current.connected(),

@@ -25,7 +25,13 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     resume();
   }
   const getFirmware=()=>session.capabilities?.deviceVersion;
-  const presetSlots=()=>getFirmware()==='DSP408 V0104'?[...slots,'U20']:slots;
+  const checkedUsbPresets=()=>session.selectedDevice?.transport==='usb'&&session.capabilities?.nativePresetDirectoryReadable===true;
+  const presetSlots=()=>{
+    const firmware=getFirmware();
+    const count=checkedUsbPresets()&&/^4x4MINI(?:PRO)? V010$/.test(firmware)?30:
+      /^DSP(?:204|206|408) V0104P?$/.test(firmware)&&(checkedUsbPresets()||firmware==='DSP408 V0104')?20:19;
+    return count===19?slots:['F00',...Array.from({length:count},(_,i)=>'U'+String(i+1).padStart(2,'0'))];
+  };
   const scope=()=>JSON.stringify([session.deviceId,session.instanceId,getFirmware(),session.selectedDevice?.ip,
     session.selectedDevice?.port,session.selectedDevice?.usbDevice]);
   const version=()=>Number.isSafeInteger(session.revision)?String(session.revision+1):undefined;
@@ -70,6 +76,7 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     if(session.capabilities?.firmwareRecognized||session.readOnlySettings)reads.push('names');
     if(session.linkReadSupported)reads.push('links-json','link-edit-capabilities');
     if(session.capabilities?.presetExportSupported)reads.push('dump');
+    if(checkedUsbPresets())reads.push('presets-json','active-preset-slot');
     if(toneReadable())reads.push('test-tone');
     const writes=[];
     if(!readOnly) {
@@ -178,6 +185,14 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     }
     if(operation==='links-json'||operation==='link-edit-capabilities')return links.read();
     if(operation==='test-tone')return readTone();
+    if(operation==='presets-json'||operation==='active-preset-slot'){
+      const baseline=version();
+      const directory=await session.settingsRequest('/preset/directory',{timeout:90000});
+      current();
+      if(baseline!==version())throw conflict('Preset settings changed. Read settings again.');
+      return operation==='presets-json'?{...directory,settings_version:baseline}:
+        {slot:directory.active_slot,settings_version:baseline};
+    }
     if(operation==='fir-file-name'){
       if(!firChannels().includes(query.channel))throw new Error('FIR name readback unavailable for this channel.');
       const id=query.channel.toLowerCase();
@@ -276,10 +291,19 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
       const store=op==='preset-store';
       if(!presetSlots().includes(b.value)||(store&&b.value==='F00'))throw new Error('Invalid preset slot.');
       const args=store?{slot:b.value,name:b.arg1}:{slot:b.value};
-      const reply=await session.conditionalEdit('/preset/'+(store?'store':'load'),args,captured);
-      if(store?reply.confirmedFromDevice!==true||reply.slot!==b.value||reply.confirmedName!==b.arg1:!(reply.payloadLength>0))throw new Error('Preset command could not be confirmed.');
+      const usb=checkedUsbPresets();
+      if(usb){
+        if(!b.settings_version)throw conflict('Read the preset directory before editing.');
+        const previous=store?b.arg2:b.arg1;
+        if(previous!==undefined)args.previous_name=previous;
+      }
+      const baseline=usb?session.revision:captured;
+      let reply;
+      try {reply=await session.conditionalEdit('/preset/'+(store?'store':'load'),args,baseline);}
+      finally {if(session.uncertain)preferences?.setItem(recoveryKey(),'1');}
+      if(store?reply.confirmedFromDevice!==true||reply.slot!==b.value||reply.confirmedName!==b.arg1.replace(/ +$/,''):!(reply.payloadLength>0))throw new Error('Preset command could not be confirmed.');
       processing.clear();lastNames.clear();
-      return {ok:true,outcome:store?'verified':'acknowledged'};
+      return {ok:true,outcome:store||usb?'verified':'acknowledged'};
     }
     try {return await processing.write(op,id,b);}
     finally {if(session.uncertain)preferences?.setItem(recoveryKey(),'1');}

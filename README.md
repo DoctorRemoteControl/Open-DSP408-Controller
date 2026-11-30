@@ -55,6 +55,11 @@ groups with readback. The settings cache stays `READ_ONLY`. Channel views
 show verified values after a successful link edit. Reconnect to reread settings
 without editing. [Channel link guide](docs/CHANNEL-LINK-EDITOR.md)
 
+**Presets** lists the active preset and user slots over USB. A confirmed HID endpoint
+also supports recall and store for the firmware below. DSP204/206/408 V0104 and V0104P
+have 20 user slots, FIR408 V0113P and V0115P have 19, and the two Mini models have 30.
+[Preset API](dsp408-parent/dsp408-http/README.md#json-presets)
+
 ## Firmware profiles
 
 | Device identity | TCP | USB HID |

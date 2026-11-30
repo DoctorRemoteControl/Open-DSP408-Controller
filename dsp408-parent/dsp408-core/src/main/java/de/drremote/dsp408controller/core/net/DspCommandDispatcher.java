@@ -22,7 +22,7 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 	private static final long MISSING_METER_RECOVERY_QUIET_MS = 200L;
 	private static final long QUEUE_WAIT_TIMEOUT_SECONDS = 15L;
 
-    enum RequestScope { STANDARD, COMPACT_WRITE, LINK_EDIT }
+    enum RequestScope { STANDARD, COMPACT_WRITE, LINK_EDIT, USB_PRESET }
 
 	@FunctionalInterface
 	interface FrameWriter {
@@ -34,6 +34,10 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 
         default byte[] writeProcessing(byte[] payload) throws IOException {
             throw new IllegalArgumentException("Checked processing write requires a USB session");
+        }
+
+        default byte[] writePreset(byte[] payload) throws IOException {
+            throw new IllegalArgumentException("Checked preset write requires a USB session");
         }
 
         default byte[] writeOut8Gain(byte[] payload) throws IOException {
@@ -134,6 +138,15 @@ final class DspCommandDispatcher implements DspPayloadTransport {
         return requestCaptured(payload, false, true, current, RequestScope.STANDARD, WriteRoute.STANDARD);
     }
 
+    byte[] requestUsbPreset(byte[] payload, int slots, BooleanSupplier current) throws IOException {
+        WriteRoute route = switch (DspCommandPolicy.commandByte(payload)) {
+            case 0x20, 0x21, 0x26 -> WriteRoute.USB_PRESET;
+            default -> WriteRoute.STANDARD;
+        };
+        return requestCaptured(payload, false, new ResponseCapture(false, route, slots),
+                current, RequestScope.USB_PRESET);
+    }
+
     void requestAcknowledgedWrite(byte[] payload, BooleanSupplier current) throws IOException {
         requestCaptured(payload, false, false, current, RequestScope.STANDARD, WriteRoute.STANDARD);
     }
@@ -155,7 +168,11 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 
     private byte[] requestCaptured(byte[] payload, boolean interactive, boolean firPreset, BooleanSupplier current,
                                    RequestScope scope, WriteRoute route) throws IOException {
-		var capture = new ResponseCapture(firPreset, route);
+        return requestCaptured(payload, interactive, new ResponseCapture(firPreset, route), current, scope);
+    }
+
+    private byte[] requestCaptured(byte[] payload, boolean interactive, ResponseCapture capture,
+                                   BooleanSupplier current, RequestScope scope) throws IOException {
 		boolean transmitted = enqueue(payload, false, interactive, capture, current, scope);
 		byte[] response = capture.response;
 		if (!transmitted || response == null) throw new IOException("DSP request has no matched response");
@@ -244,7 +261,7 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 
 		try {
 			return completion.get(QUEUE_WAIT_TIMEOUT_SECONDS * 1_000L
-					+ DspCommandPolicy.responseTimeoutMs(payload),
+					+ DspCommandPolicy.responseTimeoutMs(payload, responseCapture != null && responseCapture.usbPresetSlots > 0),
 					TimeUnit.MILLISECONDS);
 		} catch (InterruptedException error) {
 			cancelWaitingCommand(completion, payload, owner, error);
@@ -291,7 +308,7 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 		ensureCurrentWorker();
 		if (!commandQueue.beginTransmission(command)) return false;
 		writePayload(payload, workerWriter, command.writeRoute());
-		long timeoutMs = DspCommandPolicy.responseTimeoutMs(payload);
+		long timeoutMs = DspCommandPolicy.responseTimeoutMs(payload, command.usbPresetSlots() > 0);
 		long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
 		while (true) {
 			long remainingNanos = deadlineNanos - System.nanoTime();
@@ -315,7 +332,9 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 
 			observedResponseSequence = observed.sequence();
 			byte[] response = observed.payload();
-			boolean matches = command.capturesFirPresetResponse()
+			boolean matches = command.usbPresetSlots() > 0
+                    ? DspCommandPolicy.usbPresetResponseMatches(payload, response, command.usbPresetSlots())
+                    : command.capturesFirPresetResponse()
 					? DspCommandPolicy.firPresetResponseMatches(payload, response)
 					: DspCommandPolicy.responseMatches(payload, response, command.capturesResponse());
 			if (matches) {
@@ -327,7 +346,7 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 					+ describePayload(payload) + ": " + describePayload(response));
 		}
 
-		if (presetCompletion && !command.capturesFirPresetResponse()) {
+		if (presetCompletion && !command.capturesFirPresetResponse() && command.usbPresetSlots() == 0) {
 			// The editor advances after sending 0x12. Directory reads provide the store confirmation.
 			log("DSP preset completion sent without a separate ACK.");
 			return true;
@@ -353,6 +372,7 @@ final class DspCommandDispatcher implements DspPayloadTransport {
 		byte[] frame = switch (route) {
             case STANDARD -> workerWriter.write(payload);
             case USB_PROCESSING -> workerWriter.writeProcessing(payload);
+            case USB_PRESET -> workerWriter.writePreset(payload);
             case USB_OUT8_GAIN -> workerWriter.writeOut8Gain(payload);
             case CHANNEL_LINK -> workerWriter.writeChannelLinkCommand(payload);
         };

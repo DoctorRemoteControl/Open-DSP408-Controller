@@ -75,6 +75,12 @@ final class DspUsbClientSession implements DspClientSession {
     }
 
     @Override
+    public boolean supportsPresetWrites() {
+        Connection connection = current;
+        return isActive(connection) && connection.transport.supportsPresetWrites();
+    }
+
+    @Override
     public Optional<String> miniLinkEndpoint() {
         Connection connection = current;
         return isActive(connection) ? connection.transport.miniLinkEndpoint() : Optional.empty();
@@ -104,6 +110,11 @@ final class DspUsbClientSession implements DspClientSession {
             @Override
             public byte[] writeProcessing(byte[] payload) throws IOException {
                 return requireActive(connection).writeProcessing(payload);
+            }
+
+            @Override
+            public byte[] writePreset(byte[] payload) throws IOException {
+                return requireActive(connection).writePreset(payload);
             }
 
             @Override

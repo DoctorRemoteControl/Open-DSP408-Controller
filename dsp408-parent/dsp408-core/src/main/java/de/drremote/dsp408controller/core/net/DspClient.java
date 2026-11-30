@@ -47,6 +47,7 @@ public final class DspClient implements Closeable {
     private volatile String handshakeDeviceVersion;
     private volatile ClassicMeterOnlyProfile meterOnlyProfile;
     private volatile String miniUsbVersion;
+    private volatile String usbPresetFirmware;
     private final Object compactWriteLock = new Object();
     private long compactScalarRevision;
     private boolean connecting;
@@ -203,6 +204,9 @@ public final class DspClient implements Closeable {
                 }
                 miniUsbVersion = version;
             }
+            if (DspUsbTransport.presetSlotCount(identity) > 0) {
+                usbPresetFirmware = version;
+            }
             byte[] system = commandDispatcher.request(DspProtocol.systemInfoRequest());
             if (miniUsbVersion != null && !MiniUsbProfile.matchesSystemInfo(system)) {
                 throw new IOException("Malformed Mini USB system information");
@@ -225,6 +229,12 @@ public final class DspClient implements Closeable {
     }
 
     private void validateMeterOnlyRequest(byte[] payload, DspCommandDispatcher.RequestScope scope) {
+        if (scope == DspCommandDispatcher.RequestScope.USB_PRESET) {
+            if (usbPresetSlotCount() > 0 && DspUsbPresets.validRequest(payload, usbPresetFirmware, this::supportsUsbPresetWrites)) {
+                return;
+            }
+            throw new UnsupportedDspOperationException("Invalid request for the connected USB preset profile");
+        }
         if (scope == DspCommandDispatcher.RequestScope.LINK_EDIT) {
             if (validLinkEditRequest(payload)) return;
             throw new UnsupportedDspOperationException("Invalid request for the verified channel link operation");
@@ -659,6 +669,66 @@ public final class DspClient implements Closeable {
 
     public boolean usesUsb() {
         return config.transport() == DspConnectionConfig.Transport.USB;
+    }
+
+    public int usbPresetSlotCount() {
+        return isConnected() ? DspUsbPresets.slotsFor(usbPresetFirmware) : 0;
+    }
+
+    public boolean supportsUsbPresetWrites() {
+        return usbPresetSlotCount() > 0 && session.supportsPresetWrites();
+    }
+
+    public record UsbPresetSlot(int index, String name, boolean available) { }
+
+    public record UsbPresetDirectory(String firmware, int activeSlot, String activeName, List<UsbPresetSlot> slots) { }
+
+    public record UsbPresetReadback(String name, Map<Integer, byte[]> blocks) { }
+
+    public UsbPresetDirectory readUsbPresetDirectory(BooleanSupplier sessionCurrent) throws IOException {
+        synchronized (compactWriteLock) {
+            return usbPresets(sessionCurrent).directory();
+        }
+    }
+
+    public UsbPresetReadback recallUsbPreset(int slot, String previousName, BooleanSupplier sessionCurrent, Runnable beforeMutation)
+            throws IOException {
+        synchronized (compactWriteLock) {
+            requireUsbPresetWrites();
+            return usbPresets(sessionCurrent).recall(slot, previousName, beforeMutation);
+        }
+    }
+
+    public UsbPresetReadback storeUsbPreset(int slot, String name, String previousName, BooleanSupplier sessionCurrent,
+            Runnable beforeMutation) throws IOException {
+        synchronized (compactWriteLock) {
+            requireUsbPresetWrites();
+            return usbPresets(sessionCurrent).store(slot, name, previousName, beforeMutation);
+        }
+    }
+
+    public static byte[] buildUsbPresetName(String name, String firmware) {
+        return DspUsbPresets.nameRequest(name, firmware);
+    }
+
+    public static String usbPresetNameFromBlock(byte[] block, String firmware) {
+        return block == null || block.length < 16 ? null : DspUsbPresets.decodeName(block, 2, true, firmware);
+    }
+
+    private DspUsbPresets usbPresets(BooleanSupplier sessionCurrent) {
+        String firmware = usbPresetFirmware;
+        if (usbPresetSlotCount() == 0 || firmware == null) {
+            throw new UnsupportedDspOperationException("Preset directory is unavailable for this USB firmware");
+        }
+        long generation = connectionGeneration;
+        return new DspUsbPresets(commandDispatcher, firmware, () -> generation == connectionGeneration
+                && firmware.equals(usbPresetFirmware) && sessionCurrent.getAsBoolean());
+    }
+
+    private void requireUsbPresetWrites() {
+        if (!supportsUsbPresetWrites()) {
+            throw new UnsupportedDspOperationException("Preset writes are unavailable for this USB firmware or endpoint");
+        }
     }
 
     public boolean supportsUsbProcessingWrites() {
@@ -1938,6 +2008,7 @@ public final class DspClient implements Closeable {
         handshakeReady = false;
         handshakeDeviceVersion = null;
         miniUsbVersion = null;
+        usbPresetFirmware = null;
 		DspClientSession.CloseState sessionState = session.beginClose();
 		boolean hadResources = sessionState.hadResources()
 				|| backgroundTasks.hasResources()

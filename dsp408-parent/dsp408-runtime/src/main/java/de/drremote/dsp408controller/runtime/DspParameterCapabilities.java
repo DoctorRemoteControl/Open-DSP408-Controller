@@ -37,15 +37,17 @@ final class DspParameterCapabilities {
                                 .map(parameter -> map(catalog.capability(channel, parameter))).toList()))
                 .toList();
         String reason = !catalog.connected() ? "DSP is disconnected"
-                : catalog.miniUsbProfile() ? "Mini USB settings are read-only"
+                : catalog.miniUsbProfile() ? "Mini USB supports preset recall and storage on a verified HID endpoint"
                 : catalog.compactScalarLanProfile() ? "Gain, mute and delay support checked LAN edits"
                 : ClassicMeterOnlyProfile.forVersion(catalog.deviceVersion()) != null ? "Live meters with restricted settings"
                 : !catalog.firmwareRecognized() ? "Firmware identity and library are not a recognized profile" : null;
         boolean fullSettings = catalog.connected() && catalog.firmwareRecognized() && !catalog.miniUsbProfile();
         boolean lanWrites = fullSettings && !catalog.requiresWriteVerification();
         return new CapabilitiesDto(idSupplier.get(), catalog.connected(), catalog.firmwareRecognized(),
-                catalog.deviceVersion(), catalog.libraryType(), names, channels, reason, fullSettings, lanWrites, lanWrites,
-                catalog.channelLinksWritable(), fullSettings && catalog.requiresWriteVerification() && controller.supportsUsbProcessingWrites());
+                catalog.deviceVersion(), catalog.libraryType(), names, channels, reason, fullSettings,
+                lanWrites || controller.supportsUsbPresetWrites(), lanWrites, catalog.channelLinksWritable(),
+                fullSettings && catalog.requiresWriteVerification() && controller.supportsUsbProcessingWrites(),
+                controller.supportsUsbPresetDirectory());
     }
 
     private static ParameterCapabilityDto map(DspParameterCapability capability) {

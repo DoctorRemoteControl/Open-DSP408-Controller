@@ -63,7 +63,7 @@ final class DspAdministrationPostHandler {
             String condition = DspParameterPostHandler.condition(request);
             if (condition != null && index != null) throw new IllegalArgumentException("Use a slot label for conditional recall");
             responses.writeJson(response, 200, condition != null
-                    ? dsp.loadPresetConditional(requestParser.requireString(body, "slot"), condition)
+                    ? dsp.loadPresetConditional(requestParser.requireString(body, "slot"), condition, previousPresetName(body))
                     : index == null
                     ? dsp.loadPreset(requestParser.requireString(body, "slot"))
                     : dsp.loadPreset(requestParser.requirePresetIndex(body)));
@@ -73,10 +73,10 @@ final class DspAdministrationPostHandler {
         if (path.equals("/preset/store")) {
             Map<String, Object> body = requestParser.readJsonBody(request);
             String slot = requestParser.requireString(body, "slot");
-            String name = requestParser.requireText(body, "name");
+            if (!(body.get("name") instanceof String name)) throw new IllegalArgumentException("Preset name must be a string");
             String condition = DspParameterPostHandler.condition(request);
             responses.writeJson(response, 200, condition == null ? dsp.storePreset(slot, name)
-                    : dsp.storePresetConditional(slot, name, condition));
+                    : dsp.storePresetConditional(slot, name, condition, previousPresetName(body)));
             return true;
         }
 
@@ -114,5 +114,12 @@ final class DspAdministrationPostHandler {
         }
 
         return false;
+    }
+
+    private static String previousPresetName(Map<String, Object> body) {
+        Object previous = body.get("previous_name");
+        if (previous == null) return null;
+        if (previous instanceof String name) return name;
+        throw new IllegalArgumentException("Previous preset name must be a string");
     }
 }

@@ -16,6 +16,10 @@ public interface DspControlApi {
 
     PresetSnapshotDto exportPresetSnapshot() throws Exception;
 
+    default PresetDirectoryDto readPresetDirectory() throws Exception {
+        throw new UnsupportedOperationException("Preset directory unavailable");
+    }
+
     RawTxDto sendRawHex(String payloadHex) throws Exception;
 
     void loginPin(String pin) throws Exception;
@@ -52,8 +56,16 @@ public interface DspControlApi {
         throw new UnsupportedOperationException("Checked preset load unavailable");
     }
 
+    default RawTxDto loadPresetConditional(String slot, String etag, String previousName) throws Exception {
+        return loadPresetConditional(slot, etag);
+    }
+
     default PresetStoreResultDto storePresetConditional(String slot, String name, String etag) throws Exception {
         throw new UnsupportedOperationException("Checked preset store unavailable");
+    }
+
+    default PresetStoreResultDto storePresetConditional(String slot, String name, String etag, String previousName) throws Exception {
+        return storePresetConditional(slot, name, etag);
     }
 
     ChannelDto setPhase(String channelId, boolean inverted) throws Exception;

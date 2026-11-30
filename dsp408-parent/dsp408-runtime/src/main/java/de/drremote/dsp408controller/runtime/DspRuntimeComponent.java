@@ -53,6 +53,7 @@ import de.drremote.dsp408.api.PeqBandDto;
 import de.drremote.dsp408.api.PeqChannelDto;
 import de.drremote.dsp408.api.RawTxDto;
 import de.drremote.dsp408.api.PresetSnapshotDto;
+import de.drremote.dsp408.api.PresetDirectoryDto;
 import de.drremote.dsp408.api.PresetStoreResultDto;
 import de.drremote.dsp408.api.SettingsCacheDto;
 import de.drremote.dsp408.api.StateDto;
@@ -157,8 +158,13 @@ public final class DspRuntimeComponent implements DspService {
 
     private final DspControlState controlState = new DspControlState(
             this::dspId, this::isConnected, this::getChannels, this::getCapabilities,
-            this::getSettingsCacheStatus, () -> controller.isClassicMeterOnly() ? null
-                    : DspPresetManager.decodeCurrentName(controller.state().getBlock(0)));
+            this::getSettingsCacheStatus, this::cachedPresetName);
+
+    private String cachedPresetName() {
+        byte[] block = controller.state().getBlock(0);
+        if (controller.supportsUsbPresetDirectory()) return DspClient.usbPresetNameFromBlock(block, controller.deviceVersion());
+        return controller.isClassicMeterOnly() ? null : DspPresetManager.decodeCurrentName(block);
+    }
 
     private final DspDevicePool devicePool;
     private volatile DspManagedDeviceRegistry managedRegistry;
@@ -657,6 +663,11 @@ public final class DspRuntimeComponent implements DspService {
     }
 
     @Override
+    public synchronized PresetDirectoryDto readPresetDirectory() throws Exception {
+        return presets.readDirectory();
+    }
+
+    @Override
     public synchronized RawTxDto sendRawHex(String payloadHex) throws Exception {
         return rawCommands.sendRawHex(payloadHex);
     }
@@ -683,13 +694,36 @@ public final class DspRuntimeComponent implements DspService {
 
     @Override
     public synchronized RawTxDto loadPresetConditional(String slot, String etag) throws Exception {
-        return presets.load(DspProtocol.parsePresetSlot(slot, controller.deviceVersion()),
-                () -> admitSettingsEdit(etag));
+        return loadPresetConditional(slot, etag, null);
+    }
+
+    @Override
+    public synchronized RawTxDto loadPresetConditional(String slot, String etag, String previousName) throws Exception {
+        return presets.load(presets.parseSlot(slot), previousName,
+                () -> admitPresetEdit(etag));
     }
 
     @Override
     public synchronized PresetStoreResultDto storePresetConditional(String slot, String name, String etag) throws Exception {
-        return presets.store(slot, name, () -> admitSettingsEdit(etag));
+        return storePresetConditional(slot, name, etag, null);
+    }
+
+    @Override
+    public synchronized PresetStoreResultDto storePresetConditional(String slot, String name, String etag, String previousName) throws Exception {
+        return presets.store(slot, name, previousName, () -> admitPresetEdit(etag));
+    }
+
+    private void admitPresetEdit(String etag) {
+        if (!controller.usesUsbConnection()) {
+            admitSettingsEdit(etag);
+            return;
+        }
+        var current = getControlState();
+        if (!etag.equals(current.etag())) throw new DspControlConflictException(current);
+        if (!controller.supportsUsbPresetWrites()) {
+            throw new UnsupportedOperationException("Preset writes are unavailable for this USB firmware or endpoint");
+        }
+        controlState.consumeRevision();
     }
 
     @Override

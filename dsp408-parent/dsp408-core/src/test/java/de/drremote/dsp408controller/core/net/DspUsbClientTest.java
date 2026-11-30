@@ -28,6 +28,81 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DspUsbClientTest {
     @ParameterizedTest
+    @ValueSource(strings = {"4x4MINI V010", "4x4MINIPRO V010"})
+    void miniPresetDirectoryAndMutationsConfirmTheSelectedSlotAndLiveName(String firmware) throws Exception {
+        byte[] config = new byte[480];
+        System.arraycopy("Last Preset".getBytes(StandardCharsets.US_ASCII), 0, config, 2, 11);
+        var usb = new MiniUsbFixture(firmware, config, 30, "fixture");
+        try (var client = usb.newClient()) {
+            client.connect();
+            var initial = client.readUsbPresetDirectory(() -> true);
+            assertEquals(30, initial.activeSlot());
+            assertEquals("Last Preset", initial.activeName());
+            assertEquals(30, initial.slots().size());
+            assertFalse(initial.slots().getFirst().available());
+            assertTrue(initial.slots().getLast().available());
+
+            var saved = client.storeUsbPreset(1, "Änderung", null, () -> true, () -> { });
+            assertEquals("Änderung", saved.name());
+            assertEquals(10, saved.blocks().size());
+            assertEquals(1, client.readUsbPresetDirectory(() -> true).activeSlot());
+
+            var restored = client.recallUsbPreset(30, null, () -> true, () -> { });
+            assertEquals("Last Preset", restored.name());
+            assertEquals(10, restored.blocks().size());
+            assertThrows(IllegalArgumentException.class, () -> client.storeUsbPreset(0, "No", null, () -> true, () -> { }));
+            assertEquals(1, usb.commands().stream().filter(op -> op == 0x20).count());
+            assertEquals(1, usb.commands().stream().filter(op -> op == 0x21).count());
+        }
+    }
+
+    @Test
+    void miniRecallRejectsUnoccupiedSlotsAndAnAckWithoutMatchingActiveSelection() throws Exception {
+        var usb = new MiniUsbFixture("4x4MINI V010", new byte[480], 30, "fixture");
+        try (var client = usb.newClient()) {
+            client.connect();
+            assertThrows(IllegalStateException.class, () -> client.recallUsbPreset(1, null, () -> true, () -> { }));
+            assertFalse(usb.commands().contains(0x20));
+            client.storeUsbPreset(1, "", null, () -> true, () -> { });
+            usb.ignorePresetSelection();
+            assertThrows(IOException.class, () -> client.recallUsbPreset(30, null, () -> true, () -> { }));
+            assertEquals(1, usb.commands().stream().filter(op -> op == 0x20).count());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"'DSP204 V0104 ', 20, 15, 24", "DSP204 V0104P, 20, 15, 24",
+            "'DSP206 V0104 ', 20, 19, 28", "DSP206 V0104P, 20, 19, 28",
+            "'DSP408 V0104 ', 20, 29, 48", "DSP408 V0104P, 20, 29, 48",
+            "FIR408 V0113P, 19, 32, 6", "FIR408 V0115P, 19, 32, 6"})
+    void nativeUsbPresetTransactionsUseEachFirmwareDirectoryAndConfigurationSize(String version, int slots,
+            int blocks, int tailSize) throws Exception {
+        var config = new byte[(blocks - 1) * 50 + tailSize];
+        System.arraycopy("Hall".getBytes(StandardCharsets.US_ASCII), 0, config, 2, 4);
+        var fixture = new MiniUsbFixture(version, config, tailSize, "fixture", slots);
+        try (var client = fixture.newClient()) {
+            client.connect();
+            var profile = ClassicMeterOnlyProfile.forVersion(version.trim());
+            if (profile != null) client.restrictToClassicMeterReads(profile);
+            var directory = client.readUsbPresetDirectory(() -> true);
+            assertEquals(version.trim(), directory.firmware());
+            assertEquals(slots, directory.activeSlot());
+            assertEquals(slots, directory.slots().size());
+            assertEquals("Hall", directory.slots().getLast().name());
+            assertThrows(IllegalStateException.class,
+                    () -> client.storeUsbPreset(1, "Replacement", "Outdated", () -> true, () -> { }));
+            assertFalse(fixture.commands().contains(0x26));
+            var stored = client.storeUsbPreset(1, "Replacement", "Default Preset", () -> true, () -> { });
+            assertEquals(tailSize, stored.blocks().get(blocks - 1).length);
+            var recalled = client.recallUsbPreset(slots, "Hall", () -> true, () -> { });
+            assertEquals("Hall", recalled.name());
+            assertEquals(blocks, recalled.blocks().size());
+            assertEquals(slots, client.readUsbPresetDirectory(() -> true).activeSlot());
+            assertEquals("Default Preset", client.recallUsbPreset(0, null, () -> true, () -> { }).name());
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"4x4MINI V010", "4x4MINIPRO V010"})
     void miniUsbRejectsBlocksOutsideTheMiniLayoutAndRawWrites(String firmware) throws Exception {
         var session = new ReplyingSession();

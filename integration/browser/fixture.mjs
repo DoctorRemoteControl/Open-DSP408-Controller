@@ -28,7 +28,8 @@ export async function fixture() {
    deviceVersion:firmwareVersion(d),usbProcessingWritable:!!d.usbProcessing,
    channelLinksWritable:!state.unknownFirmware&&d.connected&&(mini?d.miniLinkWrites===true:d.transport!=='usb'
     &&/^(DSP(?:204|206|408) V0104P?|FIR408 V0115P)$/.test(firmwareVersion(d))),
-   presetExportSupported:d.connected&&recognized&&!mini,nativePresetWritable:d.connected&&recognized&&d.transport!=='usb',
+   presetExportSupported:d.connected&&recognized&&!mini,nativePresetWritable:d.connected&&((recognized&&d.transport!=='usb')||!!d.nativePresetDirectory),
+   nativePresetDirectoryReadable:d.connected&&!!d.nativePresetDirectory,
    channelNameWritable:d.connected&&recognized&&d.transport!=='usb',
    channels:d.channels.map(c=>({...c,parameters:Object.keys(fields).map(name=>({
     name,valueType:name==='gain'||name==='delay'?'number':'boolean',
@@ -108,6 +109,7 @@ export async function fixture() {
      res.setHeader('ETag',`"${current.instanceId}.${current.revision}"`);return send(current);
     }
     if(suffix==='/capabilities')return send(capabilities(id,d));
+    if(suffix==='/preset/directory'&&d.nativePresetDirectory)return send(d.nativePresetDirectory);
     if(suffix==='/channels'){if(!await wait(state.channelDelayMs,res))return;return send({connected:d.connected,channels:d.channels});}
     if(suffix==='/settings-cache')return send({phase:d.cache,ready:d.cache==='READY',cachedBlockCount:32,expectedBlockCount:32});
     if(suffix==='/meters')return send(meters(id));
@@ -208,6 +210,7 @@ export async function fixture() {
      if(channel)channel.storedName=body.name;
      d.revision++;
      if(suffix==='/preset/store')return send({slot:body.slot,name:body.name,confirmedFromDevice:true,confirmedName:body.name});
+     if(suffix==='/preset/load'&&d.nativePresetDirectory)return send({payloadLength:5});
      return send({payloadHex:'00 01',payloadLength:2});
     }
     const dynamics=suffix.match(/^\/channels\/([^/]+)\/(gate|compressor|limiter)$/);

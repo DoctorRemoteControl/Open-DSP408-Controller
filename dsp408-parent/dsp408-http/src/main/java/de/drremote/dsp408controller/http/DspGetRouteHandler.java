@@ -79,6 +79,13 @@ final class DspGetRouteHandler {
             return true;
         }
 
+        if (path.equals("/preset/directory")) {
+            var directory = dsp.readPresetDirectory();
+            responses.writeJson(response, 200, Map.of("firmware", directory.firmware(), "active_slot",
+                    directory.activeSlot(), "active_name", directory.activeName(), "slots", directory.slots()));
+            return true;
+        }
+
         if (path.equals("/auto-limit/lock")) {
             responses.writeJson(response, 200, dsp.getAutoLimitLease());
             return true;

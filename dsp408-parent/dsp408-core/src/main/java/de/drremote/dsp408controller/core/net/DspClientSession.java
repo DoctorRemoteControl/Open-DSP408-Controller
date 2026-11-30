@@ -24,6 +24,8 @@ interface DspClientSession {
 
     default boolean supportsProcessingWrites() { return false; }
 
+    default boolean supportsPresetWrites() { return false; }
+
     default Optional<String> miniLinkEndpoint() { return Optional.empty(); }
 
     default void finishClose(CloseState state) {
