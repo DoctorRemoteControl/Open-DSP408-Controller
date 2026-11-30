@@ -115,19 +115,23 @@ public final class DspCodecRegistry {
 
     public record FilterCodecs(ValueCodec frequency, ValueCodec q) {}
 
-    private static final ValueCodec EDITOR_FREQUENCY = editorFrequencyCodec(170, 1000, 1.023373891996775);
+    private static final FilterCodecs EDITOR_FILTERS = v0104Filters(170, 1000, 1.023373891996775, 0.4, 100, 128.0, 1.0596);
     private static final FilterCodecs LEGACY_FILTERS = new FilterCodecs(PEQ_FREQUENCY, PEQ_Q);
 
     public static FilterCodecs legacyFilters() {
         return LEGACY_FILTERS;
     }
 
+    public static FilterCodecs editorFilters() {
+        return EDITOR_FILTERS;
+    }
+
     public static ValueCodec editorFrequency() {
-        return EDITOR_FREQUENCY;
+        return EDITOR_FILTERS.frequency();
     }
 
     public static ValueCodec v0104CrossoverFrequency() {
-        return EDITOR_FREQUENCY;
+        return EDITOR_FILTERS.frequency();
     }
 
     private static ValueCodec editorFrequencyCodec(int frequencyReferenceRaw, double frequencyReferenceHz,

@@ -40,6 +40,12 @@ Input crossover writes remain disabled. Their short command format comes
 from DSP408 captures, and the FIR408 editor places the input filters outside
 its visible control area.
 
+The low-level Java `DspClient` reads the current PEQ band and its bypass bit on TCP and USB
+before applying a single-field edit. The output-band setter that omits
+bypass also preserves the stored bit. After the DSP acknowledges a change,
+the client checks all affected blocks and the channel links. This path
+supports independent FIR408 V0113P and DSP408 V0104 channels.
+
 The raw command remains available for protocol investigation. It bypasses
 the write check and is intended for diagnostics.
 

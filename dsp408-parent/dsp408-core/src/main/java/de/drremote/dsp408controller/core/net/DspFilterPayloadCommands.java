@@ -18,18 +18,6 @@ final class DspFilterPayloadCommands {
 		this.transport = transport;
 	}
 
-	void setOutputPeqFrequency(int outputNumber, int peqIndex, double hz) throws IOException {
-		send(DspProtocol.buildOutputPeqFrequency(outputNumber, peqIndex, hz));
-	}
-
-	void setOutputPeqQRaw(int outputNumber, int peqIndex, int qRaw) throws IOException {
-		send(DspProtocol.buildOutputPeqQRaw(outputNumber, peqIndex, qRaw));
-	}
-
-	void setOutputPeqGainCode(int outputNumber, int peqIndex, int gainCode) throws IOException {
-		send(DspProtocol.buildOutputPeqGainCode(outputNumber, peqIndex, gainCode));
-	}
-
 	void setOutputPeq(
 			int outputNumber,
 			int peqIndex,
@@ -68,26 +56,6 @@ final class DspFilterPayloadCommands {
 				filterType,
 				bypass
 		));
-	}
-
-	void setInputPeqGain(int inputChannelIndex, int peqIndex, double gainDb) throws IOException {
-		send(DspProtocol.buildInputPeqGain(inputChannelIndex, peqIndex, gainDb));
-	}
-
-	void setInputPeqFrequency(int inputChannelIndex, int peqIndex, double frequencyHz) throws IOException {
-		send(DspProtocol.buildInputPeqFrequency(inputChannelIndex, peqIndex, frequencyHz));
-	}
-
-	void setInputPeqQ(int inputChannelIndex, int peqIndex, double q) throws IOException {
-		send(DspProtocol.buildInputPeqQ(inputChannelIndex, peqIndex, q));
-	}
-
-	void setInputPeqType(int inputChannelIndex, int peqIndex, PeqFilterType filterType) throws IOException {
-		send(DspProtocol.buildInputPeqType(inputChannelIndex, peqIndex, filterType));
-	}
-
-	void setInputPeqBypass(int inputChannelIndex, int peqIndex, boolean bypass) throws IOException {
-		send(DspProtocol.buildInputPeqBypass(inputChannelIndex, peqIndex, bypass));
 	}
 
 	void setInputGeq(int inputChannelIndex, int bandIndex, double gainDb) throws IOException {

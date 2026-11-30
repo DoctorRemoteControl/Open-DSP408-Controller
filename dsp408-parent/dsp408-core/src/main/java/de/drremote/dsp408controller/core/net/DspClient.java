@@ -1095,8 +1095,8 @@ public final class DspClient implements Closeable {
         }
     }
 
-    private Map<Integer, byte[]> readDsp408SettingsBlocks(Set<Integer> selectors, BooleanSupplier current,
-                                                        DspChannelLinkLayout layout) throws IOException {
+    Map<Integer, byte[]> readDsp408SettingsBlocks(Set<Integer> selectors, BooleanSupplier current,
+                                                 DspChannelLinkLayout layout) throws IOException {
         return readDsp408SettingsBlocks(selectors, current, layout, false);
     }
 
@@ -1636,16 +1636,41 @@ public final class DspClient implements Closeable {
         commandDispatcher.sendWhileCurrent(payload, () -> generation == connectionGeneration);
     }
 
+    private static DspChannel peqChannel(int index, boolean input) {
+        if (index < (input ? 0 : 1) || index > (input ? 3 : 8)) {
+            throw new IllegalArgumentException("PEQ channel outside the physical range");
+        }
+        return DspChannel.values()[input ? index : index + 3];
+    }
+
+    private void editPeq(DspChannel channel, int band, UnaryOperator<CompactPeq.Band> edit) throws IOException {
+        synchronized (compactWriteLock) {
+            String firmware = handshakeDeviceVersion;
+            if (!isConnected() || firmware == null) throw new IOException("DSP has no active identified session");
+            if (band < 1 || band > CompactPeq.bandCount(channel)) {
+                throw new IllegalArgumentException("Invalid PEQ band");
+            }
+            long generation = connectionGeneration;
+            BooleanSupplier current = settingsSession(firmware, generation, () -> true);
+            if (meterOnlyProfile != null && meterOnlyProfile.supportsCompactPeq()) {
+                writeVerifiedCompactPeq(firmware, channel, band, edit, current);
+                return;
+            }
+            DspFullSizePeqEdit.apply(this, commandDispatcher, firmware, current, channel, band, edit,
+                    () -> invalidateCompactWriteSession(generation));
+        }
+    }
+
     public void setOutputPeqFrequency(int outputNumber, int peqIndex, double hz) throws IOException {
-		filterCommands.setOutputPeqFrequency(outputNumber, peqIndex, hz);
+		editPeq(peqChannel(outputNumber, false), peqIndex, old -> old.withFrequency(DspCodecRegistry.editorFrequency().doubleToRaw(hz)));
     }
 
     public void setOutputPeqQRaw(int outputNumber, int peqIndex, int qRaw) throws IOException {
-		filterCommands.setOutputPeqQRaw(outputNumber, peqIndex, qRaw);
+		editPeq(peqChannel(outputNumber, false), peqIndex, old -> old.withQ(qRaw));
     }
 
     public void setOutputPeqGainCode(int outputNumber, int peqIndex, int gainCode) throws IOException {
-		filterCommands.setOutputPeqGainCode(outputNumber, peqIndex, gainCode);
+		editPeq(peqChannel(outputNumber, false), peqIndex, old -> old.withGain(gainCode));
     }
 
     public void setOutputPeq(int outputNumber,
@@ -1654,15 +1679,13 @@ public final class DspClient implements Closeable {
                              double frequencyHz,
                              double q,
                              PeqFilterType filterType) throws IOException {
-		filterCommands.setOutputPeq(
-				outputNumber,
-				peqIndex,
-				gainDb,
-				frequencyHz,
-				q,
-				filterType,
-				false
-		);
+        var codecs = DspCodecRegistry.editorFilters();
+        int gain = DspCodecRegistry.peqGain().doubleToRaw(gainDb);
+        int frequency = codecs.frequency().doubleToRaw(frequencyHz);
+        int qRaw = codecs.q().doubleToRaw(q);
+        int type = filterType.rawValue();
+        editPeq(peqChannel(outputNumber, false), peqIndex,
+                old -> new CompactPeq.Band(gain, frequency, qRaw, type, old.bypass()));
     }
 
     public void setOutputPeq(int outputNumber,
@@ -1702,23 +1725,23 @@ public final class DspClient implements Closeable {
     }
 
     public void setInputPeqGain(int inputChannelIndex, int peqIndex, double gainDb) throws IOException {
-		filterCommands.setInputPeqGain(inputChannelIndex, peqIndex, gainDb);
+		editPeq(peqChannel(inputChannelIndex, true), peqIndex, old -> old.withGain(DspCodecRegistry.peqGain().doubleToRaw(gainDb)));
     }
 
     public void setInputPeqFrequency(int inputChannelIndex, int peqIndex, double frequencyHz) throws IOException {
-		filterCommands.setInputPeqFrequency(inputChannelIndex, peqIndex, frequencyHz);
+		editPeq(peqChannel(inputChannelIndex, true), peqIndex, old -> old.withFrequency(DspCodecRegistry.editorFrequency().doubleToRaw(frequencyHz)));
     }
 
     public void setInputPeqQ(int inputChannelIndex, int peqIndex, double q) throws IOException {
-		filterCommands.setInputPeqQ(inputChannelIndex, peqIndex, q);
+		editPeq(peqChannel(inputChannelIndex, true), peqIndex, old -> old.withQ(DspCodecRegistry.editorFilters().q().doubleToRaw(q)));
     }
 
     public void setInputPeqType(int inputChannelIndex, int peqIndex, PeqFilterType filterType) throws IOException {
-		filterCommands.setInputPeqType(inputChannelIndex, peqIndex, filterType);
+		editPeq(peqChannel(inputChannelIndex, true), peqIndex, old -> old.withType(filterType.rawValue()));
     }
 
     public void setInputPeqBypass(int inputChannelIndex, int peqIndex, boolean bypass) throws IOException {
-		filterCommands.setInputPeqBypass(inputChannelIndex, peqIndex, bypass);
+		editPeq(peqChannel(inputChannelIndex, true), peqIndex, old -> old.withBypass(bypass));
     }
 
     public void setInputGeq(int inputChannelIndex, int bandIndex, double gainDb) throws IOException {

@@ -7,7 +7,7 @@ final class DspProtocolValues {
     }
 
     static int hzToPeqRaw(double hz) {
-        return DspCodecRegistry.peqFrequency().doubleToRaw(hz);
+        return DspCodecRegistry.editorFrequency().doubleToRaw(hz);
     }
 
     static double clampDb(double db) {

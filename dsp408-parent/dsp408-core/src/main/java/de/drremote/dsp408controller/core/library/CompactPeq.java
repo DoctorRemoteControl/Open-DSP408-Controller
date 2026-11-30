@@ -69,6 +69,12 @@ public final class CompactPeq {
     }
 
     public record Band(int gain, int frequency, int q, int type, boolean bypass) {
+        public Band withGain(int value) { return new Band(value, frequency, q, type, bypass); }
+        public Band withFrequency(int value) { return new Band(gain, value, q, type, bypass); }
+        public Band withQ(int value) { return new Band(gain, frequency, value, type, bypass); }
+        public Band withType(int value) { return new Band(gain, frequency, q, value, bypass); }
+        public Band withBypass(boolean value) { return new Band(gain, frequency, q, type, value); }
+
         public boolean valid() {
             return validGain() && validFrequency() && validQ() && validType();
         }

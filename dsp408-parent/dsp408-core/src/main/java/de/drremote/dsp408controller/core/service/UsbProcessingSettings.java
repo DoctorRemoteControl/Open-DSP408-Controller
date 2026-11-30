@@ -106,23 +106,11 @@ public final class UsbProcessingSettings {
             }
         }
         if ("peq".equals(operation) && library.writeCapabilities().supports(input ? Operation.INPUT_PEQ : Operation.OUTPUT_PEQ, channel)) {
-            var byBand = new TreeMap<Integer, Layout>();
-            if (input) {
-                var bypass = library.inputPeqBypassLocations(channel);
-                for (var band : blockIndices().flatMap(i -> library.inputPeqLocationsForBlock(i).stream())
-                        .filter(row -> row.channel() == channel).distinct().toList()) {
-                    var bit = bypass.stream().filter(pos -> pos.bitIndex() == band.bandIndex() - 1).findFirst().orElseThrow();
-                    byBand.put(band.bandIndex(), peq(band.bandIndex(), band.gain(), band.frequency(), band.q(), band.filterType(),
-                            new PeqFieldLocation(bit.blockIndex(), bit.dataOffset()), bit.bitIndex()));
-                }
-            } else {
-                for (var band : blockIndices().flatMap(i -> library.outputPeqLocationsForBlock(i).stream())
-                        .filter(row -> row.channel() == channel).distinct().toList()) {
-                    byBand.put(band.bandIndex(), peq(band.bandIndex(), band.gain(), band.frequency(), band.q(), band.filterType(),
-                            band.bypassMask(), band.bypassBitIndex()));
-                }
+            var bands = FullSizePeqBand.forChannel(library, channel);
+            if (bands.size() == CompactPeq.bandCount(channel)) {
+                return bands.stream().map(b -> peq(b.band(), b.gain(), b.frequency(), b.q(), b.type(),
+                        b.bypass(), b.bit())).toList();
             }
-            if (byBand.size() == (input ? 8 : 9)) return List.copyOf(byBand.values());
         }
         if ("gate".equals(operation) && input && library.writeCapabilities().supports(Operation.INPUT_GATE, channel)) {
             var gate = blockIndices().flatMap(i -> library.inputGateLocationsForBlock(i).stream())

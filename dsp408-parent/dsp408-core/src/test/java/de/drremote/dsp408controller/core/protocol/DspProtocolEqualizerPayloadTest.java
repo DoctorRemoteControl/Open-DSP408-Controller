@@ -9,6 +9,16 @@ import org.junit.jupiter.api.Test;
 class DspProtocolEqualizerPayloadTest {
 
     @Test
+    void engineeringBandBuildersUseTheSameSelectorsAsConfirmedFullSizeEditors() {
+        for (byte[] band : java.util.List.of(
+                DspProtocol.buildOutputPeq(1, 2, 0, 1011.62, 1.3, PeqFilterType.PEAK, false),
+                DspProtocol.buildInputPeq(0, 2, 0, 1011.62, 1.3, PeqFilterType.PEAK, false))) {
+            assertEquals(171, Byte.toUnsignedInt(band[8]));
+            assertEquals(21, Byte.toUnsignedInt(band[10]));
+        }
+    }
+
+    @Test
     void geqFaderSelectsNearestTenthWithDecimalMidpointsUpward() {
         for (int raw = 0; raw < 240; raw++) {
             double midpoint = (raw - 119.5) / 10;

@@ -738,6 +738,49 @@ class DspParameterSessionTest {
     }
 
     @Test
+    void directFirTcpClientChangesOnlyTheInputBandQ() throws Exception {
+        byte[] config = new byte[1556];
+        for (int ch = 0; ch < 4; ch++) config[152 + 138 * ch] = (byte) (1 << ch);
+        for (int ch = 0; ch < 8; ch++) config[674 + 108 * ch] = (byte) (1 << ch);
+        byte[] original = {89, 0, (byte) 201, 0, 35, 4};
+        System.arraycopy(original, 0, config, 122, original.length);
+        config[1436] = (byte) 0xA1;
+        try (Peer peer = new Peer("FIR408 V0113P", (input, output) -> {
+            serveMatchingSettingsReads(input, output, config, 14);
+            assertArrayEquals(new byte[]{0, 1, 10, 0x33, 0, 7, 89, 0, (byte) 201, 0, 21, 4, 1}, read(input));
+            config[126] = 21;
+            write(output, new byte[]{1, 0, 1, 1});
+            serveMatchingSettingsReads(input, output, config, 14);
+        })) {
+            client(peer.connect()).setInputPeqQ(0, 8, 1.3);
+        }
+    }
+
+    private static void serveMatchingSettingsReads(PushbackInputStream input, OutputStream output,
+                                                   byte[] config, int count) throws Exception {
+        for (int index = 0; index < count; index++) {
+            byte[] request = read(input);
+            assertEquals(0x27, request[3] & 255);
+            int selector = request[4] & 255;
+            int offset = selector * 50;
+            write(output, block(selector, java.util.Arrays.copyOfRange(config, offset, Math.min(offset + 50, config.length))));
+        }
+    }
+
+    @Test
+    void directFirTcpClientCannotWriteAfterAShortPreRead() throws Exception {
+        try (Peer peer = new Peer("FIR408 V0113P", (input, output) -> {
+            byte[] request = read(input);
+            assertEquals(0x27, request[3] & 255);
+            write(output, block(request[4] & 255, new byte[49]));
+            assertNoFurtherUpload(input);
+        })) {
+            var direct = client(peer.connect());
+            assertThrows(IOException.class, () -> direct.setOutputPeqFrequency(8, 9, 1000));
+        }
+    }
+
+    @Test
     void firPeqWritesTheEditorQSelectorForInputsAndOutputs() throws Exception {
         byte[] inputFields = new byte[50];
         inputFields[22] = 120;

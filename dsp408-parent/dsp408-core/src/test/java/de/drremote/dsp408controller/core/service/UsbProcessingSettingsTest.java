@@ -17,9 +17,38 @@ import de.drremote.dsp408.usb.hid.DspUsbTransport;
 import de.drremote.dsp408controller.core.library.DspLibraryLoader;
 import de.drremote.dsp408controller.core.net.MiniUsbFixture;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
+import de.drremote.dsp408controller.core.protocol.PeqFilterType;
 import de.drremote.dsp408controller.core.state.DspState;
 
 class UsbProcessingSettingsTest {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void directClientEditsOnlyOneFieldOfTheStoredOutputBand(boolean fir) throws Exception {
+        var peer = new Peer(fir);
+        int band = fir ? 1408 : 1376;
+        byte[] original = HexFormat.of().parseHex("5a00aa001502");
+        System.arraycopy(original, 0, peer.config, band, original.length);
+        int mask = fir ? 1459 : 1435;
+        peer.config[mask - 1] = 0x5a;
+        peer.config[mask] = (byte) 0xa1;
+        try (var client = MiniUsbFixture.clientFor(peer)) {
+            client.connect();
+            client.setOutputPeqFrequency(8, 9, 1011.62);
+            assertEquals("00010a330b085a00ab00150201", peer.lastPayload);
+            client.setOutputPeqQRaw(8, 9, 35);
+            assertEquals("00010a330b085a00ab00230201", peer.lastPayload);
+            client.setOutputPeqGainCode(8, 9, 77);
+            assertEquals("00010a330b084d00ab00230201", peer.lastPayload);
+            client.setOutputPeq(8, 9, -3, 1000, 1.3,
+                    PeqFilterType.PEAK);
+            assertEquals("00010a330b085a00aa00150001", peer.lastPayload);
+            assertEquals(0x5a, Byte.toUnsignedInt(peer.config[mask - 1]));
+            assertEquals(0xa1, Byte.toUnsignedInt(peer.config[mask]));
+            peer.ignoreWrite = true;
+            assertThrows(IOException.class, () -> client.setOutputPeqQRaw(8, 9, 10));
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void writesExactProcessingRecordsAndRequiresFreshReadback(boolean fir) throws Exception {
@@ -230,7 +259,8 @@ class UsbProcessingSettingsTest {
                 }
                 case 0x33 -> {
                     System.arraycopy(payload,6,config,fir ? 1408 : 1376,6);
-                    config[fir ? 1459 : 1435] = payload[12];
+                    int mask = fir ? 1459 : 1435;
+                    config[mask] = (byte) ((config[mask] & 0xfe) | payload[12]);
                 }
                 case 0x3f -> System.arraycopy(payload,5,config,fir ? 1414 : 1392,payload.length-5);
                 case 0x30 -> System.arraycopy(payload,5,config,fir ? 128 : 1382,payload.length-5);

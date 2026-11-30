@@ -59,7 +59,7 @@ final class DspEqualizerProtocol {
                 peqIndex,
                 gainCode,
                 defaultPeqFrequencyRaw(peqIndex),
-                DspCodecRegistry.peqQ().doubleToRaw(3.0),
+                DspCodecRegistry.editorFilters().q().doubleToRaw(3.0),
                 PeqFilterType.PEAK
         );
     }
@@ -84,8 +84,8 @@ final class DspEqualizerProtocol {
                 outputNumber,
                 peqIndex,
                 DspCodecRegistry.peqGain().doubleToRaw(gainDb),
-                DspCodecRegistry.peqFrequency().doubleToRaw(frequencyHz),
-                DspCodecRegistry.peqQ().doubleToRaw(q),
+                DspCodecRegistry.editorFrequency().doubleToRaw(frequencyHz),
+                DspCodecRegistry.editorFilters().q().doubleToRaw(q),
                 filterType,
                 bypass
         );
@@ -102,8 +102,8 @@ final class DspEqualizerProtocol {
                 inputChannelIndex,
                 peqIndex,
                 DspCodecRegistry.peqGain().doubleToRaw(gainDb),
-                DspCodecRegistry.peqFrequency().doubleToRaw(frequencyHz),
-                DspCodecRegistry.peqQ().doubleToRaw(q),
+                DspCodecRegistry.editorFrequency().doubleToRaw(frequencyHz),
+                DspCodecRegistry.editorFilters().q().doubleToRaw(q),
                 filterType,
                 bypass
         );
@@ -298,7 +298,7 @@ final class DspEqualizerProtocol {
             case 9 -> 14250.0;
             default -> throw new IllegalArgumentException("PEQ index must be in range 1..9");
         };
-        return DspCodecRegistry.peqFrequency().doubleToRaw(hz);
+        return DspCodecRegistry.editorFrequency().doubleToRaw(hz);
     }
 
     private static double defaultInputPeqFrequency(int peqIndex) {
