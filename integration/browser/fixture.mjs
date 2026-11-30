@@ -282,7 +282,7 @@ export async function fixture() {
        .replace('<body>', '<body data-console-host="true" data-read-only="'+(state.readOnly===true)+'">');
    const ext=asset.slice(asset.lastIndexOf('.'));
    res.writeHead(200,{'Content-Type':(ext==='.js'?'text/javascript':ext==='.json'?'application/json':mime[ext])+'; charset=utf-8','Cache-Control':'no-store',
-    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"});res.end(bytes);
+    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://api.openai.com/v1/responses http://127.0.0.1:17840; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"});res.end(bytes);
   }catch(error){if(!res.headersSent)res.writeHead(500);res.end(error.message);}
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

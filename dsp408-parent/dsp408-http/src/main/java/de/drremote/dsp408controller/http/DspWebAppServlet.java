@@ -56,7 +56,7 @@ public final class DspWebAppServlet extends HttpServlet {
         response.setHeader("Cache-Control","no-store");
         response.setHeader("X-Content-Type-Options","nosniff");
         response.setHeader("Referrer-Policy","no-referrer");
-        response.setHeader("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' "+assistantSources+"; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
+        response.setHeader("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://api.openai.com/v1/responses "+assistantSources+"; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
         String path=request.getPathInfo();
         if(path==null||path.isEmpty()){response.sendRedirect(request.getContextPath()+HTTP_ALIAS+"/");return;}
         boolean entry=path.equals("/")||path.equals("/index.html")||path.equals("/console/index.html");
