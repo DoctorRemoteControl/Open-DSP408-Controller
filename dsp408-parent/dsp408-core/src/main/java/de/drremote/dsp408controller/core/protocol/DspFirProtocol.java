@@ -138,14 +138,14 @@ final class DspFirProtocol {
                                            byte[] coefficientData) {
         checkAnyChannel(channel);
         checkUploadTapCount(tapCount);
-        if (chunkIndex < 0 || chunkIndex > 0xFF) {
-            throw new IllegalArgumentException("FIR chunk index must be in range 0..255");
+        int chunkCount = Math.ceilDiv(tapCount, EXTERNAL_FIR_UPLOAD_CHUNK_FLOATS);
+        if (chunkIndex < 0 || chunkIndex >= chunkCount) {
+            throw new IllegalArgumentException("FIR chunk index exceeds the declared tap count");
         }
-        if (coefficientData == null
-                || coefficientData.length == 0
-                || coefficientData.length > EXTERNAL_FIR_UPLOAD_CHUNK_FLOATS * 4
-                || coefficientData.length % 4 != 0) {
-            throw new IllegalArgumentException("FIR coefficient chunk must contain 1..12 float32 values");
+        int remaining = tapCount - chunkIndex * EXTERNAL_FIR_UPLOAD_CHUNK_FLOATS;
+        int expectedBytes = Float.BYTES * Math.min(remaining, EXTERNAL_FIR_UPLOAD_CHUNK_FLOATS);
+        if (coefficientData == null || coefficientData.length != expectedBytes) {
+            throw new IllegalArgumentException("FIR coefficient chunk has the wrong size for its index and total");
         }
 
         byte[] payload = new byte[8 + coefficientData.length];

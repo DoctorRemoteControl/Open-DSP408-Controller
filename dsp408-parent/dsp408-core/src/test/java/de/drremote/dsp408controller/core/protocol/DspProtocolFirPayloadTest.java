@@ -11,6 +11,16 @@ import org.junit.jupiter.api.Test;
 class DspProtocolFirPayloadTest {
 
     @Test
+    void singleChunkBuilderRequiresTheWordsBelongingToThatIndex() {
+        assertEquals(56, DspProtocol.buildExternalFirUploadChunk(DspChannel.OUT_1, 0, 13, new byte[48]).length);
+        assertEquals(12, DspProtocol.buildExternalFirUploadChunk(DspChannel.OUT_1, 1, 13, new byte[4]).length);
+        assertThrows(IllegalArgumentException.class,
+                () -> DspProtocol.buildExternalFirUploadChunk(DspChannel.OUT_1, 0, 13, new byte[4]));
+        assertThrows(IllegalArgumentException.class,
+                () -> DspProtocol.buildExternalFirUploadChunk(DspChannel.OUT_1, 1, 12, new byte[4]));
+    }
+
+    @Test
     void buildsProcessingModeAndGeneratorPayloads() {
         assertArrayEquals(
                 hex("00 01 03 4C 0B 01"),
