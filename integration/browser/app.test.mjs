@@ -48,11 +48,12 @@ test('monitor renders the selected processor and exposes shared read-only PEQ in
   const {page,api}=await visit(t,{setup(api){compact(api);api.readOnly=true;},width:820,height:390,locale:'de-DE'});
   await ready(page);
   assert.equal(await page.locator('.channel-led').count(),8);
-  assert.equal(await page.locator('#nav-channel').textContent(),'Kanäle');
+  assert.equal(await page.locator('#nav-outputs').innerText(),'Ausgänge');
   assert.equal(await page.locator(strip('Out6')+' .mute').isVisible(),false);
-  await page.locator('#nav-channel').click();await page.selectOption('#channel-select','Out6');
+  await page.locator('#nav-outputs').click();
+  await page.locator('button[data-channel-tab=Out6]').click();
   await page.locator('#nav-eq').click();
-  assert.equal(await page.locator('#channel-select').inputValue(),'Out6');
+  assert.equal(await page.locator('button[data-channel-tab][aria-current=page]').getAttribute('data-channel-tab'),'Out6');
   await page.locator('#view-eq .eq-inline canvas').waitFor();
   await page.locator('.eq-point').first().waitFor();
   assert.equal(await page.locator('.eq-point').count(),9);
@@ -76,10 +77,11 @@ test('switching a registered processor preserves the first connection and applie
   await page.locator('#host-connection form select').last().selectOption('second');
   await page.locator('#host-connect').click();await ready(page);
   assert.equal(api.devices.main.connected,true);assert.deepEqual(api.posts(),[]);
-  await page.locator('#nav-presets').click();
+  await page.locator('#open-presets').click();
   const panel=page.locator('#presets-panel');await panel.waitFor();
-  await page.locator('#nav-overview').click();await page.locator('#open-presets').click();
-  await page.locator('#nav-presets[aria-current=page]').waitFor();
+  await page.locator('#nav-common').click();await page.locator('#nav-overview').click();
+  await page.locator('#open-presets').click();
+  await page.locator('#open-presets[aria-current=page]').waitFor();
   await panel.getByRole('button',{name:'Read preset list'}).click();
   await panel.getByLabel('Select preset').selectOption('U09');await panel.getByLabel('New preset name').fill('Hall');
   page.on('dialog',dialog=>dialog.accept());
@@ -93,7 +95,8 @@ test('interrupted linked output edits resume only after a new deliberate confirm
     const d=api.devices.main;d.firmware='FIR408 V0115P';d.cache='METER_ONLY';
     d.links=d.channels.map(c=>({channelId:c.id,memberIds:[c.id],ownerId:c.id,storedMask:1}));
   }});
-  page.on('dialog',d=>d.accept());await ready(page);await page.locator('#nav-channel').click();
+  page.on('dialog',d=>d.accept());await ready(page);
+  await page.locator('#nav-outputs').click();await page.locator('#nav-channel').click();
   const panel=page.locator('.control-card').filter({has:page.getByRole('heading',{name:'Channel links',exact:true})});
   await panel.getByLabel('Bank').selectOption('outputs');
   await panel.getByLabel('Out2',{exact:true}).check();await panel.getByLabel('Out8',{exact:true}).check();
@@ -101,7 +104,8 @@ test('interrupted linked output edits resume only after a new deliberate confirm
   const apply=panel.getByRole('button',{name:'Apply or resume saved link edit'});
   await apply.waitFor();api.devices.main.loseLinkReply='before-headers';await apply.click();
   await panel.getByText(/The link plan is still saved/).waitFor();
-  await page.reload();await ready(page);await page.locator('#nav-channel').click();
+  await page.reload();await ready(page);
+  await page.locator('#nav-outputs').click();await page.locator('#nav-channel').click();
   await apply.waitFor();assert.equal(api.linkAttempts.length,1);
   await apply.click();await panel.getByText('Channel links confirmed by DSP readback.').waitFor();
   assert.equal(api.linkAttempts.length,2);
@@ -117,7 +121,7 @@ test('FIR USB Dynamics tab applies the reviewed output limiter ratio, timing and
     }
   }});
   await ready(page);
-  await page.locator('#nav-dynamics').click();await page.selectOption('#channel-select','Out8');
+  await page.locator('#nav-outputs').click();await page.locator('button[data-channel-tab=Out8]').click();
   await page.locator('.processor-tabs').getByRole('button',{name:'Limiter',exact:true}).click();
   const panel=page.locator('#channel-limiter');
   await panel.getByLabel('Threshold (dB)').fill('-7');
@@ -175,8 +179,8 @@ test('FIR USB crossover verifies the edited IIR pass and FIR mode and reads the 
     }
   }});
   await ready(page);
-  await page.locator('#nav-crossover').click();
-  await page.locator('button[aria-controls=crossover-editor-Out5]').click();
+  await page.locator('#nav-outputs').click();await page.locator('#nav-crossover').click();
+  await page.locator('button[data-channel-tab=Out5]').click();
   const panel=page.locator('#crossover-editor-Out5'), pass=panel.locator('form[data-op=crossover]').first();
   const standby=panel.getByRole('button',{name:'FIR generator',exact:true});
   await standby.click();
@@ -190,8 +194,8 @@ test('FIR USB crossover verifies the edited IIR pass and FIR mode and reads the 
   await pass.locator('button[type=submit]').click();
   assert.equal((await (await edited).json()).values.frequencyHz,220);
   // The first edit consumed its control ETag. Reopen the view for a separately reviewed mode edit.
-  await page.reload();await ready(page);await page.locator('#nav-crossover').click();
-  await page.locator('button[aria-controls=crossover-editor-Out5]').click();
+  await page.reload();await ready(page);await page.locator('#nav-outputs').click();
+  await page.locator('#nav-crossover').click();await page.locator('button[data-channel-tab=Out5]').click();
   const form=panel.locator('form[data-op=fir-mode]');
   await form.locator('select').selectOption('fir');
   const changed=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/usb-processing/out5/fir-mode'));

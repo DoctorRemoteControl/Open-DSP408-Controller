@@ -468,6 +468,23 @@
     "/api/v1/channels/{channelId}/input-peq/{peqIndex}": {"post": {"tags": ["peq"], "summary": "Set full input PEQ band", "description": "Use one-based bands 1–8. JSON fields are type, hz, q, gainDb and bypass. Exact DSP204 and DSP206 V0104/V0104P LAN edits require an independent target and verify the full selected channel, bypass words and link bank after the ACK.", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
     "/api/v1/channels/{channelId}/input-peq/{peqIndex}/{field}": {"post": {"tags": ["peq"], "summary": "Set input PEQ field: frequency, q, gain, type, bypass", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"$ref": "#/components/parameters/peqIndex"}, {"name": "field", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
     "/api/v1/channels/{channelId}/geq/{bandIndex}/gain": {"post": {"tags": ["geq"], "summary": "Set input GEQ band gain", "parameters": [{"$ref": "#/components/parameters/channelId"}, {"name": "bandIndex", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1, "maximum": 31}}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}},
+    "/api/v1/channels/{channelId}/geq": {
+      "get": {"tags": ["geq"], "summary": "Get confirmed input GEQ bands from the synchronized DSP408 V0104 cache",
+        "parameters": [{"$ref": "#/components/parameters/channelId"}],
+        "responses": {"200": {"description": "Cached values in band order. Missing or unconfirmed bands are omitted.",
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InputGeqDto"}}}},
+          "409": {"description": "Select a connected DSP408 V0104 with a synchronized settings cache"},
+          "422": {"description": "Expected a physical input channel"}}}
+    },
+    "/api/v1/dsps/{dspId}/channels/{channelId}/geq": {
+      "get": {"tags": ["geq"], "summary": "Get confirmed input GEQ bands for a selected DSP408 V0104",
+        "parameters": [{"$ref": "#/components/parameters/dspId"}, {"$ref": "#/components/parameters/channelId"}],
+        "responses": {"200": {"description": "Cached values in band order. Missing or unconfirmed bands are omitted.",
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InputGeqDto"}}}},
+          "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"},
+          "409": {"description": "The selected DSP must support GEQ readback and have a synchronized cache"},
+          "422": {"description": "Expected a physical input channel"}}}
+    },
     "/api/v1/channels/{channelId}/gate": {
       "get": {"tags": ["gate"], "summary": "Get input gate state", "description": "Reads fresh gate settings and link status on DSP204 and DSP206 V0104/V0104P LAN sessions.", "parameters": [{"$ref": "#/components/parameters/channelId"}], "responses": {"200": {"$ref": "#/components/responses/ObjectResponse"}, "409": {"$ref": "#/components/responses/ManagedTargetRequiredResponse"}}},
       "post": {"tags": ["gate"], "summary": "Set full input gate", "description": "Compact LAN edits require an independent target and confirm the complete gate and input bank links after the ACK.", "parameters": [{"$ref": "#/components/parameters/channelId"}], "requestBody": {"$ref": "#/components/requestBodies/ObjectBody"}, "responses": {"200": {"$ref": "#/components/responses/RawTxResponse"}, "409": {"$ref": "#/components/responses/ObjectResponse"}, "503": {"$ref": "#/components/responses/DspOverloadedResponse"}}}
@@ -1350,6 +1367,16 @@
       }
     },
     "schemas": {
+      "InputGeqDto": {
+        "type": "object", "required": ["id", "bands"],
+        "properties": {
+          "id": {"type": "string", "enum": ["ina", "inb", "inc", "ind"]},
+          "bands": {"type": "array", "maxItems": 31, "items": {
+            "type": "object", "required": ["bandIndex", "frequencyHz", "gainDb"], "properties": {
+              "bandIndex": {"type": "integer", "minimum": 1, "maximum": 31},
+              "frequencyHz": {"type": "number"}, "gainDb": {"type": "number"}}}}
+        }
+      },
       "UsbProcessingRow": {
         "type": "object", "required": ["band", "revision", "writable", "values"],
         "properties": {"band": {"type": "integer", "description": "1-based PEQ band or zero for dynamics"},

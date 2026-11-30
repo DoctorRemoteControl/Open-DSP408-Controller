@@ -49,17 +49,16 @@ The packaged server uses the persistent registry and device auto-connect setting
 
 ## Use the console
 
-- **Overview** shows physical channels, device names, meters and indicators. Open a channel's gain
+- **Common → Gain** shows physical channels, device names, meters and indicators. Open a channel's gain
   strip to preview and apply a value. **Soundcheck meters** opens a larger meter view.
-- **Channels** shows the selected input or output, its basic settings and channel links.
-  Choose the channel once and open **EQ** for its editable response curve or **Dynamics** for its
-  gate, compressor or limiter. The selected channel carries over between these tabs.
+- **Inputs** and **Outputs** each have a tab for every physical channel. Choose a channel to
+  open its basic settings and links, **PEQ**, **Crossovers** or an available **Gate**, **Compressor**
+  or **Limiter**. Each bank remembers its selected channel and editor.
   A saved link plan stays with the registered device, endpoint and firmware. A fresh confirmation
   resumes an interrupted edit. [Channel links](CHANNEL-LINK-EDITOR.md)
-- **Routing** shows the matrix. **Crossovers** shows each output's filters and frequency response.
+- **Common → Matrix** shows the routing matrix. **Crossovers** shows each output's filters and frequency response.
   Available reads and edits depend on the native firmware, transport and group membership.
-- **Presets** recalls and stores presets on supported processors. The preset button in the header
-  opens the same panel. The **Device settings** gear opens test-tone controls and configuration export.
+- The preset button in the header opens the directory for recalling and storing presets. The **Device settings** gear opens test-tone controls and configuration export.
 - The device management page also has **Require readback for every scalar change**. TCP defaults
   to a device ACK. Compact scalars and supported USB writes always require checked readback. The
   console labels acknowledged commands separately from verified readings. A possibly transmitted
@@ -70,14 +69,14 @@ The packaged server uses the persistent registry and device auto-connect setting
 
 ### Direct USB processing
 
-In **EQ** or **Dynamics**, select the physical input or output to edit.
+Select a physical input or output, then open **PEQ** or its dynamics processor.
 An independent channel on DSP408 V0104 or FIR408 V0113P supports the edits in the
 [direct USB processing table](../dsp408-parent/dsp408-http/README.md#direct-usb-processing).
 **Apply** sends the reviewed settings. The Controller verifies the stored values after
 the acknowledgement. If the channel becomes linked or another editor changes the row,
 reload it before applying a new draft.
 
-In **Crossovers**, select a FIR408 V0113P output to read its signal path.
+Select a FIR408 V0113P output and open **Crossovers** to read its signal path.
 In IIR mode, edit the high-pass or low-pass cutoff and slope independently.
 In IIR mode, **FIR generator** opens the stored FIR settings while IIR stays active.
 Choose **Read FIR generator** to see the filter type, window, cutoffs and taps.

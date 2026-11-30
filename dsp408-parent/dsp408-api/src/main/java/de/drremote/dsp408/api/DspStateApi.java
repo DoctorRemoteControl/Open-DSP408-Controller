@@ -44,6 +44,10 @@ public interface DspStateApi extends DspConnectionApi {
         return List.of();
     }
 
+    default InputGeqDto getInputGeq(String channelId) {
+        throw new UnsupportedOperationException("Input GEQ readback is unavailable");
+    }
+
     default PeqChannelDto getPeqChannel(String channelId) {
         String requested = channelId == null ? "" : channelId.trim();
         return getPeqChannels().stream()

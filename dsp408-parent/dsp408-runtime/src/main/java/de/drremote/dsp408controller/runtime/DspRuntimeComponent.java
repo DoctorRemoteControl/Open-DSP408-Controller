@@ -42,6 +42,7 @@ import de.drremote.dsp408.api.DspDeviceRegistrationDto;
 import de.drremote.dsp408.api.DspDeviceRegistryDto;
 import de.drremote.dsp408.api.InputCompressorDto;
 import de.drremote.dsp408.api.InputGateDto;
+import de.drremote.dsp408.api.InputGeqDto;
 import de.drremote.dsp408.api.LimiterDto;
 import de.drremote.dsp408.api.MatrixCrosspointDto;
 import de.drremote.dsp408.api.MatrixOutputDto;
@@ -496,6 +497,14 @@ public final class DspRuntimeComponent implements DspService {
     @Override
     public PeqChannelDto getPeqChannel(String channelId) {
         return stateQueries.peqChannel(channelId);
+    }
+
+    @Override
+    public synchronized InputGeqDto getInputGeq(String channelId) {
+        if (!isConnected() || !getSettingsCacheStatus().ready()) {
+            throw new IllegalStateException("Wait for the device settings cache to synchronize");
+        }
+        return stateQueries.inputGeq(channelId);
     }
 
     @Override

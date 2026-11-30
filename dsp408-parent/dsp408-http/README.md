@@ -65,6 +65,7 @@ See the [device registry examples](../../docs/HEADLESS-SERVER.md#register-and-op
 - `GET /api/v1/matrix`
 - `GET /api/v1/matrix/{outputId}`
 - `GET /api/v1/channels/{channelId}/gate`
+- `GET /api/v1/channels/{channelId}/geq` (confirmed input bands in the synchronized DSP408 V0104 settings cache)
 - `GET /api/v1/channels/{channelId}/meter`
 - `POST /api/v1/channels/{channelId}/name`
 - `POST /api/v1/channels/{channelId}/gain`
@@ -140,7 +141,7 @@ The generator is global and the command carries no amplitude setting.
 
 ## Compact DSP dynamics
 
-On DSP204 and DSP206 V0104/V0104P LAN connections, open **Dynamics**, select a physical channel
+On DSP204 and DSP206 V0104/V0104P LAN connections, select a physical channel under **Inputs** or **Outputs**
 and choose its gate, compressor or limiter. Its controls use these existing GET and POST paths.
 
 | Channel | Path | POST fields |
@@ -175,7 +176,7 @@ both crossover filters read when the connection opened, with
 
 ## Compact DSP matrix
 
-Open **Routing** and select a physical crosspoint to read the output's assignments and mix gains.
+Open **Common → Matrix** and select a physical crosspoint to read the output's assignments and mix gains.
 
 On DSP204 and DSP206 V0104/V0104P LAN connections, `GET /api/v1/matrix`
 reads all physical output rows and `GET /api/v1/matrix/{outputId}` reads one.

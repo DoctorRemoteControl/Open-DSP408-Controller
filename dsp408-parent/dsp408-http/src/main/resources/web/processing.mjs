@@ -104,6 +104,8 @@ export function createProcessing(s,current){
     const firOutputs=ids(ch.filter(c=>usbSupports('fir-mode',c.id)));
     return {'fir-mode-json':firOutputs,'fir-json':firOutputs,'peq-json':ids(ch.filter(c=>c.compactPeqAvailable||full)),'matrix-json':ids(ch.filter(c=>c.id.startsWith('out')&&(c.compactMatrixAvailable||full))),
       'crossovers-json':ids(ch.filter(c=>s.canReadCrossover(c.id))),
+      'geq-json':s.capabilities?.deviceVersion==='DSP408 V0104'&&s.capabilities.firmwareRecognized
+        ?ids(ch.filter(c=>c.id.startsWith('in'))):[],
       'gates-json':ids(dyn.filter(c=>c.id.startsWith('in'))),
       'input-compressors-json':full&&s.capabilities.deviceVersion==='FIR408 V0113P'?ids(ch.filter(c=>c.id.startsWith('in'))):[],
       'compressors-json':ids(dyn.filter(c=>c.id.startsWith('out')&&(c.compactDynamicsAvailable||s.capabilities?.deviceVersion==='DSP408 V0104'))),'limiters-json':ids(dyn.filter(c=>c.id.startsWith('out')))};
@@ -159,6 +161,15 @@ export function createProcessing(s,current){
   }
   async function read(op,query={}){
     const supported=readChannels()[op]??[];
+    if(op==='geq-json'){
+      if(!supported.includes(query.channel))throw new Error('Input GEQ unavailable on this channel.');
+      const id=query.channel.toLowerCase();
+      const row=await s.settingsRequest('/channels/'+id+'/geq');
+      current();
+      if(row?.id!==id||!Array.isArray(row.bands))throw new Error('GEQ channel readback unavailable.');
+      return {firmware:s.capabilities.deviceVersion,channel:query.channel,
+        bands:row.bands.map(b=>({band:b.bandIndex,frequency_hz:b.frequencyHz,gain_db:b.gainDb}))};
+    }
     const kind=({'fir-mode-json':'fir-mode','fir-json':'fir-generator','peq-json':'peq','matrix-json':'matrix','crossovers-json':'crossover'})[op]??dynamics[op];
     if(!kind||!supported.length)throw new Error('Unsupported processing operation.');
     const channels=op==='peq-json'||query.channel?[query.channel]:supported;

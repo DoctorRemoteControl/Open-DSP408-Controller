@@ -11,6 +11,7 @@ import de.drremote.dsp408.api.CrossoverDto;
 import de.drremote.dsp408.api.DeviceInfoDto;
 import de.drremote.dsp408.api.InputCompressorDto;
 import de.drremote.dsp408.api.InputGateDto;
+import de.drremote.dsp408.api.InputGeqDto;
 import de.drremote.dsp408.api.LimiterDto;
 import de.drremote.dsp408.api.MatrixOutputDto;
 import de.drremote.dsp408.api.MeterDto;
@@ -119,6 +120,22 @@ final class DspStateQueries {
 
     List<InputGateDto> inputGates() {
         return dtoMapper.inputGates();
+    }
+
+    InputGeqDto inputGeq(String channelId) {
+        DspChannel input = physicalChannel(requireInput(channelId));
+        var profile = controller.parameterCatalog();
+        if (!profile.firmwareRecognized() || !"DSP408 V0104".equals(profile.deviceVersion())) {
+            throw new UnsupportedDspOperationException("Input GEQ readback requires DSP408 V0104");
+        }
+        var state = controller.state();
+        synchronized (state) {
+            var bands = state.inputGeq(input).bands().stream()
+                    .filter(band -> band.frequencyConfirmedFromDevice() && band.gainConfirmedFromDevice())
+                    .map(band -> new InputGeqDto.Band(band.bandIndex(), band.frequencyHz(), band.gainDb()))
+                    .toList();
+            return new InputGeqDto(DspRuntimeDtoMapper.channelId(input), bands);
+        }
     }
 
     InputGateDto inputGate(String channelId) {
