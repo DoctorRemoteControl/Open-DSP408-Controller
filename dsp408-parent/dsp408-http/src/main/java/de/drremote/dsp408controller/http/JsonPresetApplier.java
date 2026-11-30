@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.RejectedExecutionException;
 
+import de.drremote.dsp408.api.DspDbInput;
 import de.drremote.dsp408.api.DspService;
 
 final class JsonPresetApplier {
@@ -299,7 +300,7 @@ final class JsonPresetApplier {
 
             String name = requiredString(item, "name", itemPath);
             validateAsciiName(name, itemPath + ".name");
-            double gainDb = rangedDouble(item, "gainDb", -60.0, 12.0, itemPath);
+            double gainDb = decibel(item, "gainDb", DspDbInput.CHANNEL, itemPath);
             boolean phaseInverted = requiredBoolean(item, "phaseInverted", itemPath);
             double delayMs = rangedDouble(item, "delayMs", 0.0, 680.0, itemPath);
             boolean unmuteAfterApply = optionalBoolean(item, "unmuteAfterApply", false, itemPath);
@@ -340,7 +341,7 @@ final class JsonPresetApplier {
         if (!INPUT_IDS.contains(input)) {
             throw new IllegalArgumentException(path + ".input is not a valid input channel: " + input + ".");
         }
-        double gainDb = rangedDouble(route, "crosspointGainDb", -60.0, 0.0, path);
+        double gainDb = decibel(route, "crosspointGainDb", DspDbInput.MATRIX, path);
         return new RoutePlan(input, gainDb);
     }
 
@@ -402,7 +403,7 @@ final class JsonPresetApplier {
         Map<String, Object> limiter = objectValue(value, path);
         requireOnlyFields(limiter, Set.of("enabled", "thresholdDb", "attackMs", "releaseMs", "status"), path);
         boolean enabled = requiredBoolean(limiter, "enabled", path);
-        double thresholdDb = rangedDouble(limiter, "thresholdDb", -90.0, 20.0, path);
+        double thresholdDb = decibel(limiter, "thresholdDb", DspDbInput.THRESHOLD, path);
         double attackMs = rangedDouble(limiter, "attackMs", 1.0, 999.0, path);
         double releaseMs = rangedDouble(limiter, "releaseMs", 10.0, 3000.0, path);
         String status = optionalString(limiter, "status", "");
@@ -494,6 +495,15 @@ final class JsonPresetApplier {
             case "false", "0", "no", "off" -> false;
             default -> throw new IllegalArgumentException(path + " must be a boolean.");
         };
+    }
+
+    private static double decibel(Map<String, Object> object, String field, DspDbInput control, String path) {
+        if (!object.containsKey(field)) throw new IllegalArgumentException(path + "." + field + " is required.");
+        try {
+            return control.parse(String.valueOf(object.get(field)));
+        } catch (IllegalArgumentException invalid) {
+            throw new IllegalArgumentException(path + "." + field + ": " + invalid.getMessage(), invalid);
+        }
     }
 
     private double rangedDouble(

@@ -3,6 +3,7 @@ package de.drremote.dsp408controller.shell;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 
+import de.drremote.dsp408.api.DspDbInput;
 import de.drremote.dsp408.api.DspService;
 
 @Component(
@@ -369,7 +370,7 @@ public final class Dsp408Command {
 
     public Object gain(String... args) throws Exception {
         requireArgs(args, 2, "Usage: dsp408:gain <channel> <db>");
-        return service.setGain(args[0], parseDouble(args[1]));
+        return service.setGain(args[0], DspDbInput.CHANNEL.parse(args[1]));
     }
 
     public Object mute(String... args) throws Exception {
@@ -476,7 +477,7 @@ public final class Dsp408Command {
 
     public Object xgain(String... args) throws Exception {
         requireExactArgs(args, 3, "Usage: dsp408:xgain <outX> <inA|inB|inC|inD> <db>");
-        return service.setMatrixCrosspointGain(args[0], args[1], parseDouble(args[2]));
+        return service.setMatrixCrosspointGain(args[0], args[1], DspDbInput.MATRIX.parse(args[2]));
     }
 
     public Object xhpset(String... args) throws Exception {
@@ -540,7 +541,7 @@ public final class Dsp408Command {
 
     public Object opeqset(String... args) throws Exception {
         requireArgs(args, 6, "Usage: dsp408:opeqset <outX> <band> <type> <hz> <q> <gainDb>");
-        return service.setOutputPeq(args[0], parseInt(args[1]), args[2], parseDouble(args[3]), parseDouble(args[4]), parseDouble(args[5]));
+        return service.setOutputPeq(args[0], parseInt(args[1]), args[2], parseDouble(args[3]), parseDouble(args[4]), DspDbInput.PEQ.parse(args[5]));
     }
 
     public Object opeqfreq(String... args) throws Exception {
@@ -560,7 +561,7 @@ public final class Dsp408Command {
 
     public Object opeqgain(String... args) throws Exception {
         requireArgs(args, 3, "Usage: dsp408:opeqgain <outX> <band> <gainDb>");
-        return service.setOutputPeqGain(args[0], parseInt(args[1]), parseDouble(args[2]));
+        return service.setOutputPeqGain(args[0], parseInt(args[1]), DspDbInput.PEQ.parse(args[2]));
     }
 
     public Object opeqgcode(String... args) throws Exception {
@@ -597,7 +598,7 @@ public final class Dsp408Command {
 
     public Object ipeqset(String... args) throws Exception {
         requireArgs(args, 7, "Usage: dsp408:ipeqset <inX> <band> <type> <hz> <q> <gainDb> <on|off>");
-        return service.setInputPeq(args[0], parseInt(args[1]), args[2], parseDouble(args[3]), parseDouble(args[4]), parseDouble(args[5]), parseOnOff(args[6]));
+        return service.setInputPeq(args[0], parseInt(args[1]), args[2], parseDouble(args[3]), parseDouble(args[4]), DspDbInput.PEQ.parse(args[5]), parseOnOff(args[6]));
     }
 
     public Object ipeqfreq(String... args) throws Exception {
@@ -612,7 +613,7 @@ public final class Dsp408Command {
 
     public Object ipeqgain(String... args) throws Exception {
         requireArgs(args, 3, "Usage: dsp408:ipeqgain <inX> <band> <gainDb>");
-        return service.setInputPeqGain(args[0], parseInt(args[1]), parseDouble(args[2]));
+        return service.setInputPeqGain(args[0], parseInt(args[1]), DspDbInput.PEQ.parse(args[2]));
     }
 
     public Object ipeqtype(String... args) throws Exception {
@@ -627,17 +628,17 @@ public final class Dsp408Command {
 
     public Object igeq(String... args) throws Exception {
         requireArgs(args, 3, "Usage: dsp408:igeq <inX> <band> <gainDb>");
-        return service.setInputGeq(args[0], parseInt(args[1]), parseDouble(args[2]));
+        return service.setInputGeq(args[0], parseInt(args[1]), DspDbInput.GEQ.parse(args[2]));
     }
 
     public Object gateset(String... args) throws Exception {
         requireArgs(args, 5, "Usage: dsp408:gateset <inX> <thresholdDb> <holdMs> <attackMs> <releaseMs>");
-        return service.setInputGate(args[0], parseDouble(args[1]), parseDouble(args[2]), parseDouble(args[3]), parseDouble(args[4]));
+        return service.setInputGate(args[0], DspDbInput.GATE.parse(args[1]), parseDouble(args[2]), parseDouble(args[3]), parseDouble(args[4]));
     }
 
     public Object gatethreshold(String... args) throws Exception {
         requireArgs(args, 2, "Usage: dsp408:gatethreshold <inX> <thresholdDb>");
-        return service.setInputGateThreshold(args[0], parseDouble(args[1]));
+        return service.setInputGateThreshold(args[0], DspDbInput.GATE.parse(args[1]));
     }
 
     public Object gatehold(String... args) throws Exception {
@@ -657,7 +658,7 @@ public final class Dsp408Command {
 
     public Object compset(String... args) throws Exception {
         requireArgs(args, 6, "Usage: dsp408:compset <channel> <thresholdDb> <ratio> <attackMs> <releaseMs> <kneeDb>");
-        return service.setCompressor(args[0], parseDouble(args[1]), args[2], parseDouble(args[3]), parseDouble(args[4]), parseDouble(args[5]));
+        return service.setCompressor(args[0], DspDbInput.THRESHOLD.parse(args[1]), args[2], parseDouble(args[3]), parseDouble(args[4]), DspDbInput.KNEE.parse(args[5]));
     }
 
     public Object compget(String... args) throws Exception {
@@ -667,7 +668,7 @@ public final class Dsp408Command {
 
     public Object limitset(String... args) throws Exception {
         requireArgs(args, 4, "Usage: dsp408:limitset <outX> <thresholdDb> <attackMs> <releaseMs>");
-        return service.setLimiter(args[0], parseDouble(args[1]), parseDouble(args[2]), parseDouble(args[3]));
+        return service.setLimiter(args[0], DspDbInput.THRESHOLD.parse(args[1]), parseDouble(args[2]), parseDouble(args[3]));
     }
 
     public Object limitget(String... args) throws Exception {
@@ -785,7 +786,7 @@ public final class Dsp408Command {
             case "raw", "sendraw" -> target.sendRawHex(join(args));
             case "gain" -> target.setGain(
                     requiredArg(args, 0, "Usage: dsp408:dsp <id> gain <channel> <db>"),
-                    parseDouble(requiredArg(args, 1, "Usage: dsp408:dsp <id> gain <channel> <db>")));
+                    DspDbInput.CHANNEL.parse(requiredArg(args, 1, "Usage: dsp408:dsp <id> gain <channel> <db>")));
             case "mute" -> target.mute(requiredArg(args, 0, "Usage: dsp408:dsp <id> mute <channel>"));
             case "unmute" -> target.unmute(requiredArg(args, 0, "Usage: dsp408:dsp <id> unmute <channel>"));
             case "name" -> target.setChannelName(
@@ -804,7 +805,7 @@ public final class Dsp408Command {
             case "xgain" -> target.setMatrixCrosspointGain(
                     requiredArg(args, 0, "Usage: dsp408:dsp <id> xgain <outX> <inA|inB|inC|inD> <db>"),
                     requiredArg(args, 1, "Usage: dsp408:dsp <id> xgain <outX> <inA|inB|inC|inD> <db>"),
-                    parseDouble(requiredArg(args, 2, "Usage: dsp408:dsp <id> xgain <outX> <inA|inB|inC|inD> <db>")));
+                    DspDbInput.MATRIX.parse(requiredArg(args, 2, "Usage: dsp408:dsp <id> xgain <outX> <inA|inB|inC|inD> <db>")));
             case "firmode" -> target.setFirProcessingMode(
                     requiredArg(args, 0, "Usage: dsp408:dsp <id> firmode <outX> <iir|fir>"),
                     requiredArg(args, 1, "Usage: dsp408:dsp <id> firmode <outX> <iir|fir>"));

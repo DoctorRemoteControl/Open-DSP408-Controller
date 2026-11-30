@@ -9,24 +9,30 @@ import java.util.Map;
 import javax.servlet.http.HttpServletRequest;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
+
+import de.drremote.dsp408.api.DspDbInput;
 
 /** JSON and scalar validation shared by the HTTP route handlers. */
 final class DspHttpRequestParser {
-    private final ObjectMapper mapper;
+    private final ObjectReader bodyReader;
 
     DspHttpRequestParser(ObjectMapper mapper) {
-        this.mapper = mapper;
+        bodyReader = mapper.readerFor(new TypeReference<Map<String, Object>>() { })
+                .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     }
 
     Map<String, Object> readJsonBody(HttpServletRequest request) throws IOException {
         if (request.getContentLengthLong() == 0) {
             return Collections.emptyMap();
         }
-        return mapper.readValue(
-                request.getInputStream(),
-                new TypeReference<Map<String, Object>>() { }
-        );
+        return bodyReader.readValue(request.getInputStream());
+    }
+
+    double db(Map<String, Object> body, String field, DspDbInput control) {
+        return control.parse(requireString(body, field));
     }
 
     double requireDouble(Map<String, Object> body, String field) {

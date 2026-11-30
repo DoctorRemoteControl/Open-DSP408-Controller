@@ -1,9 +1,11 @@
 package de.drremote.dsp408controller.core.service;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import de.drremote.dsp408.api.DspDbInput;
 import de.drremote.dsp408.usb.hid.DspUsbTransport;
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
 import de.drremote.dsp408controller.core.library.ClassicMeterOnlyProfile;
@@ -97,7 +99,8 @@ public final class DspParameterCatalog {
             return value;
         }
         if (!(value instanceof Number number)) throw new IllegalArgumentException(parameter.id() + " requires a number");
-        double numeric = number.doubleValue();
+        double numeric = parameter == DspParameter.GAIN && number instanceof BigDecimal exact
+                ? DspDbInput.CHANNEL.forService(exact) : number.doubleValue();
         double minimum = parameter == DspParameter.GAIN ? -60.0 : 0.0;
         double maximum = parameter == DspParameter.GAIN ? 12.0 : 680.0;
         if (!Double.isFinite(numeric) || numeric < minimum || numeric > maximum) {

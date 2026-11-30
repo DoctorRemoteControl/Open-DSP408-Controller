@@ -5,6 +5,7 @@ import java.util.Map;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
+import de.drremote.dsp408.api.DspDbInput;
 import de.drremote.dsp408.api.DspService;
 
 /** Routes gate, compressor, limiter and Auto-Limit write endpoints. */
@@ -34,11 +35,11 @@ final class DspDynamicsPostHandler {
             Map<String, Object> body = requestParser.readJsonBody(request);
             responses.writeJson(response, 200, dsp.setCompressor(
                     channelId,
-                    requestParser.requireDouble(body, "thresholdDb"),
+                    requestParser.db(body, "thresholdDb", DspDbInput.THRESHOLD),
                     requestParser.requireString(body, "ratio"),
                     requestParser.requireDouble(body, "attackMs"),
                     requestParser.requireDouble(body, "releaseMs"),
-                    requestParser.requireDouble(body, "kneeDb")
+                    requestParser.db(body, "kneeDb", DspDbInput.KNEE)
             ));
             return true;
         }
@@ -58,12 +59,12 @@ final class DspDynamicsPostHandler {
                     return true;
                 }
             }
-            double threshold = requestParser.requireDouble(body, "thresholdDb");
+            double threshold = requestParser.db(body, "thresholdDb", DspDbInput.THRESHOLD);
             double attack = requestParser.requireDouble(body, "attackMs");
             double release = requestParser.requireDouble(body, "releaseMs");
             boolean compactKnee = body.containsKey("kneeDb") && dsp.getChannel(channelId).compactDynamicsAvailable();
             responses.writeJson(response, 200, compactKnee
-                    ? dsp.setLimiter(channelId, threshold, attack, release, requestParser.requireDouble(body, "kneeDb"))
+                    ? dsp.setLimiter(channelId, threshold, attack, release, requestParser.db(body, "kneeDb", DspDbInput.LIMITER_KNEE))
                     : dsp.setLimiter(channelId, threshold, attack, release));
             return true;
         }
@@ -131,7 +132,7 @@ final class DspDynamicsPostHandler {
         if (field.isBlank()) {
             responses.writeJson(response, 200, dsp.setInputGate(
                     channelId,
-                    requestParser.requireDouble(body, "thresholdDb"),
+                    requestParser.db(body, "thresholdDb", DspDbInput.GATE),
                     requestParser.requireDouble(body, "holdMs"),
                     requestParser.requireDouble(body, "attackMs"),
                     requestParser.requireDouble(body, "releaseMs")
@@ -142,7 +143,7 @@ final class DspDynamicsPostHandler {
             responses.writeJson(
                     response,
                     200,
-                    dsp.setInputGateThreshold(channelId, requestParser.requireDouble(body, "thresholdDb"))
+                    dsp.setInputGateThreshold(channelId, requestParser.db(body, "thresholdDb", DspDbInput.GATE))
             );
             return true;
         }

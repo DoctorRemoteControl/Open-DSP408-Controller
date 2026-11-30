@@ -1,6 +1,6 @@
 // The browser selects one persistent Java registry entry. Every device request uses its explicit ID.
 import { DspSession, LiveUpdates, freshMeterSample, globalInputIndicators, fieldView, meterReading } from '../model.mjs';
-import { createProcessing, physical } from '../processing.mjs';
+import { createProcessing, physical, typedDb } from '../processing.mjs';
 import { createLinks } from '../links.mjs';
 
 const scalars = {gain:'gain_db', mute:'muted', phase:'phase', delay:'delay_ms'};
@@ -237,7 +237,7 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
         const choices=op==='mute'?['off','on']:['normal','inverted'];
         if(!choices.includes(b.value))throw new Error('Invalid channel value.');
         value=b.value===choices[1];
-      }else value=Number(b.value);
+      }else value=op==='gain'?typedDb(b.value,'gain',-60,12):Number(b.value);
       const verify=session.requiresVerification||preferences?.getItem('dsp408.verify')==='on';
       session.setVerification(verify);
       let result;

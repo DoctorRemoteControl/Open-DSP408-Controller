@@ -16,6 +16,11 @@
 	<dependencies>
         <dependency>
             <groupId>de.drremote</groupId>
+            <artifactId>dsp408-api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>de.drremote</groupId>
             <artifactId>dsp408-usb-hid</artifactId>
             <version>${dsp408.protocol.version}</version>
         </dependency>

@@ -33,9 +33,9 @@ test('scalar changes keep verified vs ACK outcomes and reject stale draft revisi
   const {api,host}=await setup(t,{preferences});
   await host.describe();
   const status=await host.request('status');
-  const result=await host.request('gain',{method:'POST',body:{channel:'Out8',value:'-8',settings_version:status.settings_version}});
+  const result=await host.request('gain',{method:'POST',body:{channel:'Out8',value:'-19.850000000000000001',settings_version:status.settings_version}});
   assert.equal(result.outcome,'verified');
-  assert.equal(result.readback.gain_db,-8);
+  assert.equal(result.readback.gain_db,-19.9);
   assert.equal(api.posts().at(-1).body.verify,true);
   await new Promise(resolve=>setTimeout(resolve,170));
   const next=await host.request('status');
@@ -175,7 +175,7 @@ test('direct FIR USB scopes complete EQ and dynamics edits to the reviewed row a
   const edit=(op,body)=>host.request(op,{method:'POST',body});
   const read=(op,channel)=>host.request(op,{query:{channel}});
   assert.equal((await read('limiters-json','Out8')).outputs[0].ratio,15);
-  const lim=await edit('limiter',{channel:'Out8',value:'-6',arg1:'8',arg2:'10',arg3:'75',arg4:'2'});
+  const lim=await edit('limiter',{channel:'Out8',value:'-6.49999999999999999',arg1:'8',arg2:'10',arg3:'75',arg4:'2'});
   assert.equal(lim.outcome,'verified');
   assert.deepEqual(api.posts().at(-1).body,{band:0,revision:'lim',values:{thresholdDb:-6,ratio:8,attackMs:10,releaseMs:75,kneeDb:2}});
   assert.match(api.posts().at(-1).ifMatch,/^"fixture-main-1\.\d+"$/);
@@ -184,8 +184,9 @@ test('direct FIR USB scopes complete EQ and dynamics edits to the reviewed row a
   assert.equal(api.posts().at(-1).body.values.type,7);assert.equal(api.posts().at(-1).body.values.frequencyHz,800);
   const eq=await read('peq-json','Out8');
   assert.equal(eq.bands[0].type,'high-shelf');
-  const body={channel:'Out8',value:'9',arg1:'1200',arg2:'1.2',arg3:'-3',arg4:'low-shelf',arg5:'off'};
-  await edit('peq',body);assert.deepEqual(api.posts().at(-1).body.values,{frequencyHz:1200,q:1.2,gainDb:-3,type:1,bypass:0});
+  const body={channel:'Out8',value:'9',arg1:'1200',arg2:'1.2',arg3:'-0.89999999999999999',arg4:'low-shelf',arg5:'off'};
+  await assert.rejects(edit('peq',{...body,arg3:'12.000000000000000001'}));
+  await edit('peq',body);assert.deepEqual(api.posts().at(-1).body.values,{frequencyHz:1200,q:1.2,gainDb:-0.8,type:1,bypass:0});
   await read('peq-json','Out8'); d.usbProcessing['out8/peq'][0].revision='external-editor';
   await assert.rejects(edit('peq',body),error=>error.httpStatus===409);
 });

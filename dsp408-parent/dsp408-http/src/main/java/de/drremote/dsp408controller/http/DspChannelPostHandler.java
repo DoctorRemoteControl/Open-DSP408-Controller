@@ -7,6 +7,7 @@ import java.util.Map;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
+import de.drremote.dsp408.api.DspDbInput;
 import de.drremote.dsp408.api.ChannelLinkDto;
 import de.drremote.dsp408.api.ChannelLinkEditPlanDto;
 import de.drremote.dsp408.api.DspService;
@@ -108,7 +109,7 @@ final class DspChannelPostHandler {
             responses.writeJson(response, 200, dsp.setMatrixCrosspointGain(
                     requestParser.requireString(body, "output"),
                     requestParser.requireString(body, "input"),
-                    requestParser.requireDouble(body, "db")
+                    requestParser.db(body, "db", DspDbInput.MATRIX)
             ));
             return true;
         }
@@ -116,7 +117,7 @@ final class DspChannelPostHandler {
         if (isDirectChannelGainPath(path)) {
             String channelId = path.substring("/channels/".length(), path.length() - "/gain".length());
             Map<String, Object> body = requestParser.readJsonBody(request);
-            double db = requestParser.requireDouble(body, "db");
+            double db = requestParser.db(body, "db", DspDbInput.CHANNEL);
             responses.writeJson(response, 200, Map.of(
                     "ok", true,
                     "message", "Gain set.",

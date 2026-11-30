@@ -244,9 +244,10 @@ final class DspParameterWrites {
                 operation.attempted = true;
             };
             Runnable afterAck = () -> operation.acknowledged = true;
+            Object target = parameter == DspParameter.GAIN ? operation.normalizedValue : operation.request.value();
             readback = session.catalog().requiresWriteVerification()
-                    ? session.writeVerifiedUsbGain(channel, operation.request.value(), interactive, beforeSend, afterAck)
-                    : session.writeVerifiedCompactScalar(channel, parameter, operation.request.value(), beforeSend, afterAck);
+                    ? session.writeVerifiedUsbGain(channel, target, interactive, beforeSend, afterAck)
+                    : session.writeVerifiedCompactScalar(channel, parameter, target, beforeSend, afterAck);
         } catch (UnsupportedDspOperationException unsupported) {
             return operation.reject("unsupported_parameter", unsupported.getMessage());
         }

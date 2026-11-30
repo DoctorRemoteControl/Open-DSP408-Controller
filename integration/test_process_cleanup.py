@@ -27,6 +27,7 @@ class StressCleanupTest(unittest.TestCase):
             scripts.mkdir(parents=True)
             shutil.copy2(Path(__file__).with_name('connection_stress.py'), scripts/'connection_stress.py')
             inputs = [source/'dsp408-parent/dsp408-core/target/dsp408-core-0.0.1-SNAPSHOT.jar',
+                      source/'dsp408-parent/dsp408-api/target/dsp408-api-0.0.1-SNAPSHOT.jar',
                       root/'protocol/target/dsp408-protocol-0.1.0-SNAPSHOT.jar']
             for name in ['jackson-annotations', 'jackson-core', 'jackson-databind']:
                 inputs.append(root/'m2/com/fasterxml/jackson/core'/name/'2.17.2'/f'{name}-2.17.2.jar')

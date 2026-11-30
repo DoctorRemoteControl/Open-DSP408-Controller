@@ -10,6 +10,7 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import de.drremote.dsp408.api.DspDbInput;
 import de.drremote.dsp408.api.DspService;
 
 final class DspUsbProcessingHandler {
@@ -20,7 +21,7 @@ final class DspUsbProcessingHandler {
 
     DspUsbProcessingHandler(ObjectMapper mapper, DspHttpResponses responses) {
         this.mapper = mapper.copy().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
         this.responses = responses;
     }
 
@@ -33,13 +34,13 @@ final class DspUsbProcessingHandler {
         } else {
             String etag = DspParameterPostHandler.condition(post);
             if (etag == null) throw new IllegalArgumentException("USB processing edits require If-Match");
-            Edit edit = readEdit(post);
+            Edit edit = readEdit(post, operation);
             responses.writeJson(response, 200, dsp.editUsbProcessing(channel, operation, edit.band(), edit.revision(), etag, edit.values()));
         }
         return true;
     }
 
-    private Edit readEdit(HttpServletRequest request) throws IOException {
+    private Edit readEdit(HttpServletRequest request, String operation) throws IOException {
         JsonNode body = mapper.readTree(request.getInputStream());
         if (body == null || !body.isObject() || body.size() != 3 || !body.path("band").isIntegralNumber()
                 || !body.path("band").canConvertToInt() || !body.path("revision").isTextual()
@@ -51,7 +52,14 @@ final class DspUsbProcessingHandler {
             if (!entry.getValue().isNumber() || !Double.isFinite(entry.getValue().doubleValue())) {
                 throw new IllegalArgumentException(entry.getKey() + " must be a finite JSON number");
             }
-            values.put(entry.getKey(), entry.getValue().doubleValue());
+            DspDbInput control = switch (entry.getKey()) {
+                case "gainDb" -> DspDbInput.PEQ;
+                case "thresholdDb" -> operation.equals("gate") ? DspDbInput.GATE : DspDbInput.THRESHOLD;
+                case "kneeDb" -> DspDbInput.KNEE;
+                default -> null;
+            };
+            values.put(entry.getKey(), control == null ? entry.getValue().doubleValue()
+                    : control.forService(entry.getValue().decimalValue()));
         });
         return new Edit(body.get("band").intValue(), body.get("revision").textValue(), values);
     }

@@ -234,10 +234,11 @@ def main():
     repo = Path(__file__).resolve().parent.parent
     protocol = repo.parent/'dsp408-protocol/target/dsp408-protocol-0.1.0-SNAPSHOT.jar'
     core = repo/'dsp408-parent/dsp408-core/target/dsp408-core-0.0.1-SNAPSHOT.jar'
-    jars = [core, protocol] + [args.maven_repo/'com/fasterxml/jackson/core'/name/'2.17.2'/f'{name}-2.17.2.jar'
+    api = repo/'dsp408-parent/dsp408-api/target/dsp408-api-0.0.1-SNAPSHOT.jar'
+    jars = [core, api, protocol] + [args.maven_repo/'com/fasterxml/jackson/core'/name/'2.17.2'/f'{name}-2.17.2.jar'
                               for name in ['jackson-annotations', 'jackson-core', 'jackson-databind']]
     if any(not jar.is_file() for jar in jars):
-        parser.error('Build core/protocol first; required JAR is missing')
+        parser.error('Build core/API/protocol first; required JAR is missing')
     jars, artifact_hashes = snapshot_artifacts(jars, args.output/'artifacts')
     classpath = os.pathsep.join(str(jar) for jar in jars)
     classes = args.output/'classes'

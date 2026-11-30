@@ -29,7 +29,7 @@ final class DspParameterPostHandler {
         // Keep legacy endpoints' coercion and duplicate-key behavior unchanged.
         bodyMapper = mapper.copy()
                 .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
         this.responses = responses;
     }
 
@@ -121,7 +121,7 @@ final class DspParameterPostHandler {
             if (number == null || !number.isNumber() || !Double.isFinite(number.doubleValue())) {
                 throw new IllegalArgumentException("value must be a finite JSON number.");
             }
-            value = number.doubleValue();
+            value = parameter.equals("gain") ? number.decimalValue() : (Number) number.doubleValue();
         }
         return new ParameterWriteRequestDto(channelId, parameter, value, verify);
     }

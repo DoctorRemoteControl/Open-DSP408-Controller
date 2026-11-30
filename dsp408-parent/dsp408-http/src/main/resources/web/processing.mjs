@@ -1,4 +1,15 @@
 // Translate the Java channel DTOs and their acknowledgement/readback rules into console operations.
+import {dbInRange, storedDbStep} from './console/db-steps.js';
+
+export function typedDb(value, control, min, max) {
+  if (!dbInRange(value, min, max)) throw new Error(`Expected ${min} to ${max} dB.`);
+  if (typeof value === 'number') return value;
+  // The compact LAN limiter accepts a fractional knee and stores its whole-dB part.
+  const step = control === 'limiter-knee' ? Math.trunc(storedDbStep(value, 'peq')) : storedDbStep(value, control);
+  if (!Number.isFinite(step)) throw new Error('A whole dB value is required.');
+  return step;
+}
+
 export function physical(id) {
   if(/^in[a-d]$/i.test(id))return 'In'+id[2].toUpperCase();
   if(/^out[1-8]$/i.test(id))return 'Out'+id.slice(3);
@@ -82,13 +93,18 @@ export function createProcessing(s,current){
     }else if(kind==='peq'){
       const type=Object.values(types).indexOf(b.arg4);
       if(type<0||!['on','off'].includes(b.arg5))throw new Error('Invalid PEQ filter or bypass.');
-      values={frequencyHz:Number(b.arg1),q:Number(b.arg2),gainDb:Number(b.arg3),type,bypass:b.arg5==='on'?1:0};
+      values={frequencyHz:Number(b.arg1),q:Number(b.arg2),gainDb:typedDb(b.arg3,'peq',-12,12),type,bypass:b.arg5==='on'?1:0};
     }else{
       const fields=kind==='gate'?['thresholdDb','attackMs','releaseMs','holdMs']:
         kind==='input-compressor'?['thresholdDb','ratio','attackMs','releaseMs','kneeDb','frequencyHz','type']:
         kind==='limiter'&&s.capabilities.deviceVersion==='DSP408 V0104'?['thresholdDb','attackMs','releaseMs','kneeDb']:
         ['thresholdDb','ratio','attackMs','releaseMs','kneeDb'];
-      values=Object.fromEntries(fields.map((field,i)=>[field,Number(i?b['arg'+i]:b.value)]));
+      values=Object.fromEntries(fields.map((field,i)=>{
+        const value=i?b['arg'+i]:b.value;
+        if(field==='thresholdDb')return [field,typedDb(value,'threshold',-90,kind==='gate'?0:20)];
+        if(field==='kneeDb')return [field,typedDb(value,'knee',0,12)];
+        return [field,Number(value)];
+      }));
     }
     const confirmed=await s.conditionalEdit(usbPath(kind,id),{band,revision:row.revision,values},selected.revision);
     current();
@@ -217,17 +233,17 @@ export function createProcessing(s,current){
       if(!before.compactBandWritable)throw differed();
       const type=Object.keys(types).find(k=>types[k]===b.arg4);
       if(!type||!before.bands.some(band=>band.bandIndex===Number(value)))throw new Error('Invalid EQ band.');
-      await s.writePeq(id,before.input,Number(value),{hz:num('arg1'),q:num('arg2'),gainDb:num('arg3'),type,bypass:b.arg5==='on'});
+      await s.writePeq(id,before.input,Number(value),{hz:num('arg1'),q:num('arg2'),gainDb:typedDb(b.arg3,'peq',-12,12),type,bypass:b.arg5==='on'});
     }else if(kind==='matrix'){
       if(!before.compactWritable)throw differed();
       if(op==='route')await s.writeMatrixRoutes(id,value==='off'?[]:value.toLowerCase().split('+'));
-      else await s.writeMatrixGain(id,value.toLowerCase(),num('arg1'));
+      else await s.writeMatrixGain(id,value.toLowerCase(),typedDb(b.arg1,'matrix',-60,0));
     }else{
       if(!before.compactWritable)throw differed();
-      const body={thresholdDb:Number(value)};
+      const body={thresholdDb:typedDb(value,'threshold',-90,kind==='gate'?0:20)};
       if(kind==='gate')Object.assign(body,{attackMs:num('arg1'),releaseMs:num('arg2'),holdMs:num('arg3')});
-      else if(kind==='compressor')Object.assign(body,{ratio:ratios[num('arg1')],attackMs:num('arg2'),releaseMs:num('arg3'),kneeDb:num('arg4')});
-      else Object.assign(body,{attackMs:num('arg1'),releaseMs:num('arg2'),kneeDb:num('arg3')});
+      else if(kind==='compressor')Object.assign(body,{ratio:ratios[num('arg1')],attackMs:num('arg2'),releaseMs:num('arg3'),kneeDb:typedDb(b.arg4,'knee',0,12)});
+      else Object.assign(body,{attackMs:num('arg1'),releaseMs:num('arg2'),kneeDb:typedDb(b.arg3,'limiter-knee',0,12)});
       await s.writeDynamics(id,kind,body);
     }
     current();

@@ -2,6 +2,7 @@ package de.drremote.dsp408controller.core.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -115,7 +116,8 @@ class DspParameterCatalogTest {
     @Test
     void normalizationRejectsInvalidTypesAndRangesInsteadOfClamping() {
         DspParameterCatalog catalog = new DspParameterCatalog(DspLibraryLoader.loadDefault(), "DSP408 V0104", true);
-        for (Object invalid : List.of("0", true, Double.NaN, Double.POSITIVE_INFINITY, -60.001, 12.001)) {
+        for (Object invalid : List.of("0", true, Double.NaN, Double.POSITIVE_INFINITY, -60.001, 12.001,
+                new BigDecimal("12.000000000000000001"))) {
             assertThrows(IllegalArgumentException.class, () -> catalog.normalize(DspParameter.GAIN, invalid));
         }
         for (Object invalid : List.of("0", false, Double.NEGATIVE_INFINITY, -0.001, 680.001)) {
@@ -137,6 +139,8 @@ class DspParameterCatalogTest {
         assertEquals(-20.0, (Double) catalog.normalize(DspParameter.GAIN, -20.24), 1e-10);
         assertEquals(-20.0, (Double) catalog.normalize(DspParameter.GAIN, -20.0), 1e-10);
         assertEquals(-19.9, (Double) catalog.normalize(DspParameter.GAIN, -19.86), 1e-10);
+        assertEquals(-19.9, catalog.normalize(DspParameter.GAIN, new BigDecimal("-19.850000000000000001")));
+        assertEquals(-19.8, catalog.normalize(DspParameter.GAIN, new BigDecimal("-19.85")));
         assertEquals(12.0, (Double) catalog.normalize(DspParameter.GAIN, 12), 1e-10);
         assertEquals(0.0, (Double) catalog.normalize(DspParameter.DELAY, 0.01), 1e-14);
         assertEquals(1.0 / 96.0, (Double) catalog.normalize(DspParameter.DELAY, 1.0 / 96.0), 1e-14);

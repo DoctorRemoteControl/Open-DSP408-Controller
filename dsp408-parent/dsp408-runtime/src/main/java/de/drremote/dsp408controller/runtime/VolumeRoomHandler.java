@@ -6,13 +6,14 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
 
+import de.drremote.dsp408.api.DspDbInput;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
 import de.drremote.dsp408controller.core.service.DspController;
 import de.drremote.dsp408controller.core.state.ChannelState;
 import de.drremote.dsp408controller.core.state.LimiterState;
 
 public final class VolumeRoomHandler {
-    private static final double LIMITER_STEP_DB = 1.0;
+    private static final BigDecimal LIMITER_STEP_DB = BigDecimal.ONE;
     private static final double MIN_LIMITER_DB = -90.0;
     private static final double MAX_LIMITER_DB = 20.0;
 
@@ -94,7 +95,7 @@ public final class VolumeRoomHandler {
             return changeLimiterBy(controller, OUTPUT_CHANNELS, LIMITER_STEP_DB);
         }
         if (action.equals("-") || action.equals("down") || action.equals("tiefer")) {
-            return changeLimiterBy(controller, OUTPUT_CHANNELS, -LIMITER_STEP_DB);
+            return changeLimiterBy(controller, OUTPUT_CHANNELS, LIMITER_STEP_DB.negate());
         }
         if (isSignedNumber(parts[1])) {
             return changeLimiterBy(
@@ -128,7 +129,7 @@ public final class VolumeRoomHandler {
             return changeLimiterBy(controller, new DspChannel[]{output}, LIMITER_STEP_DB);
         }
         if (outputAction.equals("-") || outputAction.equals("down") || outputAction.equals("tiefer")) {
-            return changeLimiterBy(controller, new DspChannel[]{output}, -LIMITER_STEP_DB);
+            return changeLimiterBy(controller, new DspChannel[]{output}, LIMITER_STEP_DB.negate());
         }
         if (outputAction.equals("set")) {
             String value = parts.length > 3 ? parts[3] : "";
@@ -212,10 +213,10 @@ public final class VolumeRoomHandler {
             return formatStatus(controller, channels);
         }
         if (action.equals("+") || action.equals("up") || action.equals("lauter")) {
-            return changeBy(controller, target, channels, runtime.currentVolumeStepDb());
+            return changeBy(controller, target, channels, BigDecimal.valueOf(runtime.currentVolumeStepDb()));
         }
         if (action.equals("-") || action.equals("down") || action.equals("leiser")) {
-            return changeBy(controller, target, channels, -runtime.currentVolumeStepDb());
+            return changeBy(controller, target, channels, BigDecimal.valueOf(-runtime.currentVolumeStepDb()));
         }
         if (action.equals("mute") || action.equals("stumm") || action.equals("aus")) {
             return setMuted(controller, target, channels, true);
@@ -225,14 +226,14 @@ public final class VolumeRoomHandler {
         }
         if (action.equals("set")) {
             String value = parts.length > 2 ? parts[2] : "";
-            return setLevel(controller, target, channels, parseDb(value, target + " set <dB>"));
+            return setLevel(controller, target, channels, DspDbInput.CHANNEL.forService(parseDb(value, target + " set <dB>")));
         }
         if (action.equals("step")) {
             String value = parts.length > 2 ? parts[2] : "";
             return changeBy(controller, target, channels, parseDb(value, target + " step <+/-dB>"));
         }
         if (!group && isNumber(parts[1])) {
-            return setLevel(controller, target, channels, parseDb(parts[1], target + " <dB>"));
+            return setLevel(controller, target, channels, DspDbInput.CHANNEL.forService(parseDb(parts[1], target + " <dB>")));
         }
         if (group && isNumber(parts[1])) {
             return "Für einen festen Gruppenpegel: " + target + " set " + parts[1];
@@ -262,13 +263,13 @@ public final class VolumeRoomHandler {
             return setMuted(controller, "in", INPUT_CHANNELS, false);
         }
         if (cmd.equals("up") || cmd.equals("lauter")) {
-            return changeBy(controller, "in", INPUT_CHANNELS, runtime.currentVolumeStepDb());
+            return changeBy(controller, "in", INPUT_CHANNELS, BigDecimal.valueOf(runtime.currentVolumeStepDb()));
         }
         if (cmd.equals("down") || cmd.equals("leiser")) {
-            return changeBy(controller, "in", INPUT_CHANNELS, -runtime.currentVolumeStepDb());
+            return changeBy(controller, "in", INPUT_CHANNELS, BigDecimal.valueOf(-runtime.currentVolumeStepDb()));
         }
         if (cmd.equals("set")) {
-            return setLevel(controller, "in", INPUT_CHANNELS, parseDb(arg, "set <dB>"));
+            return setLevel(controller, "in", INPUT_CHANNELS, DspDbInput.CHANNEL.forService(parseDb(arg, "set <dB>")));
         }
         if (cmd.equals("step")) {
             return changeBy(controller, "in", INPUT_CHANNELS, parseDb(arg, "step <+/-dB>"));
@@ -280,21 +281,23 @@ public final class VolumeRoomHandler {
     private String changeBy(DspController controller,
                             String target,
                             DspChannel[] channels,
-                            double deltaDb) throws Exception {
+                            BigDecimal deltaDb) throws Exception {
         ensureKnownGains(controller, channels);
         double[] targets = new double[channels.length];
         for (int index = 0; index < channels.length; index++) {
-            targets[index] = controller.state().channel(channels[index]).gainDb() + deltaDb;
+            BigDecimal targetDb = BigDecimal.valueOf(controller.state().channel(channels[index]).gainDb()).add(deltaDb);
+            // Relative gain commands saturate at the channel fader stops.
+            targets[index] = DspDbInput.CHANNEL.forService(targetDb.max(BigDecimal.valueOf(-60)).min(BigDecimal.valueOf(12)));
         }
         for (int index = 0; index < channels.length; index++) {
             runtime.setGain(channels[index].displayName(), targets[index]);
         }
         String status = formatStatus(controller, channels);
         if (channels.length == 1) {
-            return "✅ " + targetLabel(channels) + " " + formatSignedDb(deltaDb) + " dB → "
+            return "✅ " + targetLabel(channels) + " " + formatSignedDb(deltaDb.doubleValue()) + " dB → "
                     + compactGain(controller.state().channel(channels[0]));
         }
-        return "✅ " + targetLabel(channels) + " " + formatSignedDb(deltaDb) + " dB"
+        return "✅ " + targetLabel(channels) + " " + formatSignedDb(deltaDb.doubleValue()) + " dB"
                 + System.lineSeparator() + status;
     }
 
@@ -329,19 +332,18 @@ public final class VolumeRoomHandler {
 
     private String changeLimiterBy(DspController controller,
                                    DspChannel[] outputs,
-                                   double deltaDb) throws Exception {
+                                   BigDecimal deltaDb) throws Exception {
         ensureKnownLimiters(controller, outputs);
         double[] targets = new double[outputs.length];
         for (int index = 0; index < outputs.length; index++) {
-            targets[index] = checkedLimiterDb(
-                    controller.state().limiter(outputs[index]).thresholdDb() + deltaDb
-            );
+            targets[index] = DspDbInput.THRESHOLD.forService(
+                    BigDecimal.valueOf(controller.state().limiter(outputs[index]).thresholdDb()).add(deltaDb));
         }
         for (int index = 0; index < outputs.length; index++) {
             writeLimiterThreshold(controller, outputs[index], targets[index]);
         }
         String label = outputs.length == 1 ? outputs[0].displayName() : "alle";
-        return "✅ LIMITER " + label + " " + formatSignedDb(deltaDb) + " dB"
+        return "✅ LIMITER " + label + " " + formatSignedDb(deltaDb.doubleValue()) + " dB"
                 + System.lineSeparator() + formatLimiterStatus(controller, outputs);
     }
 
@@ -555,7 +557,7 @@ public final class VolumeRoomHandler {
     }
 
     private static boolean isNumber(String value) {
-        return value != null && value.trim().replace(',', '.').matches("[+-]?\\d+(\\.\\d+)?");
+        return value != null && value.trim().replace(',', '.').matches("[+-]?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?");
     }
 
     private static boolean isSignedNumber(String value) {
@@ -565,20 +567,26 @@ public final class VolumeRoomHandler {
                 && isNumber(normalized);
     }
 
-    private static double parseDb(String value, String usage) {
+    private static BigDecimal parseDb(String value, String usage) {
         if (!isNumber(value)) {
             throw new IllegalArgumentException("Benutzung: " + usage);
         }
-        return Double.parseDouble(value.trim().replace(',', '.'));
+        BigDecimal exact = new BigDecimal(value.trim().replace(',', '.'));
+        double numeric = exact.doubleValue();
+        if (!Double.isFinite(numeric)) throw new IllegalArgumentException("Volume must be finite");
+        // An underflowed step still has a direction at an exact limiter boundary.
+        // Bound its scale before adding it to a stored channel value.
+        return numeric == 0 && exact.signum() != 0
+                ? BigDecimal.valueOf(Double.MIN_VALUE).multiply(BigDecimal.valueOf(exact.signum())) : exact;
     }
 
     private static double parseLimiterDb(String value, String usage) {
-        return checkedLimiterDb(parseDb(value, usage));
+        return DspDbInput.THRESHOLD.forService(parseDb(value, usage));
     }
 
-    private static double parseLimiterDbDelta(String value, String usage) {
-        double deltaDb = parseDb(value, usage);
-        if (!Double.isFinite(deltaDb) || deltaDb == 0.0) {
+    private static BigDecimal parseLimiterDbDelta(String value, String usage) {
+        BigDecimal deltaDb = parseDb(value, usage);
+        if (deltaDb.signum() == 0) {
             throw new IllegalArgumentException("Limiter-Schritt muss ungleich 0 dB sein.");
         }
         return deltaDb;

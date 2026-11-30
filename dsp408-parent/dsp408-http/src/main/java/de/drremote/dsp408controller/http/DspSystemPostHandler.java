@@ -1,10 +1,12 @@
 package de.drremote.dsp408controller.http;
 
+import java.math.BigDecimal;
 import java.util.Map;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
+import de.drremote.dsp408.api.DspDbInput;
 import de.drremote.dsp408.api.DspService;
 
 /** Routes test-tone, diagnostics, raw access and volume-room endpoints. */
@@ -107,15 +109,19 @@ final class DspSystemPostHandler {
 
         if (path.equals("/volume/set")) {
             Map<String, Object> body = requestParser.readJsonBody(request);
-            double db = requestParser.requireDouble(body, "db");
+            double db = requestParser.db(body, "db", DspDbInput.CHANNEL);
             writeVolume(response, dsp, "volume set", "!dsp volume set " + db);
             return true;
         }
 
         if (path.equals("/volume/step")) {
             Map<String, Object> body = requestParser.readJsonBody(request);
-            double db = requestParser.requireDouble(body, "db");
-            String signed = db >= 0 ? "+" + db : String.valueOf(db);
+            BigDecimal exact = new BigDecimal(requestParser.requireString(body, "db"));
+            double db = exact.doubleValue();
+            if (!Double.isFinite(db)) throw new IllegalArgumentException("Volume step must be finite");
+            String amount = exact.compareTo(BigDecimal.valueOf(db)) == 0
+                    ? String.valueOf(db) : exact.toString();
+            String signed = exact.signum() >= 0 ? "+" + amount : amount;
             writeVolume(response, dsp, "volume step", "!dsp volume step " + signed);
             return true;
         }

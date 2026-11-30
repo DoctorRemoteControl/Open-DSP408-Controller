@@ -11,6 +11,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import de.drremote.dsp408.api.DspDbInput;
 import de.drremote.dsp408controller.core.net.DspConnectionConfig;
 import de.drremote.dsp408controller.core.protocol.CrossoverSlope;
 import de.drremote.dsp408controller.core.protocol.DspChannel;
@@ -220,7 +221,7 @@ public final class DspCommandProcessor {
 
     private void handleGain(String[] parts) throws IOException {
         requireArgs(parts, 3, "Usage: gain <channel> <db>");
-        controller.setGain(parseChannel(parts[1]), Double.parseDouble(parts[2]));
+        controller.setGain(parseChannel(parts[1]), DspDbInput.CHANNEL.parse(parts[2]));
     }
 
     private void handleMute(String[] parts, boolean muted) throws IOException {
@@ -255,7 +256,7 @@ public final class DspCommandProcessor {
         controller.setMatrixCrosspointGain(
                 parseOutput(parts[1]),
                 parseInput(parts[2]),
-                Double.parseDouble(parts[3])
+                DspDbInput.MATRIX.parse(parts[3])
         );
     }
 
@@ -267,7 +268,7 @@ public final class DspCommandProcessor {
                 parsePeqType(parts[3]),
                 Double.parseDouble(parts[4]),
                 Double.parseDouble(parts[5]),
-                Double.parseDouble(parts[6])
+                DspDbInput.PEQ.parse(parts[6])
         );
     }
 
@@ -294,7 +295,7 @@ public final class DspCommandProcessor {
         controller.setOutputPeqGain(
                 parseOutput(parts[1]),
                 Integer.parseInt(parts[2]),
-                Double.parseDouble(parts[3])
+                DspDbInput.PEQ.parse(parts[3])
         );
     }
 
@@ -315,7 +316,7 @@ public final class DspCommandProcessor {
                 parsePeqType(parts[3]),
                 Double.parseDouble(parts[4]),
                 Double.parseDouble(parts[5]),
-                Double.parseDouble(parts[6]),
+                DspDbInput.PEQ.parse(parts[6]),
                 parseOnOff(parts[7])
         );
     }
@@ -343,7 +344,7 @@ public final class DspCommandProcessor {
         controller.setInputPeqGain(
                 parseInput(parts[1]),
                 Integer.parseInt(parts[2]),
-                Double.parseDouble(parts[3])
+                DspDbInput.PEQ.parse(parts[3])
         );
     }
 
@@ -370,7 +371,7 @@ public final class DspCommandProcessor {
         controller.setInputGeq(
                 parseInput(parts[1]),
                 Integer.parseInt(parts[2]),
-                Double.parseDouble(parts[3])
+                DspDbInput.GEQ.parse(parts[3])
         );
     }
 
@@ -378,7 +379,7 @@ public final class DspCommandProcessor {
         requireArgs(parts, 6, "Usage: gateset <in> <thresholdDb> <holdMs> <attackMs> <releaseMs>");
         controller.setInputGate(
                 parseInput(parts[1]),
-                Double.parseDouble(parts[2]),
+                DspDbInput.GATE.parse(parts[2]),
                 Double.parseDouble(parts[3]),
                 Double.parseDouble(parts[4]),
                 Double.parseDouble(parts[5])
@@ -387,7 +388,7 @@ public final class DspCommandProcessor {
 
     private void handleGateThreshold(String[] parts) throws IOException {
         requireArgs(parts, 3, "Usage: gatethreshold <in> <thresholdDb>");
-        controller.setInputGateThreshold(parseInput(parts[1]), Double.parseDouble(parts[2]));
+        controller.setInputGateThreshold(parseInput(parts[1]), DspDbInput.GATE.parse(parts[2]));
     }
 
     private void handleGateHold(String[] parts) throws IOException {
@@ -581,11 +582,11 @@ public final class DspCommandProcessor {
         requireArgs(parts, 7, "Usage: compset <channel> <thresholdDb> <ratio> <attackMs> <releaseMs> <kneeDb>");
         controller.setCompressor(
                 parseCompressorChannel(parts[1]),
-                Double.parseDouble(parts[2]),
+                DspDbInput.THRESHOLD.parse(parts[2]),
                 parts[3],
                 Double.parseDouble(parts[4]),
                 Double.parseDouble(parts[5]),
-                Double.parseDouble(parts[6])
+                DspDbInput.KNEE.parse(parts[6])
         );
     }
 
@@ -593,7 +594,7 @@ public final class DspCommandProcessor {
         requireArgs(parts, 5, "Usage: limitset <out> <thresholdDb> <attackMs> <releaseMs>");
         controller.setLimiter(
                 parseOutput(parts[1]),
-                Double.parseDouble(parts[2]),
+                DspDbInput.THRESHOLD.parse(parts[2]),
                 Double.parseDouble(parts[3]),
                 Double.parseDouble(parts[4])
         );

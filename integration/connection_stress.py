@@ -37,6 +37,7 @@ def main():
     protocol = Path(os.getenv('DSP408_PROTOCOL_DIR', str(root.parent/'dsp408-protocol')))
     args.state_dir.mkdir(parents=True, exist_ok=False)
     inputs = [root/'dsp408-parent/dsp408-core/target'/('classes' if args.classes else 'dsp408-core-0.0.1-SNAPSHOT.jar'),
+              root/'dsp408-parent/dsp408-api/target'/('classes' if args.classes else 'dsp408-api-0.0.1-SNAPSHOT.jar'),
               protocol/'target'/('classes' if args.classes else 'dsp408-protocol-0.1.0-SNAPSHOT.jar')]
     inputs += [args.maven_repo/'com/fasterxml/jackson/core'/name/'2.17.2'/f'{name}-2.17.2.jar'
                for name in ['jackson-annotations', 'jackson-core', 'jackson-databind']]

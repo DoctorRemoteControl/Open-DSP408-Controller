@@ -6,6 +6,7 @@ import java.util.Map;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
+import de.drremote.dsp408.api.DspDbInput;
 import de.drremote.dsp408.api.DspService;
 
 /** Routes FIR, crossover, PEQ and GEQ write endpoints. */
@@ -141,7 +142,7 @@ final class DspFilterPostHandler {
             responses.writeJson(response, 200, dsp.setInputGeq(
                     parts[2],
                     Integer.parseInt(parts[4]),
-                    requestParser.requireDouble(body, "gainDb")
+                    requestParser.db(body, "gainDb", DspDbInput.GEQ)
             ));
             return true;
         }
@@ -218,7 +219,7 @@ final class DspFilterPostHandler {
             String type = requestParser.requireString(body, "type");
             double hz = requestParser.requireDouble(body, "hz");
             double q = requestParser.requireDouble(body, "q");
-            double gain = requestParser.requireDouble(body, "gainDb");
+            double gain = requestParser.db(body, "gainDb", DspDbInput.PEQ);
             boolean compactBypass = body.containsKey("bypass") && dsp.getChannel(channelId).compactPeqAvailable();
             responses.writeJson(response, 200, compactBypass
                     ? dsp.setOutputPeq(channelId, peqIndex, type, hz, q, gain, requestParser.requireBoolean(body, "bypass"))
@@ -237,7 +238,7 @@ final class DspFilterPostHandler {
             responses.writeJson(
                     response,
                     200,
-                    dsp.setOutputPeqGain(channelId, peqIndex, requestParser.requireDouble(body, "gainDb"))
+                    dsp.setOutputPeqGain(channelId, peqIndex, requestParser.db(body, "gainDb", DspDbInput.PEQ))
             );
             return true;
         }
@@ -280,7 +281,7 @@ final class DspFilterPostHandler {
                     requestParser.requireString(body, "type"),
                     requestParser.requireDouble(body, "hz"),
                     requestParser.requireDouble(body, "q"),
-                    requestParser.requireDouble(body, "gainDb"),
+                    requestParser.db(body, "gainDb", DspDbInput.PEQ),
                     requestParser.requireBoolean(body, "bypass")
             ));
             return true;
@@ -305,7 +306,7 @@ final class DspFilterPostHandler {
             responses.writeJson(response, 200, dsp.setInputPeqGain(
                     channelId,
                     peqIndex,
-                    requestParser.requireDouble(body, "gainDb")
+                    requestParser.db(body, "gainDb", DspDbInput.PEQ)
             ));
             return true;
         }

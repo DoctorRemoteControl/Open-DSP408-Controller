@@ -11,6 +11,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -83,6 +84,10 @@ class DspApiServletParameterContractTest {
                         "setMatrixRoutes", List.of("out4", List.of())),
                 Arguments.of(prefix, "route", "{\"output\":\"out4\",\"inputs\":[\"ina\",\"inb\"]}",
                         "setMatrixRoutes", List.of("out4", List.of("ina", "inb"))),
+                Arguments.of(prefix, "crosspoint-gain", "{\"output\":\"out4\",\"input\":\"inb\",\"db\":-20.49999999999999999}",
+                        "setMatrixCrosspointGain", List.of("out4", "inb", -20.0)),
+                Arguments.of(prefix, "crosspoint-gain", "{\"output\":\"out4\",\"input\":\"inb\",\"db\":\"-20.49999999999999999\"}",
+                        "setMatrixCrosspointGain", List.of("out4", "inb", -20.0)),
                 Arguments.of(prefix, "crosspoint-gain", "{\"output\":\"out4\",\"input\":\"inb\",\"db\":-20.9}",
                         "setMatrixCrosspointGain", List.of("out4", "inb", -20.9))));
     }
@@ -154,6 +159,8 @@ class DspApiServletParameterContractTest {
 
     private static Stream<Arguments> validRequests() {
         return PREFIXES.stream().flatMap(prefix -> Stream.of(
+                Arguments.of(prefix, "{\"channelId\":\"out1\",\"parameter\":\"gain\",\"value\":-19.850000000000000001}",
+                        "gain", new BigDecimal("-19.850000000000000001"), true),
                 Arguments.of(prefix, "{\"channelId\":\"out1\",\"parameter\":\"gain\",\"value\":-12.3}", "gain", -12.3, true),
                 Arguments.of(prefix, "{\"channelId\":\"out1\",\"parameter\":\"delay\",\"value\":1.25,\"verify\":false}", "delay", 1.25, false),
                 Arguments.of(prefix, "{\"channelId\":\"out1\",\"parameter\":\"mute\",\"value\":false,\"verify\":true}", "mute", false, true),
@@ -323,6 +330,7 @@ class DspApiServletParameterContractTest {
         assertEquals(422, fixture.post(path, body, "W/\"stale\"").status);
         assertEquals(422, fixture.post(path, body.replace("0,", "0.9,"), "\"control\"").status);
         assertEquals(422, fixture.post(path, body.replace("8}", "\"8\"}"), "\"control\"").status);
+        assertEquals(422, fixture.post(path, body.replace("\"ratio\":8", "\"kneeDb\":1.00000000000000001"), "\"control\"").status);
         assertEquals(200, fixture.post(path, body, "\"control\"").status);
         assertEquals(List.of("readUsbProcessing", "editUsbProcessing"), fixture.target.calls);
         fixture.assertOtherServiceUnused();
