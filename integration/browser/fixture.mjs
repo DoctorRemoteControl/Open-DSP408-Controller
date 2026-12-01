@@ -36,7 +36,7 @@ export async function fixture() {
     minimum:name==='gain'?-60:0,maximum:name==='gain'?12:680,
     resolution:name==='gain'?[{fromInclusive:-60,toInclusive:-20,step:0.5},{fromInclusive:-20,toInclusive:12,step:0.1}]:[],
     writable:d.connected&&(compact(name)||recognized&&(d.transport!=='usb'||(c.id==='out8'||d.usbProcessing&&firmwareVersion(d)==='FIR408 V0113P')&&name==='gain')),
-    readbackSupported:compact(name)||d.cache!=='METER_ONLY'&&(name!=='mute'||c.index===3||c.index===11)}))}))};
+    readbackSupported:!(name==='gain'&&d.gainReadbackUnavailable)&&(compact(name)||d.cache!=='METER_ONLY'&&(name!=='mute'||c.index===3||c.index===11))}))}))};
  };
  const snapshot=id=>{
   const d=state.devices[id];if(!d)return null;

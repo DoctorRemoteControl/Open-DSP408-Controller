@@ -9,7 +9,7 @@ async function setup(t,options={}) {
   const session=new DspSession(new HttpApi((path,config)=>fetch(api.url+path,config)));
   const {createHost}=await import(adapter);
   const host=createHost({session,storage:storage(),preferences:storage(),...options});
-  return {api,host};
+  return {api,host,session};
 }
 test('registered device selection and fresh meter evidence stay scoped to physical channels',async t=>{
   const {api,host}=await setup(t);
@@ -47,6 +47,70 @@ test('scalar changes keep verified vs ACK outcomes and reject stale draft revisi
   const ack=await host.request('mute',{method:'POST',body:{channel:'Out1',value:'on',settings_version:latest.settings_version}});
   assert.equal(ack.outcome,'acknowledged');
   assert.equal(ack.readback,undefined);
+});
+test('fader gain requests verify every target even with the ordinary verify preference off',async t=>{
+  const {api,host,session}=await setup(t);
+  await host.describe();
+  session.setStreamStatus('live');
+  const setGain=async (channel,value,faderBinding)=>{
+    const {settings_version}=await host.request('status');
+    return host.request('gain',{method:'POST',faderBinding,body:{channel,value,settings_version,readback:'1'}});
+  };
+  const first=await setGain('Out1','-8',true);
+  assert.equal(first.outcome,'verified');
+  assert.equal(first.readback.gain_db,-8);
+  const second=await setGain('Out2','-4',true);
+  assert.equal(second.outcome,'verified');
+  assert.equal(second.readback.gain_db,-4);
+  session.setStreamStatus('idle');
+  await new Promise(resolve=>setTimeout(resolve,160));
+  assert.equal((await setGain('Out1','-9',false)).outcome,'acknowledged');
+  assert.deepEqual(api.operations.map(({channelId,verify,ifMatch})=>[channelId,verify,typeof ifMatch]),
+    [['out1',true,'string'],['out2',true,'string'],['out1',false,'string']]);
+});
+test('a fader gain cannot dispatch without its reviewed revision',async t=>{
+  const {api,host}=await setup(t);
+  await host.describe();
+  await host.request('status');
+  await assert.rejects(host.request('gain',{method:'POST',faderBinding:true,body:{channel:'Out1',value:'-8'}}),
+    error=>error.httpStatus===409);
+  assert.deepEqual(api.posts(),[]);
+});
+test('a fader gain cannot dispatch on a channel without verified readback',async t=>{
+  const {api,host}=await setup(t);
+  api.devices.main.gainReadbackUnavailable=true;
+  await host.describe();
+  const {settings_version}=await host.request('status');
+  await assert.rejects(host.request('gain',{method:'POST',faderBinding:true,body:{channel:'Out1',value:'-8',settings_version}}));
+  assert.deepEqual(api.posts(),[]);
+});
+test('a gain revision that changes during fader pacing prevents the next write',async t=>{
+  const {api,host}=await setup(t);
+  await host.describe();
+  const post=async (channel,value)=>{
+    const {settings_version}=await host.request('status');
+    return {method:'POST',faderBinding:true,body:{channel,value,settings_version}};
+  };
+  await host.request('gain',await post('Out1','-8'));
+  const next=await post('Out2','-4');
+  const pending=host.request('gain',next);
+  api.devices.main.channels.find(({id})=>id==='out2').gainDb=-12;
+  await assert.rejects(pending,error=>error.httpStatus===409);
+  assert.deepEqual(api.posts().map(({body})=>body.channelId),['out1']);
+});
+test('cancelling the fader while waiting for the next gain prevents dispatch',async t=>{
+  const {api,host}=await setup(t);
+  await host.describe();
+  const post=async (channel,value,signal)=>{
+    const {settings_version}=await host.request('status');
+    return {method:'POST',faderBinding:true,signal,body:{channel,value,settings_version}};
+  };
+  await host.request('gain',await post('Out1','-8'));
+  const abort=new AbortController();
+  const pending=host.request('gain',await post('Out2','-4',abort.signal));
+  abort.abort();
+  await assert.rejects(pending,{name:'AbortError'});
+  assert.deepEqual(api.posts().map(({body})=>body.channelId),['out1']);
 });
 test('monitor can select connected devices and rejects mutations without sending POST',async t=>{
   const {api,host}=await setup(t,{readOnly:true});

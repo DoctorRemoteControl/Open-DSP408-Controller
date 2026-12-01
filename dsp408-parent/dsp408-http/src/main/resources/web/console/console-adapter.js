@@ -240,14 +240,24 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     if(operation==='channels'||operation==='clip')return {text:JSON.stringify(operation==='clip'?await meters():session.channels.map(statusRow),null,2)+'\n'};
     return {...await processing.read(operation,query),settings_version:version()};
   }
-  async function write(op,b,signal,query) {
+  async function write(op,b,signal,query,faderBinding) {
     if(readOnly)throw Object.assign(new Error('Monitoring is read-only.'),{httpStatus:403});
     current();
     const supported=operations().writes.includes(op);
     if(op==='refresh-settings'&&supported){await session.refreshDevice();preferences?.removeItem(recoveryKey());return {ok:true};}
     if(session.uncertain)throw new Error('Write outcome uncertain. Refresh or reconnect before editing.');
     const captured=reviewedRevision;
+    const faderGain=faderBinding===true&&op==='gain';
+    if(faderGain&&!b.settings_version)throw conflict('Settings changed. Read the current values before editing.');
+    const requestEpoch=epoch,selectionGeneration=session.generation;
+    const delay=faderGain?session.writeDelayMs:0;
+    if(delay>0){
+      await new Promise(resolve=>setTimeout(resolve,delay));
+      signal?.throwIfAborted();current();
+    }
     await session.pollSnapshot();current();
+    if(faderGain&&(requestEpoch!==epoch||selectionGeneration!==session.generation))
+      throw conflict('Processor changed during the request.');
     if(op==='fir-upload') {
       if(!query.settings_version||query.settings_version!==version())throw conflict('Settings changed. Review the FIR upload again.');
       if(!session.cache.ready||!firChannels().includes(query.channel))throw new Error('FIR upload unavailable for this channel.');
@@ -278,12 +288,17 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
         if(!choices.includes(b.value))throw new Error('Invalid channel value.');
         value=b.value===choices[1];
       }else value=op==='gain'?typedDb(b.value,'gain',-60,12):Number(b.value);
-      const verify=session.requiresVerification||preferences?.getItem('dsp408.verify')==='on';
-      session.setVerification(verify);
+      if(!faderGain)session.setVerification(session.requiresVerification||preferences?.getItem('dsp408.verify')==='on');
       let result;
-      try {result=await session.write(id,op,value,fieldView(session.channel(id),op).value,captured);}
+      try {result=await session.write(id,op,value,fieldView(session.channel(id),op).value,captured,
+        faderGain?{requireVerified:true,signal}:undefined);}
       finally {if(session.uncertain)preferences?.setItem(recoveryKey(),'1');}
       if(!result||!['ACKNOWLEDGED','VERIFIED'].includes(result.status))throw new Error(result?.message||'The write outcome is uncertain.');
+      if(faderGain&&session.revision===captured){
+        // A verified value can arrive before the event stream publishes its revision.
+        await session.pollSnapshot();current();
+        if(session.revision===captured)throw new Error('The updated DSP settings revision is unavailable.');
+      }
       const reply={ok:true,outcome:result.status.toLowerCase()};
       if(result.status==='VERIFIED')reply.readback=statusRow(session.channel(id));
       return reply;
@@ -334,7 +349,7 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     finally {if(session.uncertain)preferences?.setItem(recoveryKey(),'1');}
   }
   const host={describe,listTargets:async()=>{await session.loadDevices();return targets();},connect,disconnect,listDevices,selectDevice,readDeviceMeters,
-    async request(operation,{method='GET',query={},body={},signal,deviceId,identity:expectedIdentity}={}) {
+    async request(operation,{method='GET',query={},body={},signal,deviceId,identity:expectedIdentity,faderBinding}={}) {
       signal?.throwIfAborted();current();
       if((deviceId!==undefined&&deviceId!==session.deviceId)||
         (expectedIdentity!==undefined&&expectedIdentity!==selectionIdentity()))throw conflict('Processor changed. Select the device again.');
@@ -343,7 +358,7 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
       if(method==='POST'&&writing)throw new Error('Another operation is in progress.');
       if(method==='POST')writing=true;
       try{
-        const reply=await (method==='POST'?write(operation,body,signal,query):read(operation,query));
+        const reply=await (method==='POST'?write(operation,body,signal,query,faderBinding):read(operation,query));
         if(epoch!==generation)throw conflict('Processor changed during the request.');
         return reply;
       }catch(error){

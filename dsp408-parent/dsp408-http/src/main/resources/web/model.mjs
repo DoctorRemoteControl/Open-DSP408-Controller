@@ -351,13 +351,14 @@ export class DspSession {
   setVerification(enabled) {this._verifyChanges=enabled===true;this._emit();}
   capability(id, parameter) {return this.capabilities?.channels?.find(c=>c.id===id)?.parameters?.find(p=>p.name===parameter);}
   channel(id) {return this.channels.find(c=>c.id===id);}
-  canControl(id, parameter) {
+  canControl(id, parameter, verify=this.verifyChanges) {
     const cap=this.capability(id,parameter);
     return !!(this.snapshotHealthy&&this.serverReachable&&this.connected&&this.capabilities?.connected
       &&this.recognizedControl(parameter)&&cap?.writable&&!this.uncertain&&!this.pending&&!this.actionBusy&&!this.rateLimited&&['idle','live','fallback'].includes(this.streamStatus)
-      &&(parameter!=='gain'||gainBands(cap).length>0)&&(!this.verifyChanges||cap.readbackSupported)&&(fieldView(this.channel(id),parameter).value!==null||parameter==='mute'));
+      &&(parameter!=='gain'||gainBands(cap).length>0)&&(!verify||cap.readbackSupported)&&(fieldView(this.channel(id),parameter).value!==null||parameter==='mute'));
   }
-  get rateLimited() {return performance.now()<this._nextWriteAt;}
+  get writeDelayMs() {return Math.max(0,Math.ceil(this._nextWriteAt-performance.now()));}
+  get rateLimited() {return this.writeDelayMs>0;}
   receiveDevices(data) {
     if(!Array.isArray(data?.dsps))throw new Error('Device list is unavailable.');
     this.serverReachable=true;this.error=null;
@@ -481,9 +482,12 @@ export class DspSession {
     } catch(error) {if(this._current(generation))this.error=error.message;throw error;}
     finally {this.actionBusy=false;this._emit();}
   }
-  async write(id, parameter, value, expected=fieldView(this.channel(id),parameter).value, reviewedRevision) {
+  async write(id, parameter, value, expected=fieldView(this.channel(id),parameter).value, reviewedRevision,
+    {requireVerified=false,signal}={}) {
+    signal?.throwIfAborted();
+    const verify=requireVerified||this.verifyChanges;
     if(this.pending||this.actionBusy||this.rateLimited)throw new Error('Another operation is busy. Please wait briefly.');
-    if(!this.canControl(id,parameter))throw new Error('This control is unavailable. Check connection, capabilities and recovery status.');
+    if(!this.canControl(id,parameter,verify))throw new Error('This control is unavailable. Check connection, capabilities and recovery status.');
     const cap=this.capability(id,parameter);
     if(cap.valueType==='boolean'?typeof value!=='boolean':!numeric(value)||value<cap.minimum||value>cap.maximum)throw new Error('Enter a valid value within the supported range.');
     const device=this.deviceId,generation=this.generation,instance=this.instanceId;
@@ -506,6 +510,8 @@ export class DspSession {
         } else current=snapshot.channels;
       } else current=await this.api.request(this._path('/channels',device),{timeout:1500});
       if(!this._current(generation))return null;
+      if(requireVerified&&(reviewedRevision==null||writeRevision===null))
+        throw Object.assign(new Error('Read the current settings before editing.'),{httpStatus:409});
       if(!current.connected){this.connected=false;throw new Error('The device disconnected before the write.');}
       const observed=fieldView(current.channels?.find(c=>c.id===id),parameter).value;
       this.channels=current.channels;
@@ -514,12 +520,13 @@ export class DspSession {
         throw new Error('This value changed elsewhere. Review the current value and try again.');
       }
       const freshCapability=this.capability(id,parameter);
-      if(!['idle','live','fallback'].includes(this.streamStatus)||!this.recognizedControl(parameter)||!freshCapability?.writable||(!freshCapability.readbackSupported&&this.verifyChanges))throw new Error('This control is unavailable with the current live connection or firmware capabilities.');
-      const request={channelId:id,parameter,value,verify:this.verifyChanges};
+      if(!['idle','live','fallback'].includes(this.streamStatus)||!this.recognizedControl(parameter)||!freshCapability?.writable||(!freshCapability.readbackSupported&&verify))throw new Error('This control is unavailable with the current live connection or firmware capabilities.');
+      signal?.throwIfAborted();
+      const request={channelId:id,parameter,value,verify};
       requestKey=newRequestKey();
       transmitted=true;this._nextWriteAt=performance.now()+150;setTimeout(()=>this._emit(),160);
       let response;
-      try {response=await this.api.request(this._path('/parameters/write',device),{method:'POST',body:request,timeout:2000,requestKey,preferImmediate:true,expectedEtag});}
+      try {response=await this.api.request(this._path('/parameters/write',device),{method:'POST',body:request,timeout:2000,requestKey,preferImmediate:true,expectedEtag,signal});}
       catch(error) {
         if(error.status===412&&error.body?.errorCode==='revision_conflict'&&error.body.transmitted===false) {
           transmitted=false;
