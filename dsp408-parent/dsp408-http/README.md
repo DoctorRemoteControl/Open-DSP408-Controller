@@ -177,7 +177,7 @@ both crossover filters read when the connection opened, with
 
 ## Compact DSP matrix
 
-Open **Common → Matrix** and select a physical crosspoint to read the output's assignments and mix gains.
+Open **Overview → Matrix** and select a physical crosspoint to read the output's assignments and mix gains.
 
 On DSP204 and DSP206 V0104/V0104P LAN connections, `GET /api/v1/matrix`
 reads all physical output rows and `GET /api/v1/matrix/{outputId}` reads one.

@@ -34,7 +34,7 @@ test('the Java console paints its settings symbol under the same-origin image po
   const close=await settings.screenshot();
   assert.ok(!gear.equals(close),'The local icon sheet must paint distinct symbols');
 });
-test('normal Java URL displays the shared mixer and sends an explicitly submitted gain only to Out8',async t=>{
+test('normal Java URL displays the shared mixer and sends a gain change only to Out8',async t=>{
   const {api,page}=await visit(t,{setup(api){api.devices.main.channels.at(-1).storedName='Main R';}});
   await ready(page);
   assert.equal(await page.locator('#view-overview .channel').count(),12);
@@ -42,13 +42,15 @@ test('normal Java URL displays the shared mixer and sends an explicitly submitte
   await page.locator(strip('Out8')+' .level').filter({hasText:/13[.,]0/}).waitFor();
   assert.deepEqual(api.posts(),[]);
   await page.locator(strip('Out8')+' .strip-disclosure').click();
-  await page.locator(strip('Out8')+' input[type=range]').fill('208');
   assert.deepEqual(api.posts(),[]);
-  const result=page.waitForResponse(r=>r.url().endsWith('/parameters/write'));
-  await page.locator(strip('Out8')+' .apply').click();
-  assert.equal((await (await result).json()).status,'ACKNOWLEDGED');
+  const [result]=await Promise.all([
+    page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/parameters/write')),
+    page.locator(strip('Out8')+' input[type=range]').fill('208'),
+  ]);
+  assert.equal((await result.json()).status,'ACKNOWLEDGED');
   await page.getByText('Command accepted · Readback pending').waitFor();
   const [write]=api.posts();
+  assert.equal(api.posts().length,1);
   assert.equal(write.body.channelId,'out8');assert.equal(write.body.value,-7.2);
   assert.match(write.ifMatch,/^"fixture-main-1\.\d+"$/);assert.match(write.requestKey,/^[0-9a-f]{32}$/);
   assert.ok(api.requests.every(r=>!r.path.includes('/cgi-')));
@@ -82,7 +84,7 @@ test('a managed server registers a USB target through the console management act
 });
 test('switching a registered processor preserves the first connection and applies a confirmed native preset on the second',async t=>{
   const {page,api}=await visit(t,{setup(api){api.registryMode='managed';}});
-  await ready(page);await page.locator('#host-connection summary').click();
+  await ready(page);await page.locator('#active-device-trigger').click();
   await page.locator('#host-connection form select').last().selectOption('second');
   await page.locator('#host-connect').click();await ready(page);
   assert.equal(api.devices.main.connected,true);assert.deepEqual(api.posts(),[]);
@@ -158,16 +160,20 @@ test('direct FIR USB overview applies InB gain with readback and locks grouped o
   await input.locator('.strip-disclosure').click();
   const slider=input.locator('input[type=range]');
   assert.deepEqual(await slider.evaluate(el=>[el.min,el.max,el.step]),['0','400','1']);
-  await slider.fill('80');
-  await slider.press('ArrowRight');
-  assert.equal(await slider.getAttribute('aria-valuetext'),'-19.9 dB');
-  await slider.press('ArrowLeft');
-  await slider.press('ArrowLeft');
-  assert.equal(await slider.getAttribute('aria-valuetext'),'-20.5 dB');
-  await slider.fill('71');
-  const posted=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/parameters/write'));
-  await input.locator('.apply').click();
-  const outcome=await (await posted).json();
+  // Native sliders publish input while dragging and change when the gesture ends.
+  for (const [position,label] of [[80,'-20.0'],[81,'-19.9'],[79,'-20.5'],[70,'-25.0']]) {
+    await slider.evaluate((el,target)=>{
+      el.value=String(target);
+      el.dispatchEvent(new Event('input',{bubbles:true}));
+    },position);
+    assert.equal(await slider.getAttribute('aria-valuetext'),label+' dB');
+  }
+  assert.deepEqual(api.posts(),[]);
+  const [posted]=await Promise.all([
+    page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/parameters/write')),
+    slider.press('ArrowRight'),
+  ]);
+  const outcome=await posted.json();
   assert.equal(outcome.status,'VERIFIED');
   assert.equal(outcome.readback.value,-24.5);
   await input.getByText('Gain confirmed · -24.5 dB').waitFor();

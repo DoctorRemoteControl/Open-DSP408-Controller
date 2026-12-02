@@ -49,14 +49,14 @@ The packaged server uses the persistent registry and device auto-connect setting
 
 ## Use the console
 
-- **Common → Gain** shows physical channels, device names, meters and indicators. Open a channel's gain
-  strip to preview and apply a value. **Soundcheck meters** opens a larger meter view.
-- **Inputs** and **Outputs** each have a tab for every physical channel. Choose a channel to
+- **Overview → Gain** shows physical channels, device names, meters and indicators. Open a channel's gain
+  strip and release the gain slider to apply its value. **Soundcheck meters** opens a larger meter view.
+- The left sidebar lists physical channels under **Inputs** and **Outputs**. On a phone, open **Menu**, then choose a channel to
   open its basic settings and links, **PEQ**, **Crossovers** or an available **Gate**, **Compressor**
   or **Limiter**. Each bank remembers its selected channel and editor.
   A saved link plan stays with the registered device, endpoint and firmware. A fresh confirmation
   resumes an interrupted edit. [Channel links](CHANNEL-LINK-EDITOR.md)
-- **Common → Matrix** shows the routing matrix. **Crossovers** shows each output's filters and frequency response.
+- **Overview → Matrix** shows the routing matrix. **Crossovers** shows each output's filters and frequency response.
   Available reads and edits depend on the native firmware, transport and group membership.
 - The preset button in the header opens the directory for recalling and storing presets. The **Device settings** gear opens test-tone controls and configuration export.
 - The device management page also has **Require readback for every scalar change**. TCP defaults

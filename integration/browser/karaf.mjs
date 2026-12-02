@@ -9,6 +9,8 @@ try {
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'reduce'});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin+'/app/',{timeout:15000});
+ await page.locator('#active-device-trigger:visible, #host-connect:visible').first().waitFor();
+ if(await page.locator('#active-device-trigger').isVisible())await page.locator('#active-device-trigger').click();
  const selector=page.locator('#host-connection form select').last();
  await selector.selectOption('writable');
  await page.locator('#host-connect').click();
@@ -18,11 +20,10 @@ try {
  const gain=channel.locator('input[type=range]');
  const currentPosition=Number(await gain.inputValue());
  const [position,target]=currentPosition===157?[156,-12.4]:[157,-12.3];
- await gain.fill(String(position));
  const started=performance.now();
  const [raw]=await Promise.all([
   page.waitForResponse(r=>r.url().endsWith('/writable/parameters/write')&&r.request().method()==='POST'),
-  channel.locator('.apply').click()
+  gain.fill(String(position))
  ]);
  const write=await raw.json();
  assert.equal(write.status,'ACKNOWLEDGED');
@@ -35,7 +36,7 @@ try {
  result.channels=await page.locator('#view-overview .channel').count();assert.equal(result.channels,12);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await page.screenshot({path:output+'.png',fullPage:false});
- await page.locator('#host-connection summary').click();
+ await page.locator('#active-device-trigger').click();
  await page.locator('#host-disconnect').click();
  await page.locator('#host-connect').waitFor();
  assert.deepEqual(errors,[]);result.ok=true;
