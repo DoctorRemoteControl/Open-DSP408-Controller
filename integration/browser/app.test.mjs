@@ -72,6 +72,39 @@ test('monitor renders the selected processor and exposes shared read-only PEQ in
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.deepEqual(api.posts(),[]);
 });
+test('compact matrix grid preserves other routes across native readbacks and edits an inactive gain',async t=>{
+  const {api,page}=await visit(t,{setup(api){
+    compact(api);
+    const d=api.devices.main;
+    d.matrix={};
+    for(const channel of d.channels.filter(c=>c.id.startsWith('out'))){
+      channel.compactMatrixAvailable=true;
+      d.matrix[channel.id]={id:channel.id,compactWritable:true,routeMask:1,routedInputIds:['ina'],
+        crosspoints:[{inputId:'ina',gainDb:-3},{inputId:'inb',gainDb:-6}]};
+    }
+  }});
+  await ready(page);
+  await page.locator('#nav-routing').click();
+  const point=page.locator('td[data-output="Out6"][data-input="InB"]');
+  const toggle=point.locator('button.routing-point');
+  await toggle.click();
+  await point.locator('[aria-pressed=true]').waitFor();
+  assert.deepEqual(api.devices.main.matrix.out6.routedInputIds,['ina','inb']);
+  await toggle.click();
+  await point.locator('[aria-pressed=false]').waitFor();
+  assert.deepEqual(api.devices.main.matrix.out6.routedInputIds,['ina']);
+  const gain=point.locator('button.routing-level');
+  await gain.click();
+  const editor=point.getByRole('spinbutton');
+  await editor.fill('-20.9');
+  await editor.press('Enter');
+  await gain.filter({hasText:'-20.5'}).waitFor();
+  assert.deepEqual(api.posts().map(r=>r.body),[
+    {output:'out6',inputs:['ina','inb']},{output:'out6',inputs:['ina']},{output:'out6',input:'inb',db:-20.5},
+  ]);
+  assert.deepEqual(api.devices.main.matrix.out6.routedInputIds,['ina']);
+  assert.equal(api.devices.main.matrix.out5.crosspoints[1].gainDb,-6);
+});
 test('a managed server registers a USB target through the console management action',async t=>{
   const {page,api}=await visit(t,{setup(api){api.registryMode='managed';api.devices={};}});
   await page.getByRole('button',{name:'Manage devices'}).click();
