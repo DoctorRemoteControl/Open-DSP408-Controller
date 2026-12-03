@@ -92,14 +92,21 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
   async function describe() {
     await init();
     if(identity!==scope())bind();
-    const description={connected:session.connected, deviceId:session.deviceId, identity:selectionIdentity(), label:session.deviceId||'Java', target:{id:session.deviceId,transport:'registered'},
+    if(session.connected&&!session.snapshotHealthy)await session.pollSnapshot();
+    const faderWriteChannels={};
+    for(const operation of Object.keys(scalars)){
+      faderWriteChannels[operation]=readOnly?[]:session.channels.filter(channel=>{
+        const capability=session.capability(channel.id,operation);
+        return capability?.writable&&capability.readbackSupported;
+      }).map(channel=>physical(channel.id));
+    }
+    const description={faderWriteChannels,connected:session.connected, deviceId:session.deviceId, identity:selectionIdentity(), label:session.deviceId||'Java', target:{id:session.deviceId,transport:'registered'},
       transport:session.connected ? session.selectedDevice?.transport ?? 'tcp' : undefined,
       transports:['registered'], targets:targets(), inputs:inputs(),outputs:outputs(),readOnly,
       ...operations()};
     if(!readOnly)host.manage=()=>globalThis.location.assign(new URL('../registry.html',import.meta.url));
     else delete host.manage;
     watch();
-    if(session.connected&&!session.snapshotHealthy)await session.pollSnapshot();
     return description;
   }
   async function connect({id,transport}, selectOnly=false) {
@@ -247,16 +254,16 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
     if(op==='refresh-settings'&&supported){await session.refreshDevice();preferences?.removeItem(recoveryKey());return {ok:true};}
     if(session.uncertain)throw new Error('Write outcome uncertain. Refresh or reconnect before editing.');
     const captured=reviewedRevision;
-    const faderGain=faderBinding===true&&op==='gain';
-    if(faderGain&&!b.settings_version)throw conflict('Settings changed. Read the current values before editing.');
+    const faderScalar=faderBinding===true&&Object.hasOwn(scalars,op);
+    if(faderScalar&&!b.settings_version)throw conflict('Settings changed. Read the current values before editing.');
     const requestEpoch=epoch,selectionGeneration=session.generation;
-    const delay=faderGain?session.writeDelayMs:0;
+    const delay=faderScalar?session.writeDelayMs:0;
     if(delay>0){
       await new Promise(resolve=>setTimeout(resolve,delay));
       signal?.throwIfAborted();current();
     }
     await session.pollSnapshot();current();
-    if(faderGain&&(requestEpoch!==epoch||selectionGeneration!==session.generation))
+    if(faderScalar&&(requestEpoch!==epoch||selectionGeneration!==session.generation))
       throw conflict('Processor changed during the request.');
     if(op==='fir-upload') {
       if(!query.settings_version||query.settings_version!==version())throw conflict('Settings changed. Review the FIR upload again.');
@@ -288,13 +295,13 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
         if(!choices.includes(b.value))throw new Error('Invalid channel value.');
         value=b.value===choices[1];
       }else value=op==='gain'?typedDb(b.value,'gain',-60,12):Number(b.value);
-      if(!faderGain)session.setVerification(session.requiresVerification||preferences?.getItem('dsp408.verify')==='on');
+      if(!faderScalar)session.setVerification(session.requiresVerification||preferences?.getItem('dsp408.verify')==='on');
       let result;
       try {result=await session.write(id,op,value,fieldView(session.channel(id),op).value,captured,
-        faderGain?{requireVerified:true,signal}:undefined);}
+        faderScalar?{requireVerified:true,signal}:undefined);}
       finally {if(session.uncertain)preferences?.setItem(recoveryKey(),'1');}
       if(!result||!['ACKNOWLEDGED','VERIFIED'].includes(result.status))throw new Error(result?.message||'The write outcome is uncertain.');
-      if(faderGain&&session.revision===captured){
+      if(faderScalar&&session.revision===captured){
         // A verified value can arrive before the event stream publishes its revision.
         await session.pollSnapshot();current();
         if(session.revision===captured)throw new Error('The updated DSP settings revision is unavailable.');

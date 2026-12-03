@@ -68,6 +68,15 @@ test('fader gain requests verify every target even with the ordinary verify pref
   assert.deepEqual(api.operations.map(({channelId,verify,ifMatch})=>[channelId,verify,typeof ifMatch]),
     [['out1',true,'string'],['out2',true,'string'],['out1',false,'string']]);
 });
+test('surface mute requires confirmed readback with ordinary verification off',async t=>{
+  const {api,host}=await setup(t);
+  const {faderWriteChannels}=await host.describe();
+  assert.deepEqual(faderWriteChannels.mute,["InD","Out8"]);
+  const {settings_version}=await host.request('status');
+  const reply=await host.request('mute',{method:'POST',faderBinding:true,body:{channel:'Out8',value:'on',settings_version}});
+  assert.equal(reply.outcome,'verified');
+  assert.equal(api.posts().at(-1).body.verify,true);
+});
 test('a fader gain cannot dispatch without its reviewed revision',async t=>{
   const {api,host}=await setup(t);
   await host.describe();
