@@ -524,6 +524,18 @@
         }
       }
     },
+    "/api/v1/dsps/{dspId}/channels/{channelId}/fir-backup": {
+      "parameters": [{"$ref": "#/components/parameters/dspId"}, {"$ref": "#/components/parameters/channelId"}],
+      "get": {
+        "tags": ["fir"], "summary": "Read 512 stored FIR taps on FIR408 V0113P LAN InA, InB or Out8",
+        "responses": {
+          "200": {"description": "Fresh device readback with channel, firmware, filename and float32 coefficients"},
+          "404": {"$ref": "#/components/responses/DeviceNotFoundResponse"},
+          "409": {"description": "Empty coefficient range or unsupported connection, firmware or channel"},
+          "500": {"description": "Incomplete or failed device readback"}
+        }
+      }
+    },
     "/api/v1/dsps/{dspId}/fir/upload/verified": {
       "parameters": [{"$ref": "#/components/parameters/dspId"}],
       "post": {

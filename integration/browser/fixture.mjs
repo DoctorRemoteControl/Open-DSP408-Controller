@@ -137,6 +137,12 @@ export async function fixture() {
     }
     const firName=suffix.match(/^\/channels\/([^/]+)\/fir-file-name$/);
     if(firName&&req.method==='GET')return send({channel:firName[1],name:d.firNames?.[firName[1]]??''});
+    const firBackup=suffix.match(/^\/channels\/([^/]+)\/fir-backup$/);
+    if(firBackup&&req.method==='GET'){
+      const channel=firBackup[1],coefficients=d.firCoefficients?.[channel];
+      if(!coefficients)return send({message:'The DSP has no readable FIR coefficients for this channel.'},409);
+      return send({channel,firmware:firmwareVersion(d),name:d.firNames?.[channel]??'',coefficients});
+    }
     if(suffix.startsWith('/usb-processing/')&&d.usbProcessing) {
      const [, ,channel,kind]=suffix.split('/'),rows=d.usbProcessing[channel+'/'+kind];
      if(!rows)return send({message:'Unavailable record'},409);

@@ -72,7 +72,7 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
   }
   function operations() {
     const readChannels=processing.readChannels();
-    readChannels['fir-file-name']=firChannels();
+    readChannels['fir-backup']=readChannels['fir-file-name']=firChannels();
     const reads=['meters','capabilities','status','channels','clip',...Object.keys(readChannels).filter(k=>readChannels[k].length)];
     if(session.capabilities?.firmwareRecognized||session.readOnlySettings)reads.push('names');
     if(session.linkReadSupported)reads.push('links-json','link-edit-capabilities');
@@ -231,6 +231,14 @@ export function createHost({session=new DspSession(), storage=globalThis.localSt
       const reply=await session.settingsRequest('/channels/'+id+'/fir-file-name');
       if(reply?.channel!==id||typeof reply.name!=='string')throw new Error('Invalid FIR filename readback.');
       return {channel:query.channel,name:reply.name,settings_version:version()};
+    }
+    if(operation==='fir-backup'){
+      if(!firChannels().includes(query.channel))throw new Error('FIR coefficient readback unavailable for this channel.');
+      const id=query.channel.toLowerCase();
+      const reply=await session.settingsRequest('/channels/'+id+'/fir-backup',{timeout:90000});
+      current();
+      if(reply?.channel!==id||reply.firmware!==getFirmware())throw new Error('Invalid FIR coefficient readback.');
+      return {...reply,channel:query.channel};
     }
     if(operation==='dump'){
       const data=await session.settingsRequest('/preset/export',{timeout:90000});

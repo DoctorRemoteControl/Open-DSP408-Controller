@@ -40,6 +40,7 @@ import de.drremote.dsp408.api.DspDeviceConflictException;
 import de.drremote.dsp408.api.DspDeviceDefinitionDto;
 import de.drremote.dsp408.api.DspDeviceRegistrationDto;
 import de.drremote.dsp408.api.DspDeviceRegistryDto;
+import de.drremote.dsp408.api.FirBackupDto;
 import de.drremote.dsp408.api.InputCompressorDto;
 import de.drremote.dsp408.api.InputGateDto;
 import de.drremote.dsp408.api.InputGeqDto;
@@ -906,6 +907,11 @@ public final class DspRuntimeComponent implements DspService {
     @Override
     public synchronized String readExternalFirName(String channelId) throws Exception {
         return transactions.withMetersPaused(() -> controller.readExternalFirName(DspChannel.parse(channelId)));
+    }
+
+    @Override
+    public synchronized FirBackupDto readExternalFir(String channelId) throws Exception {
+        return transactions.withMetersPaused(() -> controller.readExternalFir(DspChannel.parse(channelId)));
     }
 
     @Override

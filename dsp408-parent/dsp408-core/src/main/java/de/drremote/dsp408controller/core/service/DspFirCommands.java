@@ -6,8 +6,10 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Supplier;
 
+import de.drremote.dsp408.api.FirBackupDto;
 import de.drremote.dsp408controller.core.library.DspLibrary;
 import de.drremote.dsp408controller.core.library.DspWriteCapabilities.Operation;
 import de.drremote.dsp408controller.core.net.DspClient;
@@ -17,7 +19,7 @@ import de.drremote.dsp408controller.core.protocol.FirFilterType;
 import de.drremote.dsp408controller.core.protocol.FirProcessingMode;
 import de.drremote.dsp408controller.core.protocol.FirWindowFunction;
 
-/** Owns FIR processing, generator and external coefficient upload writes. */
+/** Owns FIR processing, generator and external coefficient access. */
 final class DspFirCommands {
 	private static final int FILENAME_BYTES = 8;
 	private static final int FILENAME_TABLE_START = 1460;
@@ -90,13 +92,7 @@ final class DspFirCommands {
 		}
 
 		boolean input = channel.index() < 4;
-		// Only these selector-0 ranges have a complete 512-tap match in the device evidence.
-		int firstCoefficient = switch (channel) {
-			case IN_A -> 0;
-			case IN_B -> 2048;
-			case OUT_8 -> 15360;
-			default -> -1;
-		};
+		int firstCoefficient = verifiedCoefficientStart(channel);
 		boolean verifyCoefficients = firstCoefficient >= 0 && coefficients != null
 				&& coefficients.length == VERIFIED_UPLOAD_TAPS;
 		double[] upload = verifyCoefficients ? coefficients.clone() : coefficients;
@@ -142,6 +138,38 @@ final class DspFirCommands {
 
 	private static void verifyExternalFirCoefficients(DspParameterSession session, DspChannel channel,
 			int firstCoefficient, double[] coefficients) throws IOException {
+		try {
+			readCoefficients(session, channel, firstCoefficient, coefficients);
+		} catch (UnsupportedDspOperationException error) {
+			throw new IOException("DSP acknowledged the FIR upload but its coefficients are unavailable for "
+					+ channel.displayName(), error);
+		}
+	}
+
+	static FirBackupDto readExternalFir(DspParameterSession session, DspChannel channel) throws IOException {
+		requireAnyChannel(channel);
+		int firstCoefficient = verifiedCoefficientStart(channel);
+		if (firstCoefficient < 0) {
+			throw new UnsupportedDspOperationException("FIR coefficient readback is verified for InA, InB and Out8");
+		}
+		String name = readExternalFirName(session, channel);
+		return new FirBackupDto(channel.displayName().toLowerCase(Locale.ROOT), session.catalog().deviceVersion(),
+				name, readCoefficients(session, channel, firstCoefficient, null));
+	}
+
+	private static int verifiedCoefficientStart(DspChannel channel) {
+		// Only these selector-0 ranges have a complete 512-tap match in the device evidence.
+		return switch (channel) {
+			case IN_A -> 0;
+			case IN_B -> 2048;
+			case OUT_8 -> 15360;
+			default -> -1;
+		};
+	}
+
+	private static float[] readCoefficients(DspParameterSession session, DspChannel channel,
+			int firstCoefficient, double[] expected) throws IOException {
+		float[] coefficients = new float[VERIFIED_UPLOAD_TAPS];
 		int tap = 0;
 		while (tap < coefficients.length) {
 			int position = firstCoefficient + tap;
@@ -151,7 +179,7 @@ final class DspFirCommands {
 			try {
 				bytes = session.readFirWindow(window);
 			} catch (IOException error) {
-				throw new IOException("DSP acknowledged the FIR upload but could not read window "
+				throw new IOException("Could not read the DSP FIR window "
 						+ window + " for " + channel.displayName(), error);
 			}
 
@@ -159,17 +187,22 @@ final class DspFirCommands {
 			data.position(slot * Float.BYTES);
 			while (data.hasRemaining() && tap < coefficients.length) {
 				int bits = data.getInt();
-				if (bits == 0xFFFFFFFF) {
-					throw new IOException("DSP acknowledged the FIR upload but coefficient " + tap
+				if (bits == 0xFFFFFFFF && tap == 0) {
+					throw new UnsupportedDspOperationException("The DSP has no readable FIR coefficients for this channel.");
+				}
+				float coefficient = Float.intBitsToFloat(bits);
+				if (!Float.isFinite(coefficient)) {
+					throw new IOException("DSP FIR coefficient " + tap
 							+ " is unavailable for " + channel.displayName());
 				}
-				if (bits != Float.floatToRawIntBits((float) coefficients[tap])) {
+				if (expected != null && bits != Float.floatToRawIntBits((float) expected[tap])) {
 					throw new IOException("DSP acknowledged the FIR upload but coefficient " + tap
 							+ " differs for " + channel.displayName());
 				}
-				tap++;
+				coefficients[tap++] = coefficient;
 			}
 		}
+		return coefficients;
 	}
 
 	private static byte[] storedName(DspParameterSession session, DspChannel channel) throws IOException {

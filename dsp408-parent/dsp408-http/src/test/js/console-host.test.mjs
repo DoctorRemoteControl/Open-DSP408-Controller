@@ -312,12 +312,26 @@ test('external FIR upload uses reviewed selected-device revision and complete co
   await assert.rejects(upload('InB',(await host.request('status')).settings_version),/readback/i);
 });
 
+test('FIR backup is a read-only operation scoped to verified LAN channels',async t=>{
+  const {api,host}=await setup(t,{readOnly:true}),d=api.devices.main;
+  const coefficients=Array(512).fill(0);coefficients[255]=0.5;
+  d.firCoefficients={inb:coefficients};d.firNames={inb:'FIRRGT'};
+  const describe=await host.describe();
+  assert.deepEqual(describe.readChannels['fir-backup'],['InA','InB','Out8']);
+  const read=channel=>host.request('fir-backup',{query:{channel}});
+  assert.deepEqual(await read('InB'),{channel:'InB',firmware:'FIR408 V0113P',name:'FIRRGT',coefficients});
+  await assert.rejects(read('Out1'),/unavailable/i);
+  await assert.rejects(read('InA'),e=>e.httpStatus===409&&e.message.includes('no readable FIR coefficients'));
+  assert.deepEqual(api.posts(),[]);
+});
+
 test('external FIR import excludes monitoring, USB and unverified firmware',async t=>{
   for(const [transport,firmware,readOnly] of [['tcp','FIR408 V0113P',true],['usb','FIR408 V0113P',false],
       ['tcp','FIR408 V0115P',false],['tcp','DSP408 V0104',false]]) {
     const {api,host}=await setup(t,{readOnly});
     Object.assign(api.devices.main,{transport,firmware});
     const described=await host.describe();
+    assert.deepEqual(described.readChannels['fir-backup'],readOnly?['InA','InB','Out8']:[]);
     assert.deepEqual((await host.request('capabilities')).fir_import_channels,[]);
     assert.equal(described.writes.includes('fir-upload'),false);
     await assert.rejects(host.request('fir-upload',{method:'POST',query:{channel:'InA',value:'fir',settings_version:'1'},body:new Blob(['1'])}));

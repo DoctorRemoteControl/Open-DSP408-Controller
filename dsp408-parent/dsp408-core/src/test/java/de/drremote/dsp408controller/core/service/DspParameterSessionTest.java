@@ -1065,6 +1065,35 @@ class DspParameterSessionTest {
     }
 
     @Test
+    void storedFirBackupReadsOnlyTheRequestedSlotIncludingItsLastTap() throws Exception {
+        try (Peer peer = new Peer("FIR408 V0113P", (input, output) -> {
+            serveFirField(input, output, 0x1D, 50, 18, new byte[]{' ', 'F', 'I', 'R', 0, 0, 0, 0});
+            serveFirCoefficients(input, output, DspChannel.IN_B, FirUploadResult.VERIFIED);
+        })) {
+            var backup = peer.connect().readExternalFir(DspChannel.IN_B);
+            assertEquals("inb", backup.channel());
+            assertEquals("FIR408 V0113P", backup.firmware());
+            assertEquals(" FIR", backup.name());
+            assertEquals(512, backup.coefficients().length);
+            assertEquals(1.0, backup.coefficients()[255]);
+            assertEquals(-0.0, backup.coefficients()[511]);
+        }
+    }
+
+    @Test
+    void storedFirBackupRejectsUnknownSlotsAndReportsEmptySlots() throws Exception {
+        try (Peer peer = new Peer("FIR408 V0113P", (input, output) -> {
+            serveFirField(input, output, 0x1D, 50, 10, new byte[8]);
+            serveFirCoefficients(input, output, DspChannel.IN_A, FirUploadResult.UNAVAILABLE);
+        })) {
+            DspController controller = peer.connect();
+            assertThrows(UnsupportedOperationException.class, () -> controller.readExternalFir(DspChannel.OUT_1));
+            var error = assertThrows(UnsupportedOperationException.class, () -> controller.readExternalFir(DspChannel.IN_A));
+            assertEquals("The DSP has no readable FIR coefficients for this channel.", error.getMessage());
+        }
+    }
+
+    @Test
     void presetRecallWaitsForExternalFirReadback() throws Exception {
         CountDownLatch reading = new CountDownLatch(1);
         CountDownLatch reply = new CountDownLatch(1);

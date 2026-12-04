@@ -13,6 +13,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
+import de.drremote.dsp408.api.FirBackupDto;
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry;
 import de.drremote.dsp408controller.core.codec.DspCodecRegistry.FilterCodecs;
 import de.drremote.dsp408controller.core.decode.CrossoverBlockDecoder;
@@ -1018,6 +1019,13 @@ public final class DspController {
 		var session = openParameterSession();
 		synchronized (firWriteLock) {
 			return DspFirCommands.readExternalFirName(session, channel);
+		}
+	}
+
+	public FirBackupDto readExternalFir(DspChannel channel) throws IOException {
+		var session = openParameterSession();
+		synchronized (firWriteLock) {
+			return DspFirCommands.readExternalFir(session, channel);
 		}
 	}
 

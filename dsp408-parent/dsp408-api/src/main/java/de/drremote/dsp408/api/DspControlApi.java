@@ -103,6 +103,10 @@ public interface DspControlApi {
         throw new UnsupportedOperationException("FIR filename readback unavailable");
     }
 
+    default FirBackupDto readExternalFir(String channelId) throws Exception {
+        throw new UnsupportedOperationException("FIR coefficient readback unavailable");
+    }
+
     default String uploadVerifiedExternalFir(String channelId, String name, List<Double> coefficients, String etag) throws Exception {
         throw new UnsupportedOperationException("Verified FIR upload unavailable");
     }

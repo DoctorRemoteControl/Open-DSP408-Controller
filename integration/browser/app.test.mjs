@@ -55,6 +55,22 @@ test('normal Java URL displays the shared mixer and sends a gain change only to 
   assert.match(write.ifMatch,/^"fixture-main-1\.\d+"$/);assert.match(write.requestKey,/^[0-9a-f]{32}$/);
   assert.ok(api.requests.every(r=>!r.path.includes('/cgi-')));
 });
+test('Java console plots the named FIR read from the selected input',async t=>{
+  const {api,page}=await visit(t,{setup(api){
+    const coefficients=Array(512).fill(0);coefficients[0]=0.7;coefficients[3]=0.3;
+    api.devices.main.firNames={inb:'FIRRGT'};
+    api.devices.main.firCoefficients={inb:coefficients};
+  }});
+  await ready(page);
+  await page.locator('#nav-inputs').click();
+  await page.locator('button[data-channel-tab=InB]').click();
+  await page.getByRole('button',{name:'View FIR curve'}).click();
+  const dialog=page.getByRole('dialog',{name:'FIR curve · InB'});
+  await dialog.getByText('Stored FIR name · “FIRRGT”').waitFor();
+  await dialog.getByRole('img',{name:'Filter gain (dB) by frequency (Hz)'}).waitFor();
+  assert.equal(api.requests.filter(r=>r.path.endsWith('/channels/inb/fir-backup')).length,1);
+  assert.deepEqual(api.posts(),[]);
+});
 test('monitor renders the selected processor and exposes shared read-only PEQ in German on landscape phone',async t=>{
   const {page,api}=await visit(t,{setup(api){compact(api);api.readOnly=true;},width:820,height:390,locale:'de-DE'});
   await ready(page);
