@@ -24,10 +24,6 @@ const gainOf=state=>{const value=state.channels.find(channel=>channel.id==='out8
 function gainPosition(db) {return Math.round(db<=-20?(db+60)*2:(db+28)*10);}
 function assertGain(state,value) {assert.ok(Math.abs(gainOf(state)-value)<0.00001,`Expected cached gain ${value}, received ${gainOf(state)}`);}
 async function edit(page,value,event) {
- if(event==='change') {
-   await page.locator('.channel[data-channel="Out8"] .apply').click();
-   return;
- }
  await page.locator(gainSelector).evaluate((input,{position,event})=>{
   input.valueAsNumber=position;input.dispatchEvent(new Event(event,{bubbles:true}));
  },{position:gainPosition(value),event});
@@ -68,12 +64,11 @@ async function client(name,options) {
 async function changeWithAck(page,client,value) {
  const started=performance.now();
  await edit(page,value,'input');
- const responsePromise=page.waitForResponse(response=>{
+ const [response]=await Promise.all([page.waitForResponse(response=>{
   if(new URL(response.url()).pathname!==writePath||response.request().method()!=='POST')return false;
   try{const body=response.request().postDataJSON();return body.channelId==='out8'&&body.parameter==='gain'&&body.value===value&&body.verify===false;}catch{return false;}
- },{timeout:10000});
- await edit(page,value,'change');
- const response=await responsePromise,body=await response.json(),headers=response.request().headers();
+ },{timeout:10000}),edit(page,value,'change')]);
+ const body=await response.json(),headers=response.request().headers();
  assert.equal(response.status(),200);assert.equal(body.status,'ACKNOWLEDGED');
  assert.equal(body.dspId,deviceId);assert.equal(body.channelId,'out8');assert.equal(body.parameter,'gain');
  assert.equal(body.acknowledged,true);assert.equal(body.transmitted,true);assert.ok(Math.abs(body.normalizedValue-value)<0.00001,'ACK gain obeys the supported quantization');
@@ -127,7 +122,7 @@ assert.ok(deviceId.length>0&&deviceId.length<=128,'A synthetic device ID is requ
  assert.deepEqual(result.unexpectedMutations,[]);assert.deepEqual(result.jsErrors,[]);
  result.phoneFits=await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);assert.equal(result.phoneFits,true);
  result.phoneTargets={};
- for(const selector of ['.strip-disclosure','.mute','.apply']) {
+ for(const selector of ['.strip-disclosure','.mute','input[type=range]']) {
   const bounds=await phone.locator('.channel[data-channel="Out8"] '+selector).boundingBox();
   if(bounds)result.phoneTargets[selector]=bounds;
  }
